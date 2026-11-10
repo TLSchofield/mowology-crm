@@ -163,7 +163,8 @@ final class AppTransitionDrainService {
         let ctx = ModelContext(TransitionQueue.sharedContainer)
         let all = (try? ctx.fetch(FetchDescriptor<PendingTransition>())) ?? []
         if let match = all.first(where: {
-            $0.visitId == transition.visitId && $0.action == transition.action
+            // Match the exact record: two queued starts for one visit must not remove each other.
+            $0.idempotencyKey == transition.idempotencyKey
         }) {
             ctx.delete(match)
             try? ctx.save()

@@ -114,4 +114,10 @@ final class CrewServerFixesTest extends TestCase
         $this->assertStringContainsString('That plan does not match this stop', $src);
         $this->assertLessThan(strpos($src, '$this->db->beginTransaction();'), strpos($src, 'That plan does not match this stop'));
     }
+
+    public function testCrewTrailsRejectsImpossibleCalendarDates(): void
+    {
+        $source = $this->source('app/Modules/Schedule/Api/crew-trails.php');
+        self::assertMatchesRegularExpression('/checkdate\(\(int\)\$dm\[2\], \(int\)\$dm\[3\], \(int\)\$dm\[1\]\)/', $source);
+    }
 }
