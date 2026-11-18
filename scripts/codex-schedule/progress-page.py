@@ -14,7 +14,8 @@ import datetime, html, json, os, sys
 HOME = os.path.expanduser('~/.mowology-codex')
 AREAS = [('salt-snow', 'Salt & snow'), ('money', 'Money'), ('auth', 'Logins & permissions'), ('public', 'Client portal & public site'),
          ('crew', 'Crew apps'), ('messages', 'Messaging & consent'), ('rest', 'Everything else')]
-STATUS = {'fixed': ('Fixed', 'ok'), 'not_real': ('Not a real problem', 'muted'), 'left': ('Left as design', 'warn'), 'decided': ('Needs your decision', 'warn')}
+STATUS = {'fixed': ('Fixed', 'ok'), 'not_real': ('Not a real problem', 'muted'), 'left': ('Left as design', 'warn'), 'decided': ('Needs your decision', 'warn'),
+          'verified-plan-pending': ('Real, plan pending', 'warn')}
 SEV_ORDER = {'High': 0, 'Medium': 1, 'Low': 2}
 
 
@@ -149,7 +150,7 @@ footer {{ color:var(--ink-soft); font-size:13px; }}
     <div class="stat lead"><b>{by['fixed']}</b><span>fixed and live</span></div>
     <div class="stat"><b>{n}</b><span>findings checked</span></div>
     <div class="stat"><b>{high_fixed}</b><span>serious ones fixed</span></div>
-    <div class="stat"><b>{by['not_real'] + by['left']}</b><span>not real or left as design</span></div>
+    <div class="stat"><b>{by['not_real'] + by['left'] + by['decided'] + by['verified-plan-pending']}</b><span>not real or left as design</span></div>
   </div>
 
   <div class="overall">
