@@ -254,20 +254,34 @@ function cms_savePageTokens(int $pageId, array $tokens): void
 {
     $db = getDB();
 
-    // Delete existing overrides for this page
-    $db->prepare("DELETE FROM page_tokens WHERE page_id = ?")->execute([$pageId]);
+    $ownTx = !$db->inTransaction();
+    if ($ownTx) {
+        $db->beginTransaction();
+    }
+    try {
+        // Delete existing overrides for this page
+        $db->prepare("DELETE FROM page_tokens WHERE page_id = ?")->execute([$pageId]);
 
-    // Insert new overrides
-    $stmt = $db->prepare("
-        INSERT INTO page_tokens (page_id, token, value, created_at)
-        VALUES (?, ?, ?, NOW())
-    ");
+        // Insert new overrides
+        $stmt = $db->prepare("
+            INSERT INTO page_tokens (page_id, token, value, created_at)
+            VALUES (?, ?, ?, NOW())
+        ");
 
-    foreach ($tokens as $token => $value) {
-        $token = strtoupper(preg_replace('/[^A-Z0-9_]/', '', strtoupper($token)));
-        if ($token && $value !== '') {
-            $stmt->execute([$pageId, $token, $value]);
+        foreach ($tokens as $token => $value) {
+            $token = strtoupper(preg_replace('/[^A-Z0-9_]/', '', strtoupper($token)));
+            if ($token && $value !== '') {
+                $stmt->execute([$pageId, $token, $value]);
+            }
         }
+        if ($ownTx) {
+            $db->commit();
+        }
+    } catch (Throwable $e) {
+        if ($ownTx && $db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
     }
 }
 
