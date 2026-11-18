@@ -195,7 +195,11 @@ try {
             $usedStmt->execute([$row['slug']]);
             $used = (int)$usedStmt->fetchColumn();
         } catch (PDOException $e) {
-            // job_plans may not exist in some environments
+            // job_plans may not exist in some environments (42S02 = table missing). Any other error must
+            // stop here, not read as "unused" and hard-delete a type that plans still use (Codex 2026-11-18).
+            if ((string)$e->getCode() !== '42S02') {
+                throw $e;
+            }
         }
 
         if ($used > 0) {
