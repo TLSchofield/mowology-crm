@@ -107,7 +107,7 @@ class StopRescheduleService
         if (!self::isValidDate($newDate)) {
             throw new Exception('Invalid date format');
         }
-        if ($newTime !== null && $newTime !== '' && !preg_match('/^\d{2}:\d{2}(:\d{2})?$/', $newTime)) {
+        if ($newTime !== null && $newTime !== '' && !preg_match('/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $newTime)) {
             throw new Exception('Invalid time format');
         }
         if ($newTime === '') {

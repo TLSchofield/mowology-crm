@@ -146,6 +146,19 @@ final class StopRescheduleServiceTest extends TestCase
         $this->assertFalse($svc->isMovable(100));
     }
 
+    public function testRejectsImpossibleTimes(): void
+    {
+        $svc = new StopRescheduleService($this->db);
+        foreach (['99:99', '24:00', '12:60', '7:30'] as $bad) {
+            try {
+                $svc->reschedule(100, '2026-10-05', null, $bad);
+                $this->fail("expected Invalid time format for $bad");
+            } catch (Exception $e) {
+                $this->assertSame('Invalid time format', $e->getMessage());
+            }
+        }
+    }
+
     public function testRejectsBadInput(): void
     {
         $svc = new StopRescheduleService($this->db);

@@ -83,4 +83,25 @@ final class VisitCompletionLaborTest extends TestCase
         $this->assertStringContainsString('>= 600', $src);
         $this->assertStringContainsString('< 200.0', $src);
     }
+
+    public function testTimerSumNeverOverwritesARecordedActualOrWritesZero(): void
+    {
+        if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+            $this->markTestSkipped('pdo_sqlite not available');
+        }
+        $db = new PDO('sqlite::memory:');
+        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $db->exec("CREATE TABLE job_visits (id INTEGER PRIMARY KEY, actual_duration_minutes INT)");
+        $db->exec("CREATE TABLE job_time_entries (id INTEGER PRIMARY KEY, visit_id INT, status TEXT, duration_minutes INT)");
+        $db->exec("INSERT INTO job_visits VALUES (1, 90), (2, NULL), (3, NULL), (4, 30)");
+        $db->exec("INSERT INTO job_time_entries (visit_id, status, duration_minutes) VALUES (2, 'completed', 40), (2, 'edited', 20), (4, 'completed', 50)");
+        foreach ([1, 2, 3, 4] as $id) {
+            VisitCompletionService::fillActualFromTimers($db, $id);
+        }
+        $get = fn (int $id) => $db->query("SELECT actual_duration_minutes FROM job_visits WHERE id = $id")->fetchColumn();
+        $this->assertEquals(90, $get(1), 'manual actual with no timers stays');
+        $this->assertEquals(60, $get(2), 'empty actual filled from timers');
+        $this->assertNull($get(3) === false ? null : ($get(3) === null ? null : $get(3)), 'no timers leaves NULL, not 0');
+        $this->assertEquals(30, $get(4), 'recorded actual not replaced by timers');
+    }
 }
