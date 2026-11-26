@@ -18,6 +18,13 @@ final class CrewServerFixesTest extends TestCase
         self::assertMatchesRegularExpression('/case \'list\':\s+if \(!\$isAdmin\)/', $source);
     }
 
+    public function testClusterDetectAndSessionRequireEditAccess(): void
+    {
+        $source = $this->source('app/Modules/Jobs/Api/clusters.php');
+        self::assertMatchesRegularExpression('/case \'detect\':\s+if \(!\$isAdmin\)/', $source);
+        self::assertMatchesRegularExpression('/case \'session\':\s+if \(!\$isAdmin\)/', $source);
+    }
+
     public function testStopDetailRedactsBillingAndTeammateClockState(): void
     {
         $source = $this->source('app/Modules/Jobs/Api/stop-detail.php');
