@@ -1,0 +1,36 @@
+<?php
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+/** Penny's open owner questions reach the brief, so the top line and Kaname's list stop saying "all clear". */
+class PennyBriefQuestionsTest extends TestCase
+{
+    public static function setUpBeforeClass(): void
+    {
+        require_once dirname(__DIR__, 3) . '/app/Modules/ChiefOfStaff/Services/PennyBriefAdapter.php';
+    }
+
+    public function test_each_open_question_becomes_one_priority_two_item(): void
+    {
+        $items = PennyBriefAdapter::questionItems([
+            ['key' => 'payment_methods', 'title' => 'How do you pay for things?'],
+            ['key' => 'company_details', 'title' => 'Are these your company details?'],
+        ]);
+        $this->assertSame(['penny:question:payment_methods', 'penny:question:company_details'], array_column($items, 'key'));
+        $this->assertSame([2, 2], array_column($items, 'priority'));
+        $this->assertStringContainsString('How do you pay for things?', $items[0]['text']);
+    }
+
+    public function test_no_questions_or_blank_ones_add_nothing(): void
+    {
+        $this->assertSame([], PennyBriefAdapter::questionItems([]));
+        $this->assertSame([], PennyBriefAdapter::questionItems([['key' => '', 'title' => 'x'], ['key' => 'k', 'title' => ' ']]));
+    }
+
+    public function test_the_items_join_the_brief_and_count_follows(): void
+    {
+        $brief = PennyBriefAdapter::withItems(['items' => [], 'count' => 0], PennyBriefAdapter::questionItems([['key' => 'k', 'title' => 'T']]));
+        $this->assertSame(1, $brief['count']);
+    }
+}
