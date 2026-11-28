@@ -200,7 +200,7 @@ try {
                             $suggestions['vendor_needs_review'] = true;
                         } elseif ($rescanGateResult['action'] === 'create') {
                             $chk = $rescanDb->prepare("SELECT id FROM vendors WHERE UPPER(name) = ? LIMIT 1");
-                            $chk->execute([$rescanVendorName]);
+                            $chk->execute([strtoupper($rescanVendorName)]);
                             $existingVendorId = $chk->fetchColumn();
                             if ($existingVendorId) {
                                 $suggestions['vendor_id']        = (int)$existingVendorId;

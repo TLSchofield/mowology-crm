@@ -26,7 +26,7 @@ final class CommonsSearchTest extends TestCase
     {
         $rows = $this->store()->search('city of van');
         $this->assertSame([2], array_column($rows, 'id'));
-        $this->assertSame(['id', 'display_name', 'kind', 'status'], array_keys($rows[0]));   // identity only, no phone, no facts
+        $this->assertSame(['id', 'display_name', 'kind', 'status', 'category_code'], array_keys($rows[0]));   // identity + a neutral category code only: no phone, no facts, no name key
     }
 
     public function testCandidateAndBlockedVendorsNeverAppear(): void
@@ -92,5 +92,19 @@ final class CommonsSearchTest extends TestCase
         $this->assertNull(VendorKnowledgeService::sharedFact($kb, 'tax_treatment'));
         $kb['facts']['tax_treatment'][] = ['status' => 'shared', 'value' => ['gst_exempt' => true]];
         $this->assertSame(1, VendorKnowledgeService::adoptionRow($kb, null)['gst_exempt']);
+    }
+
+    public function testAnAliasThatOnlyRepeatsTheNameIsNotShown(): void
+    {
+        $this->assertSame('', ExpenseLookupService::usefulAliases('City of Vancouver Vancouver Landfill', 'city of vancouver vancouver landfill'));
+        $this->assertSame('Vancouver Landfill,satty f', ExpenseLookupService::usefulAliases('City of Vancouver Vancouver Landfill', 'Vancouver Landfill, city of vancouver vancouver landfill,satty f'));
+        $this->assertSame('', ExpenseLookupService::usefulAliases('Acme', null));
+    }
+
+    public function testACommonsRowCarriesItsDetailAndNoNameKey(): void
+    {
+        $out = ExpenseLookupService::mergeCommonsVendors([], [['id' => 2, 'display_name' => 'City of Vancouver Vancouver Landfill', 'name_key' => 'city vancouver vancouver landfill', 'detail' => 'Disposal/Dump']]);
+        $this->assertSame('Disposal/Dump', $out[0]['detail']);
+        $this->assertArrayNotHasKey('name_key', $out[0]);
     }
 }

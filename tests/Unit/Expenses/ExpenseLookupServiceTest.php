@@ -54,7 +54,8 @@ class ExpenseLookupServiceTest extends TestCase
         $rows = [['id' => 3, 'name' => 'Home Depot', 'aliases' => null, 'default_accounting_category' => 'Materials', 'default_gbp_category' => null]];
         $db = $this->createMock(PDO::class);
         $db->method('prepare')->willReturn($this->makeStmt($rows));
-        $this->assertSame($rows, (new ExpenseLookupService($db))->searchVendors('home'));
+        $expected = [$rows[0] + ['detail' => 'Materials']];   // `detail` is the type-ahead's second line
+        $this->assertSame($expected, (new ExpenseLookupService($db))->searchVendors('home'));
     }
 
     public function test_job_search_returns_property_and_contact_ids(): void

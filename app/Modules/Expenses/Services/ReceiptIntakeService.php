@@ -475,7 +475,7 @@ class ReceiptIntakeService
                             $suggestions['match_details'][] = $gateResult['reason'];
                         } elseif ($gateResult['action'] === 'create') {
                             $checkStmt = $this->db->prepare("SELECT id FROM vendors WHERE UPPER(name) = ? LIMIT 1");
-                            $checkStmt->execute([$vendorName]);
+                            $checkStmt->execute([strtoupper($vendorName)]);
                             $existingId = $checkStmt->fetchColumn();
 
                             if ($existingId) {

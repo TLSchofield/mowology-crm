@@ -460,7 +460,7 @@ function kbCommonsVendorForCreation(string $ocrText, PDO $db): ?array
         }
 
         return [
-            'name' => strtoupper($name),
+            'name' => $name,
             'kb_vendor_id' => (int)$vendor['id'],
             'identity' => [
                 'gst_number' => $vendor['gst_number'] ?? null,   // the commons vendor's own number, never the paper's

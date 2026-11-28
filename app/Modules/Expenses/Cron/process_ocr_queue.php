@@ -445,7 +445,7 @@ function processOcrJob(int $mediaId, int $userId, string $webPath, string $mimeT
                         $suggestions['vendor_needs_review'] = true;
                     } elseif ($gateResult['action'] === 'create') {
                         $chk2 = $db->prepare("SELECT id FROM vendors WHERE UPPER(name) = ? LIMIT 1");
-                        $chk2->execute([$vendorName]);
+                        $chk2->execute([strtoupper($vendorName)]);
                         $existingId = $chk2->fetchColumn();
                         if ($existingId) {
                             $suggestions['vendor_id']         = (int)$existingId;
