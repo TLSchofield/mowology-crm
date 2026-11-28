@@ -136,8 +136,8 @@ class ClosedBooksTest extends TestCase
     public function test_the_filing_reasons(): void
     {
         $this->assertSame('Filed: traced to its bank line (already in the books, not booked again)', ClosedBooks::filedReason(true));
-        $this->assertSame('Filed for the record. Nothing was booked.', ClosedBooks::filedReason(false));
-        $this->assertStringStartsWith('Filed', ClosedBooks::filedReason(false), 'readers look for the Filed prefix');
+        $this->assertSame('Filed: for the record. Nothing was booked.', ClosedBooks::filedReason(false));
+        $this->assertStringStartsWith('Filed:', ClosedBooks::filedReason(false), 'readers (expense-save, ExpenseCreateGuard, the expenses page, undo) match the exact prefix Filed:');
         $this->assertStringStartsWith('Filed:', ClosedBooks::filedReason(true), 'the traced reason keeps the Filed: prefix the readers parse');
     }
 
@@ -227,7 +227,7 @@ class ClosedBooksTest extends TestCase
         $svc = new ExpenseApprovalService($db);
         $r = $svc->fileAsBooked(412, ['id' => 9]);
         $this->assertTrue($r['success']);
-        $this->assertSame('Filed for the record. Nothing was booked.', (string)$db->query("SELECT rejection_reason FROM expenses WHERE id = 412")->fetchColumn());
+        $this->assertSame('Filed: for the record. Nothing was booked.', (string)$db->query("SELECT rejection_reason FROM expenses WHERE id = 412")->fetchColumn());
         $this->assertSame('rejected', (string)$db->query("SELECT status FROM expenses WHERE id = 412")->fetchColumn(), 'stays rejected: dozens of readers exclude on it');
         $this->assertSame(0, (int)$db->query("SELECT COUNT(*) FROM journal_entries")->fetchColumn(), 'nothing booked');
     }

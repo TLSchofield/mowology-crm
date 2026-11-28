@@ -101,7 +101,7 @@ final class ClosedBooks
     {
         return $traced
             ? 'Filed: traced to its bank line (already in the books, not booked again)'
-            : 'Filed for the record. Nothing was booked.';
+            : 'Filed: for the record. Nothing was booked.';
     }
 
     // ── Reads (per-request cache keyed by the connection) ─────────────────────
