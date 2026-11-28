@@ -934,16 +934,9 @@ class MissingReceiptService
     public function saveCard(string $last4, ?int $holderId, string $label, ?int $byUser): array
     {
         if (!preg_match('/^\d{4}$/', $last4)) return ['ok' => false, 'message' => 'Last 4 digits of the card'];
-        $name = mb_substr(trim($label), 0, 60) ?: null;
-        $has = $this->db->prepare("SELECT COUNT(*) FROM penny_card_holders WHERE card_last4 = ?");
-        $has->execute([$last4]);
-        if ((int)$has->fetchColumn() > 0) {
-            $this->db->prepare("UPDATE penny_card_holders SET user_id = ?, label = ?, updated_by = ? WHERE card_last4 = ?")
-                     ->execute([$holderId ?: null, $name, $byUser, $last4]);
-        } else {
-            $this->db->prepare("INSERT INTO penny_card_holders (card_last4, user_id, label, updated_by) VALUES (?, ?, ?, ?)")
-                     ->execute([$last4, $holderId ?: null, $name, $byUser]);
-        }
+        $this->db->prepare("INSERT INTO penny_card_holders (card_last4, user_id, label, updated_by) VALUES (?, ?, ?, ?)
+                            ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), label = VALUES(label), updated_by = VALUES(updated_by)")
+                 ->execute([$last4, $holderId ?: null, mb_substr(trim($label), 0, 60) ?: null, $byUser]);
         // Open items on that card that nobody has nudged yet go to the card's holder.
         if ($holderId) {
             $this->db->prepare("UPDATE penny_missing_receipts SET user_id = ?, basis = 'card', basis_note = ?

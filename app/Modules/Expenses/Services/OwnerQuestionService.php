@@ -36,10 +36,13 @@ class OwnerQuestionService
     private const CARD_METHODS = ['credit_card', 'debit', 'company_card'];
 
     private PDO $db;
+    /** @var callable|null fn(string $last4, ?int $holderId, string $label, ?int $byUser): array — default MissingReceiptService::saveCard */
+    private $cardSaver;
 
-    public function __construct(PDO $db)
+    public function __construct(PDO $db, ?callable $cardSaver = null)
     {
         $this->db = $db;
+        $this->cardSaver = $cardSaver;
     }
 
     /** @return list<array> the questions due now for the owner, in order. Read only. */
@@ -101,8 +104,13 @@ class OwnerQuestionService
         }
         if ($key === self::PAYMENT_USUAL) {
             $choices = [];
-            foreach ((array)($ctx['used'] ?? []) as $k) {
-                if (isset(self::PAYMENT_LABELS[$k])) $choices[] = ['key' => $k, 'label' => self::PAYMENT_LABELS[$k]];
+            $used = (array)($ctx['used'] ?? []);
+            foreach ($used as $k) {
+                if ($k === 'company_card') {   // legacy stored code: shown as Credit card, once
+                    if (!in_array('credit_card', $used, true)) $choices[] = ['key' => $k, 'label' => self::PAYMENT_LABELS['credit_card']];
+                } elseif (isset(self::PAYMENT_LABELS[$k])) {
+                    $choices[] = ['key' => $k, 'label' => self::PAYMENT_LABELS[$k]];
+                }
             }
             return [
                 'key' => $key,
@@ -166,7 +174,11 @@ class OwnerQuestionService
             return ['ok' => false, 'error' => 'bad_choice', 'message' => 'Pick one of the choices.'];
         }
         if ($key === self::PAYMENT_METHODS) {
+            $before = array_intersect(self::CARD_METHODS, $this->paymentHabits()['used']);
             ReceiptPaymentHabits::saveUsed($this->db, $picked);
+            if (array_values($before) !== array_values(array_intersect(self::CARD_METHODS, $picked))) {
+                $this->db->prepare('DELETE FROM ops_settings WHERE setting_key = ?')->execute([self::CARDS_DONE]);   // card set changed: ask again
+            }
             return ['ok' => true, 'message' => 'Thanks. Penny will use this.'];
         }
         if ($key === self::PAYMENT_USUAL) {
@@ -201,14 +213,30 @@ class OwnerQuestionService
             $cards[$digits] = $label !== '' ? $label : 'Card ••' . $digits;
         }
         if (!$cards) return ['ok' => false, 'error' => 'no_cards', 'message' => 'Type the last four digits, or skip.'];
-        if (!class_exists('MissingReceiptService')) require_once __DIR__ . '/MissingReceiptService.php';
-        $svc = new MissingReceiptService($this->db);
+        $saver = $this->cardSaver;
+        if ($saver === null) {
+            if (!class_exists('MissingReceiptService')) require_once __DIR__ . '/MissingReceiptService.php';
+            $saver = [new MissingReceiptService($this->db), 'saveCard'];
+        }
         foreach ($cards as $digits => $label) {
-            $r = $svc->saveCard((string)$digits, $userId > 0 ? $userId : null, $label, $userId > 0 ? $userId : null);
+            if ($this->cardHeldByAnother((string)$digits, $userId)) continue;   // already someone else's card: leave it alone
+            $r = $saver((string)$digits, $userId > 0 ? $userId : null, $label, $userId > 0 ? $userId : null);
             if (empty($r['ok'])) return ['ok' => false, 'error' => 'save_failed', 'message' => 'Could not save the cards.'];
         }
         $this->save(self::CARDS_DONE, 'saved', $why);
         return ['ok' => true, 'message' => 'Thanks. Penny will use these to match your statements.'];
+    }
+
+    private function cardHeldByAnother(string $last4, int $userId): bool
+    {
+        try {
+            $st = $this->db->prepare('SELECT user_id FROM penny_card_holders WHERE card_last4 = ?');
+            $st->execute([$last4]);
+            $holder = $st->fetchColumn();
+            return $holder !== false && $holder !== null && (int)$holder !== 0 && (int)$holder !== $userId;
+        } catch (Throwable $e) {
+            return false;
+        }
     }
 
     /** What a question's shape may depend on. */
