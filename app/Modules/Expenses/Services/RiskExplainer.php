@@ -91,8 +91,12 @@ class RiskExplainer
             case 'GST_CHECK':
                 return 'The GST is more than our rate on the subtotal. Fine if it was bought in an HST province; otherwise check it.';
             case 'DATE_UNREADABLE':
-                $d = !empty($e['expense_date']) ? date('M j, Y', strtotime((string)$e['expense_date'])) : 'this date';
-                return "I read the date as {$d}, long before it was uploaded — it may be handwritten. Check the date on the paper.";
+                // Two plain sentences, no guess about handwriting: the read carries no evidence of it (printed tickets got it too).
+                if (empty($e['expense_date']) || !strtotime((string)$e['expense_date'])) {
+                    return "I couldn't read the date with confidence, and it looks long before this was uploaded. Check the date on the paper.";
+                }
+                $d = date('M j, Y', strtotime((string)$e['expense_date']));
+                return "I read the date as {$d}, which is long before it was uploaded. Check the date on the paper.";
             case 'DUPLICATE_DAY':
                 return !empty($ctx['same_amount'])
                     ? "There's another {$vendor} receipt that day for the same amount."
