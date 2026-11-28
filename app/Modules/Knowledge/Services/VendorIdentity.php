@@ -220,6 +220,31 @@ final class VendorIdentity
     }
 
     /**
+     * Every distinct 9-digit business number a text prints (formatted or not, with or without RT0001). A receipt that
+     * prints two (a customer's and a supplier's) names no vendor by number. Pure.
+     * @return list<string>
+     */
+    public static function gstNumbers(?string $text): array
+    {
+        $text = (string)$text;
+        $found = [];
+        if (preg_match_all('/\b(\d{3})[\s-]?(\d{3})[\s-]?(\d{3})\s?-?\s?rt\s?\d{4}\b/i', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) $found[] = $x[1] . $x[2] . $x[3];
+        }
+        if (preg_match_all('/\b(?:gst|hst|gst\/hst|tps|tvh|bn|business\s*(?:no|number|#))\s*(?:reg(?:istration)?|no|number|#|:)*\s*[:#]?\s*r?\s?(\d{9})\b/i', $text, $m)) {
+            foreach ($m[1] as $d) $found[] = $d;
+        }
+        return array_values(array_unique($found));
+    }
+
+    /** The 9-digit business number inside any stored or printed form ("123-456-789 RT0001"), or null. Pure. */
+    public static function businessNumber(?string $value): ?string
+    {
+        $d = preg_replace('/\D+/', '', (string)$value);
+        return strlen($d) >= 9 ? substr($d, 0, 9) : null;
+    }
+
+    /**
      * Everything identifying we can read from a receipt. $contact is ReceiptParser's
      * extractVendorContact() output when available (phone/website/address).
      * @return array{gst_number:?string, phone_digits:?string, domain:?string, name_key:?string, display_name:?string}
