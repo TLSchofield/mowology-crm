@@ -385,7 +385,7 @@ function matchVendorByGstNumber(string $ocrLower, PDO $db): ?array
         $bn = substr($gst, 0, 9);
         // Every business number the paper prints: a customer's and a supplier's number together decide nothing.
         $printed = [];
-        if (preg_match_all('/\b(\d{9})\s?-?\s?rt\s?\d{4}\b/i', $ocrLower, $pm)) $printed = array_merge($printed, $pm[1]);
+        if (preg_match_all('/\b(\d{3})[\s-]?(\d{3})[\s-]?(\d{3})\s?-?\s?rt\s?\d{4}\b/i', $ocrLower, $pm)) foreach (array_keys($pm[1]) as $i) $printed[] = $pm[1][$i] . $pm[2][$i] . $pm[3][$i];
         if (preg_match_all('/\b(?:gst|hst|gst\/hst|bn|business\s*(?:no|number|#))\s*(?:reg(?:istration)?|no|number|#|:)*\s*[:#]?\s*r?\s?(\d{9})\b/i', $ocrLower, $pm)) $printed = array_merge($printed, $pm[1]);
         $printed[] = $bn;
         if (count(array_unique($printed)) > 1) return null;

@@ -1776,6 +1776,8 @@ function extractVendorHint(array $lines): ?string
     $candidates = [];
     foreach ($lines as $line) {
         $trimmed = trim($line);
+        // The header ends where the items begin: a price, or a column heading.
+        if (preg_match('/\d[.,]\d{2}\b/', $trimmed) || preg_match('/^(item|qty|quantity|description|desc)\b/i', $trimmed)) break;
         if (strlen($trimmed) >= 3 && preg_match('/[A-Za-z]/', $trimmed)) {
             $candidates[] = $trimmed;
             if (count($candidates) >= 12) break;

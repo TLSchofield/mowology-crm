@@ -91,7 +91,7 @@ final class VendorIdentity
         // A label with no value ("TRANS #:") or a "City, BC" line is not a name either.
         if (preg_match('/[:#]\s*$/u', $s) || preg_match('/,\s*[a-z]{2}\.?\s*$/u', $s) || preg_match('/,\s*(?:bc|ab|on|qc|mb|sk|ns|nb|nl|pe|yt|nt|nu)\b/u', $s)) return false;
         // A postal code ("V6L 2N3") or a counter label ("PUMP 6") is not a name.
-        if (preg_match('/^[a-z]\d[a-z]\s?\d[a-z]\d$/u', $s) || preg_match('/^\p{L}+\s\d{1,3}$/u', $s)) return false;
+        if (preg_match('/^[a-z]\d[a-z]\s?\d[a-z]\d$/u', $s) || preg_match('/^(?:pump|till|reg|register|lane|terminal|table|station|pos|kiosk|bay|cashier|clerk|operator|ticket|order|seq|batch|ref|trans)\s\d{1,4}$/u', $s)) return false;
         $letters = preg_match_all('/\p{L}/u', $s);
         $alnum = preg_match_all('/[\p{L}\p{N}]/u', $s);
         if (preg_match('/^\p{L}\s?&\s?\p{L}$/u', $s)) return true;   // "A&W", "H&M"
@@ -209,8 +209,8 @@ final class VendorIdentity
     public static function gstNumber(?string $text): ?string
     {
         if ($text === null || $text === '') return null;
-        if (preg_match('/\b(\d{9})\s?[-]?\s?(RT)\s?(\d{4})\b/i', $text, $m)) {
-            return $m[1] . 'RT' . $m[3];
+        if (preg_match('/\b(\d{3})[\s-]?(\d{3})[\s-]?(\d{3})\s?[-]?\s?(RT)\s?(\d{4})\b/i', $text, $m)) {
+            return $m[1] . $m[2] . $m[3] . 'RT' . $m[5];
         }
         // An optional "R" is the old GST registration prefix ("GST:" / "R743318321", label and number on separate lines).
         if (preg_match('/\b(?:gst|hst|gst\/hst|tps|tvh|bn|business\s*(?:no|number|#))\s*(?:reg(?:istration)?|no|number|#|:)*\s*[:#]?\s*R?\s?(\d{9})\b/i', $text, $m)) {
