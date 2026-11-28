@@ -1772,13 +1772,13 @@ function extractVendorHint(array $lines): ?string
 {
     if (!class_exists('VendorIdentity')) require_once dirname(__DIR__, 2) . '/Modules/Knowledge/Services/VendorIdentity.php';
 
-    // First 8 non-empty lines with letters are candidates (vendor is usually first, but a junk header can sit above it).
+    // First 12 non-empty lines with letters are candidates (vendor is usually first, but a junk header can sit above it).
     $candidates = [];
     foreach ($lines as $line) {
         $trimmed = trim($line);
         if (strlen($trimmed) >= 3 && preg_match('/[A-Za-z]/', $trimmed)) {
             $candidates[] = $trimmed;
-            if (count($candidates) >= 8) break;
+            if (count($candidates) >= 12) break;
         }
     }
 
@@ -1786,6 +1786,8 @@ function extractVendorHint(array $lines): ?string
         // Skip lines with dates, phone numbers, addresses
         if (preg_match('/^\d{3}[\-\.]\d{3}[\-\.]\d{4}/', $candidate)) continue;
         if (preg_match('/^\d+\s+(st|ave|blvd|rd|dr|hwy|street|avenue)/i', $candidate)) continue;
+        // A street address: a number, then words, ending in a street type ("123 Main Street").
+        if (preg_match('/^\d{1,6}\s+.+\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|hwy|highway|way|ln|lane|pkwy|cres|crescent|ct|court)\.?$/i', $candidate)) continue;
         // Skip common receipt header boilerplate that isn't vendor names
         if (preg_match('/^(TRANSACTION\s+RECORD|CUSTOMER\s+COPY|MERCHANT\s+COPY|RECEIPT|DUPLICATE|REPRINT|WELCOME|THANK\s+YOU)/i', $candidate)) continue;
         if (!VendorIdentity::plausibleName($candidate)) continue;

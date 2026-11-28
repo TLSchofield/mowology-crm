@@ -383,13 +383,19 @@ function matchVendorByGstNumber(string $ocrLower, PDO $db): ?array
         $gst = VendorIdentity::gstNumber($ocrLower);
         if ($gst === null) return null;
         $bn = substr($gst, 0, 9);
+        // Every business number the paper prints: a customer's and a supplier's number together decide nothing.
+        $printed = [];
+        if (preg_match_all('/\b(\d{9})\s?-?\s?rt\s?\d{4}\b/i', $ocrLower, $pm)) $printed = array_merge($printed, $pm[1]);
+        if (preg_match_all('/\b(?:gst|hst|gst\/hst|bn|business\s*(?:no|number|#))\s*(?:reg(?:istration)?|no|number|#|:)*\s*[:#]?\s*r?\s?(\d{9})\b/i', $ocrLower, $pm)) $printed = array_merge($printed, $pm[1]);
+        $printed[] = $bn;
+        if (count(array_unique($printed)) > 1) return null;
         $rows = $db->query("SELECT id, name, aliases, default_accounting_category, default_gbp_category, phone, gst_exempt, pst_exempt, gst_number
                             FROM vendors WHERE is_active = 1 AND gst_number IS NOT NULL AND gst_number <> ''")->fetchAll(PDO::FETCH_ASSOC);
         $hits = [];
         foreach ($rows as $r) {
-            $stored = VendorIdentity::gstNumber(strtolower((string)$r['gst_number']));
-            if ($stored === null) $stored = preg_match('/^\s*(\d{9})\s*$/', (string)$r['gst_number'], $m) ? $m[1] : null;
-            if ($stored !== null && substr($stored, 0, 9) === $bn) $hits[] = $r;
+            // "123-456-789 RT0001", "123456789RT0001", "123456789": the first nine digits are the business number.
+            $digits = preg_replace('/\D+/', '', (string)$r['gst_number']);
+            if (strlen($digits) >= 9 && substr($digits, 0, 9) === $bn) $hits[] = $r;
         }
         if (count($hits) !== 1) return null;   // none, or two vendors share the number: leave it to the other evidence
         $v = $hits[0];
@@ -1046,6 +1052,15 @@ function gateVendorAutoCreation(string $vendorHint, PDO $db, int $minConfidence 
     // Receipt boilerplate or a cut-off name ("TRANSACTION RECORD", "CITY OF") never makes or picks a vendor: "needs a vendor".
     if (!class_exists('VendorIdentity')) require_once dirname(__DIR__, 2) . '/Modules/Knowledge/Services/VendorIdentity.php';
     if (!VendorIdentity::plausibleName($vendorHint)) {
+        // Unless it is exactly an existing vendor's name (a real business called "Bill"): then it is that vendor.
+        try {
+            $ex = $db->prepare("SELECT id, name, aliases FROM vendors WHERE is_active = 1 AND LOWER(name) = ? LIMIT 1");
+            $ex->execute([strtolower($vendorHint)]);
+            $row = $ex->fetch(PDO::FETCH_ASSOC);
+            if ($row) return ['action' => 'match', 'vendor' => $row, 'similarity' => 100.0, 'reason' => 'Exact vendor name'];
+        } catch (\Throwable $e) {
+            // fall through to skip
+        }
         return ['action' => 'skip', 'vendor' => null, 'similarity' => 0, 'reason' => 'Not a usable vendor name'];
     }
 

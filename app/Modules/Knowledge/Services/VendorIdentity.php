@@ -67,7 +67,10 @@ final class VendorIdentity
     /** Words a receipt prints about itself, never a business name. plausibleName() fails a line made only of these. */
     private const PAPER_WORDS = ['transaction', 'record', 'receipt', 'invoice', 'tax', 'customer', 'copy', 'merchant', 'duplicate',
         'reprint', 'welcome', 'thank', 'you', 'sales', 'slip', 'order', 'statement', 'official', 'original', 'cardholder',
-        'approved', 'declined', 'purchase', 'payment', 'summary', 'details', 'detail', 'bill', 'ticket', 'again', 'please', 'come'];
+        'approved', 'declined', 'purchase', 'payment', 'summary', 'details', 'detail', 'bill', 'ticket', 'again', 'please', 'come',
+        // field labels printed with a value after them ("DATE:", "STORE #: 43016"), and web prefixes
+        'the', 'date', 'time', 'store', 'tel', 'phone', 'fax', 'amount', 'total', 'subtotal', 'sub', 'gst', 'pst', 'hst', 'www', 'http', 'https',
+        'number', 'trans', 'type', 'auth', 'ref', 'terminal', 'operator', 'cashier', 'register', 'account', 'item', 'items', 'qty', 'price', 'balance'];
 
     /** A line that ends on one of these is a cut-off name ("CITY OF"), not a name. */
     private const DANGLING = ['of', 'the', 'and', '&', 'at', 'for', 'in', 'on', 'to', 'by', 'de', 'du', 'des', 'la', 'le', 'les'];
@@ -83,13 +86,25 @@ final class VendorIdentity
         $s = mb_strtolower(trim((string)$line));
         $s = preg_replace('/^[^\p{L}]+/u', '', $s);
         if ($s === '') return false;
+        // An intersection address ("16&MACDONLD TWN PNTY") or a "label: value" line ("Paypoint: 01K") is not a name.
+        if (preg_match('/^\d+\s*&/u', trim((string)$line)) || preg_match('/:\s*\S/u', $s)) return false;
+        // A label with no value ("TRANS #:") or a "City, BC" line is not a name either.
+        if (preg_match('/[:#]\s*$/u', $s) || preg_match('/,\s*[a-z]{2}\.?\s*$/u', $s) || preg_match('/,\s*(?:bc|ab|on|qc|mb|sk|ns|nb|nl|pe|yt|nt|nu)\b/u', $s)) return false;
+        // A postal code ("V6L 2N3") or a counter label ("PUMP 6") is not a name.
+        if (preg_match('/^[a-z]\d[a-z]\s?\d[a-z]\d$/u', $s) || preg_match('/^\p{L}+\s\d{1,3}$/u', $s)) return false;
         $letters = preg_match_all('/\p{L}/u', $s);
         $alnum = preg_match_all('/[\p{L}\p{N}]/u', $s);
         if (preg_match('/^\p{L}\s?&\s?\p{L}$/u', $s)) return true;   // "A&W", "H&M"
         if ($letters < 3 || $letters * 2 < $alnum) return false;
+        // A digit inside a word is usually a misread letter ("REC0RD", "ANSACTI0N"): read it as the letter it looks like.
+        $s = preg_replace_callback('/(?<=\p{L})[01358](?=\p{L})/u', static function ($m) {
+            return ['0' => 'o', '1' => 'i', '3' => 'e', '5' => 's', '8' => 'b'][$m[0]];
+        }, $s);
         $words = preg_split('/[^\p{L}]+/u', $s, -1, PREG_SPLIT_NO_EMPTY);
         if (!$words) return false;
         if (in_array(end($words), self::DANGLING, true)) return false;
+        if (count($words) === 1 && mb_strlen($words[0]) >= 4 && count(array_unique(preg_split('//u', $words[0], -1, PREG_SPLIT_NO_EMPTY))) <= 2) return false;   // "wwwwwwwwwwww"
+        if (self::isPaperWord($words[0]) && $words[0] === 'transaction') return false;   // "TRANSACTION RED", "TRANSACTION REC": whatever the OCR left of "RECORD"
         foreach ($words as $w) {
             if (!self::isPaperWord($w)) return true;
         }

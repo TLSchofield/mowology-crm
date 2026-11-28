@@ -23,7 +23,7 @@ final class PlausibleVendorNameTest extends TestCase
     public static function junk(): array
     {
         return [['1 ANSACTION RECORD'], ['TRANSACTION RECORD'], ['RECEIPT'], ['INVOICE'], ['TAX INVOICE'], ['CUSTOMER COPY'],
-            ['Customer  Copy'], ['604 555 1234'], ['49016'], ['#49016 / 12'], ['CITY OF'], ['PORT OF'], ['--'], ['ab']];
+            ['Customer  Copy'], ['604 555 1234'], ['49016'], ['#49016 / 12'], ['CITY OF'], ['PORT OF'], ['TRANSACTION REC0RD'], ['TRANSACTION RED'], ['TRANSACTION REORD'], ['16&MACDONLD TWN PNTY'], ['Paypoint: 01K'], ['TRANS #:'], ['V6L 2N3'], ['PUMP 6'], ['Vancouver, BC'], ['Vancouver BC,'], ['1 ANSACTI0N RECORD'], ['THE'], ['www.'], ['DATE:'], ['STORE #: 43016'], ['wwwwwwwwwwww'], ['2ND'], ['--'], ['ab']];
     }
 
     /** @dataProvider names */
@@ -109,5 +109,36 @@ final class PlausibleVendorNameTest extends TestCase
         $db = new PDO('sqlite::memory:');
         $db->exec('CREATE TABLE vendors (id INTEGER PRIMARY KEY, name TEXT, is_active INT)');
         $this->assertNull(matchVendorByGstNumber('gst 123456789rt0001', $db));
+    }
+
+    public function testAddressLineAndLongBoilerplateRun(): void
+    {
+        $this->assertSame('ACME SUPPLY', extractVendorHint(['TRANSACTION RECORD', '123 Main Street', 'ACME SUPPLY']));
+        $this->assertSame('ACME SUPPLY', extractVendorHint(['RECEIPT', 'CUSTOMER COPY', 'TRANSACTION RECORD', 'TAX INVOICE', 'PAYMENT SUMMARY',
+            'PURCHASE DETAILS', 'MERCHANT COPY', 'THANK YOU', 'ACME SUPPLY']));
+    }
+
+    public function testAnExistingVendorWithAPaperWordNameStillMatches(): void
+    {
+        $db = $this->db();
+        $db->exec("INSERT INTO vendors (id,name) VALUES (1,'Bill')");
+        $g = gateVendorAutoCreation('BILL', $db);
+        $this->assertSame('match', $g['action']);
+        $this->assertSame(1, (int)$g['vendor']['id']);
+    }
+
+    public function testTwoNumbersOnThePaperDecideNothing(): void
+    {
+        $db = $this->db();
+        $db->exec("INSERT INTO vendors (id,name,gst_number) VALUES (1,'Cust','111111111RT0001'), (2,'Supp','222222222RT0001')");
+        $this->assertNull(matchVendorByGstNumber("customer gst 111111111 rt0001\nsupplier gst 222222222 rt0001", $db));
+        $this->assertSame(2, (int)matchVendorByGstNumber("gst 222222222 rt0001\nbn 222222222", $db)['id'], 'the same number twice is one number');
+    }
+
+    public function testAFormattedSavedNumberStillMatches(): void
+    {
+        $db = $this->db();
+        $db->exec("INSERT INTO vendors (id,name,gst_number) VALUES (1,'Pacific Fuel','123-456-789 RT0001')");
+        $this->assertSame(1, (int)matchVendorByGstNumber('gst 123456789 rt0001', $db)['id']);
     }
 }
