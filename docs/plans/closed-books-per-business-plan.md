@@ -83,6 +83,7 @@ Each step ships on its own behind its own check; step 1 and 2 are the only ones 
 5. Marker: add `expenses.filed_mode` instead of reading prose reasons. **Yes**, unless step 0 finds a reason not to.
 6. Who may set or clear the close date: owner and admin, and the accountant role read-only. **Yes.**
 7. Photos for filed-for-the-record receipts are exempt from the 90-day purge (or the view says where the original went). **Decide after U4.**
+   **Tim's rule (2026-11-27):** an original may be purged ONLY once it is backed up, zipped, sent to the client AND the client has acknowledged receipt. Today the job deletes after a confirmed send (no acknowledgement); step 0 proposes the smallest way to add the acknowledgement.
 
 ## 7. Not in this plan
 
