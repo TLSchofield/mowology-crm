@@ -32,7 +32,7 @@ class DriverPortalGateTest extends TestCase
             'public/crm/driver-portal.php', 'public/crm/includes/nav-items.php',
             'public/crm/includes/mobile-nav.php', 'public/crm/trip-reports_appstack.php',
         ] as $f) {
-            $this->assertStringContainsString('driverPortalAvailable()', (string)file_get_contents("$root/$f"), $f);
+            $this->assertStringContainsString("function_exists('driverPortalAvailable')", (string)file_get_contents("$root/$f"), $f);
         }
         $portal = (string)file_get_contents("$root/public/crm/driver-portal.php");
         $this->assertStringContainsString('/crm/app-launch.php', $portal);

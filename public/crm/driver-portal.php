@@ -15,7 +15,7 @@ requireLogin();
 $user = getCurrentUser();
 
 // Original business only (the gate cannot throw): everyone else lands in the app.
-if (!driverPortalAvailable()) {
+if (function_exists('driverPortalAvailable') && !driverPortalAvailable()) {
     header('Location: /crm/app-launch.php');
     exit;
 }
