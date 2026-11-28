@@ -11,14 +11,14 @@ class PennyBriefQuestionsTest extends TestCase
         require_once dirname(__DIR__, 3) . '/app/Modules/ChiefOfStaff/Services/PennyBriefAdapter.php';
     }
 
-    public function test_each_open_question_becomes_one_priority_two_item(): void
+    public function test_each_open_question_becomes_one_needs_you_item(): void
     {
         $items = PennyBriefAdapter::questionItems([
             ['key' => 'payment_methods', 'title' => 'How do you pay for things?'],
             ['key' => 'company_details', 'title' => 'Are these your company details?'],
         ]);
         $this->assertSame(['penny:question:payment_methods', 'penny:question:company_details'], array_column($items, 'key'));
-        $this->assertSame([2, 2], array_column($items, 'priority'));
+        $this->assertSame([1, 1], array_column($items, 'priority'), 'priority 1 is what the brief shows as needing the owner');
         $this->assertStringContainsString('How do you pay for things?', $items[0]['text']);
     }
 

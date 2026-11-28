@@ -119,7 +119,7 @@ class PennyBriefAdapter
             $key = (string)($q['key'] ?? '');
             $title = trim((string)($q['title'] ?? ''));
             if ($key === '' || $title === '') continue;
-            $items[] = ['key' => 'penny:question:' . $key, 'kind' => 'penny:owner_question', 'priority' => 2,
+            $items[] = ['key' => 'penny:question:' . $key, 'kind' => 'penny:owner_question', 'priority' => 1,
                         'text' => 'Penny has a question for you: ' . $title, 'url' => '/crm/expenses_appstack.php',
                         'value' => null];
         }
