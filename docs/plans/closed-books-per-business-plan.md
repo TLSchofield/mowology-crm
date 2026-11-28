@@ -84,6 +84,7 @@ Each step ships on its own behind its own check; step 1 and 2 are the only ones 
 6. Who may set or clear the close date: owner and admin, and the accountant role read-only. **Yes.**
 7. Photos for filed-for-the-record receipts are exempt from the 90-day purge (or the view says where the original went). **Decide after U4.**
    **Tim's rule (2026-11-27):** an original may be purged ONLY once it is backed up, zipped, sent to the client AND the client has acknowledged receipt. Today the job deletes after a confirmed send (no acknowledgement); step 0 proposes the smallest way to add the acknowledgement.
+   **Mowology's backup target (Tim, 2026-11-27): a hard drive attached to his Mac.** The server cannot reach it, so the design is a Mac-side pull: a script fetches the zips and originals, verifies each against a server checksum, then calls an authenticated acknowledgement endpoint; the purge skips any batch without it (Mac off or drive missing means the originals wait). Other tenants cannot use Tim's drive: their acknowledgement comes from their own recipient (for example an emailed one-time link); same purge rule.
 
 ## 7. Not in this plan
 
