@@ -1,6 +1,6 @@
 # Plan: "books closed before" per business, file-for-the-record, and an accountant's year view
 
-Status: DRAFT for Tim's approval (2026-11-27). Nothing built. Written with the `penny-bc-bookkeeping` skill loaded.
+Status: APPROVED by Tim 2026-11-27 for decisions 1-6 (decision 7 waits for step 0, U4). Step 0 (read-only research) goes first; nothing else is built until its addendum is read. Written with the `penny-bc-bookkeeping` skill loaded.
 Trigger: on the tablet walk, Tim approved a receipt dated 2025-04-07 on the rehearsal tenant (samtest) and the server refused it
 ("dated 2025-04-07, in a year that is already filed ... your 2025 books"). That rule belongs to Mowology, not to every business.
 Tim's direction (2026-11-27): "closed for Mowology, maybe not for a late-filing new tenant" and "they may want to backtrack their
