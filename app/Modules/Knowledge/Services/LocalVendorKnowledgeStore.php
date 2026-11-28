@@ -219,6 +219,8 @@ final class LocalVendorKnowledgeStore implements VendorKnowledgeStore
     {
         // The commons' own lettering is kept ("City of Vancouver Vancouver Landfill"); only an OCR header is shouted.
         if ($commons !== null) return trim((string)($commons['name'] ?? ''));
+        // Receipt boilerplate or a cut-off name never names a vendor: '' means "needs a vendor".
+        if (!VendorIdentity::plausibleName($hint)) return '';
         return strtoupper(trim((string)$hint));
     }
 

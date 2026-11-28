@@ -305,6 +305,12 @@ function matchVendorFromOcr(string $ocrLower, PDO $db): ?array
     }
     $ocrPhones = extractPhoneNumbers($ocrLower);
 
+    // ── This tenant's own vendor with the GST number printed on the paper: the business itself, decisive alone.
+    $gstHit = matchVendorByGstNumber($ocrLower, $db);
+    if ($gstHit !== null) {
+        return $gstHit;
+    }
+
     // ── The commons first: what the receipt itself prints (GST number, phone, domain) resolves
     //    to a canonical vendor shared across tenants; if this install has that vendor linked,
     //    that is the strongest evidence there is (95). Fails soft to the local matching below.
@@ -362,6 +368,36 @@ function matchVendorFromOcr(string $ocrLower, PDO $db): ?array
     }
 
     return $bestMatch;
+}
+
+/**
+ * The active local vendor whose saved GST/HST number is the one printed on the receipt (compared on the 9-digit
+ * business number). Decisive alone (confidence 90), but only when exactly one vendor has that number and the
+ * numbers agree: a different number is a different business and never matches. Returns a matchVendorFromOcr()-shaped
+ * row, or null.
+ */
+function matchVendorByGstNumber(string $ocrLower, PDO $db): ?array
+{
+    try {
+        if (!class_exists('VendorIdentity')) require_once dirname(__DIR__, 2) . '/Modules/Knowledge/Services/VendorIdentity.php';
+        $gst = VendorIdentity::gstNumber($ocrLower);
+        if ($gst === null) return null;
+        $bn = substr($gst, 0, 9);
+        $rows = $db->query("SELECT id, name, aliases, default_accounting_category, default_gbp_category, phone, gst_exempt, pst_exempt, gst_number
+                            FROM vendors WHERE is_active = 1 AND gst_number IS NOT NULL AND gst_number <> ''")->fetchAll(PDO::FETCH_ASSOC);
+        $hits = [];
+        foreach ($rows as $r) {
+            $stored = VendorIdentity::gstNumber(strtolower((string)$r['gst_number']));
+            if ($stored === null) $stored = preg_match('/^\s*(\d{9})\s*$/', (string)$r['gst_number'], $m) ? $m[1] : null;
+            if ($stored !== null && substr($stored, 0, 9) === $bn) $hits[] = $r;
+        }
+        if (count($hits) !== 1) return null;   // none, or two vendors share the number: leave it to the other evidence
+        $v = $hits[0];
+        unset($v['gst_number']);
+        return array_merge($v, ['confidence' => 90, 'reason' => 'GST number match: ' . $gst]);
+    } catch (Throwable $e) {
+        return null;   // no gst_number column here (older schema): the other matching decides
+    }
 }
 
 /**
@@ -1006,6 +1042,11 @@ function gateVendorAutoCreation(string $vendorHint, PDO $db, int $minConfidence 
     $vendorHint = trim($vendorHint);
     if (empty($vendorHint)) {
         return ['action' => 'skip', 'vendor' => null, 'similarity' => 0];
+    }
+    // Receipt boilerplate or a cut-off name ("TRANSACTION RECORD", "CITY OF") never makes or picks a vendor: "needs a vendor".
+    if (!class_exists('VendorIdentity')) require_once dirname(__DIR__, 2) . '/Modules/Knowledge/Services/VendorIdentity.php';
+    if (!VendorIdentity::plausibleName($vendorHint)) {
+        return ['action' => 'skip', 'vendor' => null, 'similarity' => 0, 'reason' => 'Not a usable vendor name'];
     }
 
     $hintLower = strtolower($vendorHint);

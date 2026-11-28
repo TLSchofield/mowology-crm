@@ -64,6 +64,53 @@ final class VendorIdentity
         return false;
     }
 
+    /** Words a receipt prints about itself, never a business name. plausibleName() fails a line made only of these. */
+    private const PAPER_WORDS = ['transaction', 'record', 'receipt', 'invoice', 'tax', 'customer', 'copy', 'merchant', 'duplicate',
+        'reprint', 'welcome', 'thank', 'you', 'sales', 'slip', 'order', 'statement', 'official', 'original', 'cardholder',
+        'approved', 'declined', 'purchase', 'payment', 'summary', 'details', 'detail', 'bill', 'ticket', 'again', 'please', 'come'];
+
+    /** A line that ends on one of these is a cut-off name ("CITY OF"), not a name. */
+    private const DANGLING = ['of', 'the', 'and', '&', 'at', 'for', 'in', 'on', 'to', 'by', 'de', 'du', 'des', 'la', 'le', 'les'];
+
+    /**
+     * Could this header line be a business name? Pure. False for receipt boilerplate ("TRANSACTION RECORD", "TAX INVOICE",
+     * "CUSTOMER COPY"), including the same words with OCR damage ("1 ANSACTION RECORD": a leading digit, "TR" cut off),
+     * for lines that are mostly digits or symbols, and for a name cut off after a preposition ("CITY OF").
+     * Leading digits and symbols are ignored for the test only; callers keep the original text.
+     */
+    public static function plausibleName(?string $line): bool
+    {
+        $s = mb_strtolower(trim((string)$line));
+        $s = preg_replace('/^[^\p{L}]+/u', '', $s);
+        if ($s === '') return false;
+        $letters = preg_match_all('/\p{L}/u', $s);
+        $alnum = preg_match_all('/[\p{L}\p{N}]/u', $s);
+        if (preg_match('/^\p{L}\s?&\s?\p{L}$/u', $s)) return true;   // "A&W", "H&M"
+        if ($letters < 3 || $letters * 2 < $alnum) return false;
+        $words = preg_split('/[^\p{L}]+/u', $s, -1, PREG_SPLIT_NO_EMPTY);
+        if (!$words) return false;
+        if (in_array(end($words), self::DANGLING, true)) return false;
+        foreach ($words as $w) {
+            if (!self::isPaperWord($w)) return true;
+        }
+        return false;   // every word is receipt boilerplate
+    }
+
+    private static function isPaperWord(string $w): bool
+    {
+        if (in_array($w, self::PAPER_WORDS, true)) return true;
+        $len = mb_strlen($w);
+        if ($len < 5) return false;
+        foreach (self::PAPER_WORDS as $p) {
+            $pl = strlen($p);
+            if ($pl < 6) continue;
+            // OCR lost a few letters off the front or back ("ansaction", "transacti"), or garbled one.
+            if ($len >= $pl - 3 && $len < $pl && mb_strpos($p, $w) !== false) return true;
+            if ($len >= 7 && abs($len - $pl) <= 1 && levenshtein($w, $p) <= 1) return true;
+        }
+        return false;
+    }
+
     /** Does the text carry this alias as whole words ("rona" in "RONA+ Vancouver", never in "Verona")? Pure. */
     public static function textHas(string $text, string $alias): bool
     {
