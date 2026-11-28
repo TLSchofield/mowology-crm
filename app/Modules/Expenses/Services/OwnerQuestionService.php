@@ -20,13 +20,20 @@ class OwnerQuestionService
     public const PAYMENT_METHODS = 'payment_methods';
     public const PAYMENT_USUAL = 'payment_usual';
     public const COMPANY_DETAILS = 'company_details';
-    public const KINDS = [self::ACCOUNTING_SOFTWARE, self::PAYMENT_METHODS, self::PAYMENT_USUAL, self::COMPANY_DETAILS];
+    public const CARD_DIGITS = 'card_digits';
+    public const KINDS = [self::ACCOUNTING_SOFTWARE, self::PAYMENT_METHODS, self::PAYMENT_USUAL, self::CARD_DIGITS, self::COMPANY_DETAILS];
+    private const CARD_ROWS = 3;
+    private const CARDS_DONE = 'payment_cards_done';
 
-    /** The choices for "how do you pay", in the order shown (codes from EXPENSE_PAYMENT_METHODS). */
+    /**
+     * The choices for "how do you pay", in the order shown (codes from EXPENSE_PAYMENT_METHODS).
+     * company_card stays a stored code (an alias of credit_card for matching) but is no longer offered.
+     */
     private const PAYMENT_LABELS = [
-        'company_card' => 'Business card', 'credit_card' => 'Credit card', 'debit' => 'Debit', 'cash' => 'Cash',
+        'credit_card' => 'Credit card', 'debit' => 'Debit card', 'cash' => 'Cash',
         'etransfer' => 'e-Transfer', 'cheque' => 'Cheque', 'owner_paid' => 'I paid it myself',
     ];
+    private const CARD_METHODS = ['credit_card', 'debit', 'company_card'];
 
     private PDO $db;
 
@@ -59,6 +66,24 @@ class OwnerQuestionService
                 'choices' => [],
                 'form' => $ctx['company'] ?? ['rows' => [], 'fields' => []],
                 'confirm_label' => 'Looks right',
+                'answer' => ['mode' => 'question_answer', 'key' => $key, 'values' => true],
+            ];
+        }
+        if ($key === self::CARD_DIGITS) {
+            // Form-style kind with a skip path: answer {choices:['skip']} saves nothing else; otherwise values:{card_1_last4, card_1_label, …}.
+            $fields = [];
+            for ($i = 1; $i <= self::CARD_ROWS; $i++) {
+                $fields[] = ['key' => "card_{$i}_last4", 'label' => 'Last four digits', 'type' => 'text'];
+                $fields[] = ['key' => "card_{$i}_label", 'label' => 'Name for this card (optional)', 'type' => 'text'];
+            }
+            return [
+                'key' => $key,
+                'title' => 'Which cards do you use?',
+                'body' => 'Type the last four digits of each card. Penny uses them to match your card statements to your receipts. You can skip this and add them later.',
+                'multi' => false,
+                'choices' => [['key' => 'skip', 'label' => 'Skip for now']],
+                'form' => ['rows' => [], 'fields' => $fields],
+                'confirm_label' => 'Save cards',
                 'answer' => ['mode' => 'question_answer', 'key' => $key, 'values' => true],
             ];
         }
@@ -111,6 +136,10 @@ class OwnerQuestionService
             $h = $this->paymentHabits();
             return count($h['used']) > 1 && $h['usual'] === null;
         }
+        if ($key === self::CARD_DIGITS) {
+            return in_array($this->setting(self::CARDS_DONE, ['saved', 'skipped']), ['saved', 'skipped'], true) ? false
+                : array_intersect(self::CARD_METHODS, $this->paymentHabits()['used']) !== [];
+        }
         if ($key === self::COMPANY_DETAILS) {
             // After the 3rd filed receipt; backstop: the first invoice exists. GST report and accountant export ask checked() too.
             require_once dirname(__DIR__, 2) . '/Settings/Services/CompanyDetailsService.php';
@@ -129,6 +158,7 @@ class OwnerQuestionService
             require_once dirname(__DIR__, 2) . '/Settings/Services/CompanyDetailsService.php';
             return (new CompanyDetailsService($this->db))->confirm($values, $userId);
         }
+        if ($key === self::CARD_DIGITS) return $this->answerCards($choices, $userId, $values);
         $shape = self::shape($key, $this->context());
         $valid = array_column($shape['choices'], 'key');
         $picked = array_values(array_unique(array_map('strval', $choices)));
@@ -151,6 +181,34 @@ class OwnerQuestionService
                 : ['ok' => true, 'message' => 'Penny keeps your books in Ittai.'];
         }
         return ['ok' => false, 'error' => 'unknown_question', 'message' => 'That question is not open.'];
+    }
+
+    /** @return array{ok:bool,message:string,error?:string} skip, or save each good row as a card; one bad row saves nothing. */
+    private function answerCards(array $choices, int $userId, array $values): array
+    {
+        $why = 'Onboarding: card last four digits asked (OwnerQuestionService)';
+        if (in_array('skip', array_map('strval', $choices), true)) {
+            $this->save(self::CARDS_DONE, 'skipped', $why);
+            return ['ok' => true, 'message' => 'Skipped. You can add cards later.'];
+        }
+        $cards = [];
+        for ($i = 1; $i <= self::CARD_ROWS; $i++) {
+            $digits = preg_replace('/\s+/', '', (string)($values["card_{$i}_last4"] ?? ''));
+            if ($digits === '') continue;
+            if (!preg_match('/^\d{4}$/', $digits)) return ['ok' => false, 'error' => 'bad_digits', 'message' => 'Card numbers need exactly 4 digits.'];
+            if (isset($cards[$digits])) continue;
+            $label = trim((string)($values["card_{$i}_label"] ?? ''));
+            $cards[$digits] = $label !== '' ? $label : 'Card ••' . $digits;
+        }
+        if (!$cards) return ['ok' => false, 'error' => 'no_cards', 'message' => 'Type the last four digits, or skip.'];
+        if (!class_exists('MissingReceiptService')) require_once __DIR__ . '/MissingReceiptService.php';
+        $svc = new MissingReceiptService($this->db);
+        foreach ($cards as $digits => $label) {
+            $r = $svc->saveCard((string)$digits, $userId > 0 ? $userId : null, $label, $userId > 0 ? $userId : null);
+            if (empty($r['ok'])) return ['ok' => false, 'error' => 'save_failed', 'message' => 'Could not save the cards.'];
+        }
+        $this->save(self::CARDS_DONE, 'saved', $why);
+        return ['ok' => true, 'message' => 'Thanks. Penny will use these to match your statements.'];
     }
 
     /** What a question's shape may depend on. */
@@ -189,13 +247,14 @@ class OwnerQuestionService
         }
     }
 
-    private function setting(string $key): ?string
+    /** @param list<string> $allowed the stored values that count (anything else reads as null) */
+    private function setting(string $key, array $allowed = ['yes', 'no']): ?string
     {
         try {
             $st = $this->db->prepare('SELECT setting_value FROM ops_settings WHERE setting_key = ?');
             $st->execute([$key]);
             $v = $st->fetchColumn();
-            return in_array($v, ['yes', 'no'], true) ? (string)$v : null;
+            return in_array($v, $allowed, true) ? (string)$v : null;
         } catch (Throwable $e) {
             return null;
         }
