@@ -6,6 +6,8 @@ Trigger: on the tablet walk, Tim approved a receipt dated 2025-04-07 on the rehe
 Tim's direction (2026-11-27): "closed for Mowology, maybe not for a late-filing new tenant" and "they may want to backtrack their
 receipts logged in case of audit for their accountant".
 
+> **Step 0 done 2026-11-27: read `docs/plans/closed-books-step0-addendum.md` before this plan.** It changes step 1 (the LEDGER also refuses pre-2026 postings with a second constant, `LedgerService::FY_START`, silently skipped by the nightly sync), keeps `status = rejected` for filed receipts with a new `filed_mode` marker, answers decision 7, and splits the purge acknowledgement into its own small plan. The changes below are proposed in the addendum and wait for Tim's yes.
+
 ## 1. What is true today (checked in code this session)
 
 | Fact | Where |
