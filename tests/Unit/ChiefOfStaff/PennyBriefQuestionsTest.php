@@ -19,6 +19,7 @@ class PennyBriefQuestionsTest extends TestCase
         ]);
         $this->assertSame(['penny:question:payment_methods', 'penny:question:company_details'], array_column($items, 'key'));
         $this->assertSame([1, 1], array_column($items, 'priority'), 'priority 1 is what the brief shows as needing the owner');
+        $this->assertSame([true, true], array_column($items, 'yes'), 'yes is what counts an item as needing the owner (HeadStateService)');
         $this->assertStringContainsString('How do you pay for things?', $items[0]['text']);
     }
 
