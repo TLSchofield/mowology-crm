@@ -14,6 +14,12 @@ require_once 'includes/weather-service.php';
 requireLogin();
 $user = getCurrentUser();
 
+// Original business only: everyone else lands in the app.
+if (!Tenant::hasDriverPortal()) {
+    header('Location: /crm/app-launch.php');
+    exit;
+}
+
 // The portal is for whoever is driving this shift, plus anyone flagged as a regular driver
 // (who lands here at login, before they have clocked in and been asked).
 require_once APP_ROOT . '/Modules/Driver/Services/TripReportService.php';

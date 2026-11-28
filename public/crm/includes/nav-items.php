@@ -86,7 +86,9 @@ $navItems = [
 
     // ── Fleet ─────────────────────────────────────────────────────────────────
     ['type' => 'header', 'label' => 'Fleet', 'head' => 'otto'],
-    ['key' => 'driver',       'label' => 'Driver Portal',   'icon' => 'truck',       'href' => '/crm/driver-portal.php'],
+    // Driver Portal: original business only (Tenant::hasDriverPortal)
+    ...(class_exists('Tenant') && Tenant::hasDriverPortal()
+        ? [['key' => 'driver', 'label' => 'Driver Portal', 'icon' => 'truck', 'href' => '/crm/driver-portal.php']] : []),
     ['key' => 'trip-reports', 'label' => 'Trip Reports',    'icon' => 'clipboard',   'href' => '/crm/trip-reports_appstack.php', 'perm' => 'team.view'],
 
     // ── Communications ────────────────────────────────────────────────────────

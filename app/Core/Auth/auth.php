@@ -346,7 +346,7 @@ function finishSignIn(array $user, string $email, bool &$isDriver, ?string &$rol
  */
 function signInDestination(bool $isDriver, ?string $role, string $email): string {
     $dest = AccountantFence::isAccountantRole($role) ? AccountantFence::HOME
-        : ($isDriver ? '/crm/driver-portal.php' : '/crm/app-launch.php');
+        : ($isDriver && Tenant::hasDriverPortal() ? '/crm/driver-portal.php' : '/crm/app-launch.php');
     if (!$isDriver && in_array($role, ['admin', 'manager'], true)) {
         try {
             require_once APP_ROOT . '/Modules/Legal/Services/TermsService.php';
