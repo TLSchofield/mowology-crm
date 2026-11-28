@@ -479,7 +479,8 @@ extension LocationManager: CLLocationManagerDelegate {
         guard let newest = locations.last else { return }
         Task { @MainActor in
             // One-shot callers are user-initiated — give them any VALID fix, even a rough one.
-            if newest.horizontalAccuracy >= 0 {
+            // ...but not a cached one: a punch must not take its place from an earlier site.
+            if newest.horizontalAccuracy >= 0, newest.timestamp.timeIntervalSinceNow > -30 {
                 self.resolveWaiters(with: .success(newest))
             }
             // iOS hands over several fixes at once when it has been batching (screen off,

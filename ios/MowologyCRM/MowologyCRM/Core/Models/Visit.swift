@@ -79,7 +79,8 @@ struct Visit: Codable, Identifiable, Hashable {
         self.history            = history
     }
 
-    // Graceful decode: older schedule API responses that lack these fields default to false.
+    // Graceful decode: older schedule API responses that lack these fields default to false —
+    // except billing, which fails CLOSED ("unknown" is not per-visit billable) so contract work is never offered for a second invoice.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         visitId            = try  c.decode(Int.self,     forKey: .visitId)
@@ -95,7 +96,7 @@ struct Visit: Codable, Identifiable, Hashable {
         isFlagged          = (try? c.decode(Bool.self,   forKey: .isFlagged))          ?? false
         endorsedBy         = (try? c.decode([String].self, forKey: .endorsedBy))       ?? []
         contactHasReviewed = (try? c.decode(Bool.self,   forKey: .contactHasReviewed)) ?? false
-        pricingModel       = (try? c.decode(String.self, forKey: .pricingModel))       ?? "per_visit"
+        pricingModel       = (try? c.decode(String.self, forKey: .pricingModel))       ?? "unknown"
         isContractBilled   = (try? c.decode(Bool.self,   forKey: .isContractBilled))   ?? false
         history            = try? c.decode(ServiceHistory.self, forKey: .history)
     }

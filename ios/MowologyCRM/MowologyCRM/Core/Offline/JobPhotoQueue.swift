@@ -71,20 +71,22 @@ final class JobPhotoQueue: ObservableObject {
     /// are a list — every one is kept (a salting run queues four or more with no signal).
     func enqueue(imageData: Data, visitId: Int, photoType: JobPhotoType, userId: Int?) {
         var current = items
+
+        // Write the new image file FIRST. No file, no queue entry — an entry without bytes is a lie,
+        // and a failed write must not cost the capture it was meant to replace.
+        let id       = UUID().uuidString
+        let filename = "jobphoto-\(id).jpg"
+        guard QueueStorage.write(imageData, filename: filename) else {
+            print("[JobPhotoQueue] Could not save visit \(visitId) \(photoType.rawValue) to disk")
+            return
+        }
+
         if photoType.isSingleSlot {
             for stale in current where stale.visitId == visitId && stale.photoType == photoType.rawValue
                 && stale.userId == userId {
                 QueueStorage.remove(stale.imageFilename)
             }
             current.removeAll { $0.visitId == visitId && $0.photoType == photoType.rawValue && $0.userId == userId }
-        }
-
-        // Write the new image file. No file, no queue entry — an entry without bytes is a lie.
-        let id       = UUID().uuidString
-        let filename = "jobphoto-\(id).jpg"
-        guard QueueStorage.write(imageData, filename: filename) else {
-            print("[JobPhotoQueue] Could not save visit \(visitId) \(photoType.rawValue) to disk")
-            return
         }
 
         current.append(PendingItem(

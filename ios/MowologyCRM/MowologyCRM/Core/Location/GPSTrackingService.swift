@@ -213,8 +213,9 @@ final class GPSTrackingService: ObservableObject {
             // Fixes captured during the shift are still owed to the server.
             Task { await upload() }
         case .signedOut:
-            FixStore.shared.removeAll()
-            queueDepth = 0
+            // Unsent fixes stay on disk for this person's next sign-in (FixStore.claim drops them
+            // if someone else signs in instead) — see the note at the top of stop().
+            queueDepth = FixStore.shared.count
             apiClient  = nil
         case .serverPolicy(let why):
             NotificationCenter.default.post(name: .mwTrackingStoppedByServer, object: nil,
@@ -541,6 +542,9 @@ final class GPSTrackingService: ObservableObject {
             .first(where: { $0.visits.contains { $0.visitId == payload.visitId } }),
            let lat = stop.latitude, let lng = stop.longitude {
             ArrivalMonitor.shared.configure(site: CLLocationCoordinate2D(latitude: lat, longitude: lng))
+        } else {
+            // No cached site for this visit: drop the previous visit's arrival time, site and accuracy.
+            ArrivalMonitor.shared.reset()
         }
         setActiveVisit(payload.visitId)
         if let fix = locationManager.lastLocation { ArrivalMonitor.shared.observe(fix: fix) }

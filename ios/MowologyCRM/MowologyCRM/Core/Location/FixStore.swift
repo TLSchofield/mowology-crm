@@ -143,9 +143,18 @@ final class FixStore {
         flushTask?.cancel()
         flushTask = nil
         guard dirty || fixes.isEmpty else { return }
-        dirty = false
-        if let data = try? JSONEncoder().encode(fixes) {
-            try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        // Only a successful write clears dirty — a failed one is retried on the next flush.
+        guard let data = try? JSONEncoder().encode(fixes) else { return }
+        do {
+            try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            dirty = false
+            // The file now exists, so the backup exclusion can take (it silently failed on first launch).
+            var url = fileURL
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? url.setResourceValues(values)
+        } catch {
+            dirty = true
         }
     }
 }
