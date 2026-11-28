@@ -23,7 +23,7 @@ final class PlausibleVendorNameTest extends TestCase
     public static function junk(): array
     {
         return [['1 ANSACTION RECORD'], ['TRANSACTION RECORD'], ['RECEIPT'], ['INVOICE'], ['TAX INVOICE'], ['CUSTOMER COPY'],
-            ['Customer  Copy'], ['604 555 1234'], ['49016'], ['#49016 / 12'], ['CITY OF'], ['PORT OF'], ['TRANSACTION REC0RD'], ['TRANSACTION RED'], ['TRANSACTION REORD'], ['16&MACDONLD TWN PNTY'], ['Paypoint: 01K'], ['TRANS #:'], ['V6L 2N3'], ['PUMP 6'], ['Vancouver, BC'], ['1 ANSACTI0N RECORD'], ['THE'], ['www.'], ['DATE:'], ['STORE #: 43016'], ['wwwwwwwwwwww'], ['2ND'], ['--'], ['ab']];
+            ['Customer  Copy'], ['604 555 1234'], ['49016'], ['#49016 / 12'], ['CITY OF'], ['PORT OF'], ['TRANSACTION REC0RD'], ['TRANSACTION RED'], ['TRANSACTION REORD'], ['16&MACDONLD TWN PNTY'], ['Paypoint: 01K'], ['TRANS #:'], ['Cashier: manager'], ['V6L 2N3'], ['PUMP 6'], ['Vancouver, BC'], ['1 ANSACTI0N RECORD'], ['THE'], ['www.'], ['DATE:'], ['STORE #: 43016'], ['wwwwwwwwwwww'], ['2ND'], ['--'], ['ab']];
     }
 
     /** @dataProvider names */
@@ -35,7 +35,7 @@ final class PlausibleVendorNameTest extends TestCase
     public static function names(): array
     {
         return [['Home Depot'], ['7-ELEVEN'], ['CITY OF VANCOUVER'], ['VANCOUVER'], ['Invoice Cabinets Ltd'], ['Customs Brokers'],
-            ['Studio 54'], ['Motel 6'], ['Forever 21'], ['Bed Bath & Beyond'], ['A&W']];
+            ['Studio 54'], ['Transaction Services Inc.'], ['Staples: The Business Depot'], ['Motel 6'], ['Forever 21'], ['Bed Bath & Beyond'], ['A&W']];
     }
 
     public function testTheHeaderScanSkipsJunkAndTakesTheNextPlausibleLine(): void

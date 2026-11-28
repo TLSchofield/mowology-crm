@@ -70,7 +70,7 @@ final class VendorIdentity
         'approved', 'declined', 'purchase', 'payment', 'summary', 'details', 'detail', 'bill', 'ticket', 'again', 'please', 'come',
         // field labels printed with a value after them ("DATE:", "STORE #: 43016"), and web prefixes
         'the', 'date', 'time', 'store', 'tel', 'phone', 'fax', 'amount', 'total', 'subtotal', 'sub', 'gst', 'pst', 'hst', 'www', 'http', 'https',
-        'number', 'trans', 'type', 'auth', 'ref', 'terminal', 'operator', 'cashier', 'register', 'account', 'item', 'items', 'qty', 'price', 'balance'];
+        'number', 'trans', 'cashier', 'clerk', 'server', 'manager', 'type', 'auth', 'ref', 'terminal', 'operator', 'cashier', 'register', 'account', 'item', 'items', 'qty', 'price', 'balance'];
 
     /** A line that ends on one of these is a cut-off name ("CITY OF"), not a name. */
     private const DANGLING = ['of', 'the', 'and', '&', 'at', 'for', 'in', 'on', 'to', 'by', 'de', 'du', 'des', 'la', 'le', 'les'];
@@ -87,7 +87,8 @@ final class VendorIdentity
         $s = preg_replace('/^[^\p{L}]+/u', '', $s);
         if ($s === '') return false;
         // An intersection address ("16&MACDONLD TWN PNTY") or a "label: value" line ("Paypoint: 01K") is not a name.
-        if (preg_match('/^\d+\s*&/u', trim((string)$line)) || preg_match('/:\s*\S/u', $s)) return false;
+        if (preg_match('/^\d+\s*&/u', trim((string)$line)) || preg_match('/:\s*(?:\S{1,5}|\S*\d\S*)\s*$/u', $s)
+            || preg_match('/(\p{L}+)\s*:\s*\S/u', $s, $lm) && in_array($lm[1], self::PAPER_WORDS, true)) return false;
         // A label with no value ("TRANS #:") or a "City, BC" line is not a name either.
         if (preg_match('/[:#]\s*$/u', $s) || preg_match('/,\s*[a-z]{2}\.?\s*$/u', $s) || preg_match('/,\s*(?:bc|ab|on|qc|mb|sk|ns|nb|nl|pe|yt|nt|nu)\b/u', $s)) return false;
         // A postal code ("V6L 2N3") or a counter label ("PUMP 6") is not a name.
@@ -104,7 +105,10 @@ final class VendorIdentity
         if (!$words) return false;
         if (in_array(end($words), self::DANGLING, true)) return false;
         if (count($words) === 1 && mb_strlen($words[0]) >= 4 && count(array_unique(preg_split('//u', $words[0], -1, PREG_SPLIT_NO_EMPTY))) <= 2) return false;   // "wwwwwwwwwwww"
-        if (self::isPaperWord($words[0]) && $words[0] === 'transaction') return false;   // "TRANSACTION RED", "TRANSACTION REC": whatever the OCR left of "RECORD"
+        if ($words[0] === 'transaction') {   // "TRANSACTION RED", "TRANSACTION REC": whatever the OCR left of "RECORD"
+            $rest = array_slice($words, 1);
+            if (!array_filter($rest, static fn($w) => !self::isPaperWord($w) && !preg_match('/^re[a-z]{0,4}$/', $w))) return false;
+        }
         foreach ($words as $w) {
             if (!self::isPaperWord($w)) return true;
         }
