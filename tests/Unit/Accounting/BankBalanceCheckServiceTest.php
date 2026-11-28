@@ -325,6 +325,7 @@ final class BankBalanceCheckServiceTest extends TestCase
         $db->exec("CREATE TABLE client_credits (id INTEGER PRIMARY KEY, client_id INTEGER, type TEXT, amount REAL, invoice_id INTEGER)");
         $db->exec("CREATE TABLE ops_settings (id INTEGER PRIMARY KEY AUTOINCREMENT, setting_key TEXT UNIQUE, setting_value TEXT, description TEXT)");
         $db->exec("INSERT INTO ops_settings (setting_key, setting_value) VALUES ('ledger_payments_each_from', '" . self::FROM . "')");
+        $db->exec("INSERT INTO ops_settings (setting_key, setting_value) VALUES ('books_closed_before', '2026-01-01')");   // Mowology's closed date
         $db->exec("CREATE TABLE bank_import_sessions (id INTEGER PRIMARY KEY, bank_account_id INTEGER, bank_name TEXT, status TEXT)");
         $db->exec("CREATE TABLE bank_import_rows (id INTEGER PRIMARY KEY, session_id INTEGER, transaction_date TEXT, type TEXT, amount REAL, raw_amount REAL,
                    is_duplicate INTEGER DEFAULT 0, raw_row TEXT, transaction_id INTEGER)");

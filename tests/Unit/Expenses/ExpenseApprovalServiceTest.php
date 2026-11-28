@@ -118,6 +118,7 @@ class ExpenseApprovalServiceTest extends TestCase
     {
         $db = $this->createMock(PDO::class);
         $db->method('prepare')->willReturn($this->makeStmt($row));
+        ClosedBooks::pretend($db, '2026-01-01');   // Mowology's closed date
         return $db;
     }
 
@@ -130,12 +131,12 @@ class ExpenseApprovalServiceTest extends TestCase
         $this->assertSame('rejected', $gate->calls[0]['changes']['status']);
         $this->assertSame('reject', $gate->calls[0]['opts']['transition']);
         $this->assertSame('file_booked', $gate->calls[0]['source']);
-        $this->assertStringContainsString('2025', $gate->calls[0]['changes']['rejection_reason']);
+        $this->assertSame(ClosedBooks::filedReason(false), $gate->calls[0]['changes']['rejection_reason'], 'no bank line traced: it does not claim the books already hold it');
     }
 
     public function test_file_as_booked_refuses_a_receipt_from_the_open_year_or_one_already_decided(): void
     {
-        foreach ([['draft', '2026-03-01', 'only for a receipt dated in a year'], ['approved', '2025-05-12', 'still open'], ['rejected', '2025-05-12', 'still open']] as [$st, $d, $msg]) {
+        foreach ([['draft', '2026-03-01', 'only for a receipt dated in a period that is closed'], ['approved', '2025-05-12', 'still open'], ['rejected', '2025-05-12', 'still open']] as [$st, $d, $msg]) {
             $gate = new ExpenseGateSpy();
             try {
                 (new ExpenseApprovalService($this->fileDb(['id' => 7, 'status' => $st, 'expense_date' => $d, 'created_by' => 5]), $gate))->fileAsBooked(7, ['id' => 9]);

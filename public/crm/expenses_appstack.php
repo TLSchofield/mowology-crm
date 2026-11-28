@@ -3960,8 +3960,8 @@ window.localDateYmd = function (date) {
             var canAct = e.status !== 'approved' && e.status !== 'rejected' && e.status !== 'forwarded';
             if (approveBtn) approveBtn.style.display = canAct ? '' : 'none';
             if (rejectBtn) rejectBtn.style.display = canAct ? '' : 'none';
-            var fileBtn = document.getElementById('expFileBookedBtn');   // only a receipt dated in a filed year
-            if (fileBtn) fileBtn.style.display = (canAct && String(e.expense_date || '') < '2026-01-01') ? '' : 'none';
+            var fileBtn = document.getElementById('expFileBookedBtn');   // only a receipt dated in a closed period (the server says so: in_closed_period)
+            if (fileBtn) fileBtn.style.display = (canAct && e.in_closed_period) ? '' : 'none';
             if (sendBtn) sendBtn.style.display = (e.status === 'approved') ? '' : 'none';
             var personalGrp = document.getElementById('expPersonalGroup');
             if (personalGrp) personalGrp.style.display = (e.status === 'rejected' || e.status === 'forwarded' || e.forwarded_to_accounting) ? 'none' : '';

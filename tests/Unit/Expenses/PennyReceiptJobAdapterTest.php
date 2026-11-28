@@ -41,15 +41,16 @@ class PennyReceiptJobAdapterTest extends TestCase
 
     public function testProposesOnlyWhatTheEndpointWouldTake(): void
     {
-        $this->assertTrue(PennyReceiptJobAdapter::proposes($this->row()));
-        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['vendor_id' => null])), 'no vendor');
-        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['total' => '0.00'])), 'unread total');
-        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['gst_amount' => '90.00', 'pst_amount' => '40.00'])), 'tax larger than the total: the endpoint refuses');
-        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['receipt_media_id' => null])), 'nothing to look at');
-        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['expense_date' => '2025-12-30'])), 'a filed year is traced, not approved');
-        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['expense_date' => ''])), 'no date');
-        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['accounting_category' => '']), ''), 'no category anywhere');
-        $this->assertTrue(PennyReceiptJobAdapter::proposes($this->row(['accounting_category' => '']), 'Fuel'));
+        $this->assertTrue(PennyReceiptJobAdapter::proposes($this->row(), '', '2026-01-01'));
+        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['vendor_id' => null]), '', '2026-01-01'), 'no vendor');
+        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['total' => '0.00']), '', '2026-01-01'), 'unread total');
+        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['gst_amount' => '90.00', 'pst_amount' => '40.00']), '', '2026-01-01'), 'tax larger than the total: the endpoint refuses');
+        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['receipt_media_id' => null]), '', '2026-01-01'), 'nothing to look at');
+        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['expense_date' => '2025-12-30']), '', '2026-01-01'), 'a filed year is traced, not approved');
+        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['expense_date' => '']), '', '2026-01-01'), 'no date');
+        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['accounting_category' => '']), '', '2026-01-01'), 'no category anywhere');
+        $this->assertTrue(PennyReceiptJobAdapter::proposes($this->row(['accounting_category' => '']), 'Fuel', '2026-01-01'));
+        $this->assertTrue(PennyReceiptJobAdapter::proposes($this->row(['expense_date' => '2025-12-30']), '', null), 'a business with nothing closed approves an old receipt like any other');
     }
 
     public function testAReadThatDoesNotAddUpShowsAsADifferingDisc(): void

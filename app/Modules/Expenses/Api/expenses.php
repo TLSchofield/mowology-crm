@@ -302,7 +302,7 @@ try {
 
 } catch (Throwable $e) {
     http_response_code(ApiResponse::isSafe($e) ? 400 : 500);
-    echo json_encode(['success' => false, 'error' => ApiResponse::message($e, 'expenses.php')]);
+    echo json_encode(['success' => false, 'error' => ApiResponse::message($e, 'expenses.php')] + ApiResponse::codeField($e));
 }
 
 /**
@@ -613,6 +613,9 @@ function handleGet(PDO $db): void
     ");
     $logStmt->execute([$id]);
     $expense['send_history'] = $logStmt->fetchAll(PDO::FETCH_ASSOC);
+    // Is the receipt dated in a closed period of THIS business? The page shows "File it" only then (no date lives in the page).
+    require_once APP_ROOT . '/Modules/Expenses/Services/ClosedBooks.php';
+    $expense['in_closed_period'] = ClosedBooks::dateIsClosed($db, $expense['expense_date'] ?? '');
 
     // Matched bank transaction, if any (drives the "Matched Transaction" section
     // in the Edit Expense modal — see BankImportService::attachExpenseMatch()).

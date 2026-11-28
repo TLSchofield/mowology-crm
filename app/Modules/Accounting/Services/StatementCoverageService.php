@@ -27,6 +27,8 @@
  *
  * No namespace / no autoloader in production: require_once and `new`.
  */
+require_once dirname(__DIR__, 2) . '/Expenses/Services/ClosedBooks.php';
+
 class StatementCoverageService
 {
     public const CACHE_KEY = 'penny_statements_check';
@@ -42,8 +44,7 @@ class StatementCoverageService
     /** How far ahead a line that breaks the chain looks for the old balance resuming. */
     public const LOOKAHEAD = 60;
     public const URL = '/crm/accounting/bank-import.php#statements-check';
-    /** FY2025 is filed and locked (BankBalanceCheckService::FY_START): earlier years never raise alarms. */
-    public const OPEN_FROM = '2026-01-01';
+    // Where the alarms begin is the business's own (ClosedBooks::openFrom): its closed date, else its first journal entry, else this month.
 
     private PDO $db;
     private ?string $today;
@@ -342,22 +343,12 @@ class StatementCoverageService
     }
 
     /**
-     * First day of the first open fiscal year: OPEN_FROM, or later when the ledger has locked
-     * every month of a later year (accounting_periods; fiscal year = calendar year).
+     * First day of the first open period: the business's closed date (setting, or the day after a fully locked year,
+     * accounting_periods; fiscal year = calendar year), else its first journal entry, else this month. ClosedBooks decides.
      */
     private function openFrom(): string
     {
-        $from = self::OPEN_FROM;
-        try {
-            $y = $this->db->query("
-                SELECT MAX(year) FROM (SELECT year FROM accounting_periods WHERE status = 'locked'
-                                        GROUP BY year HAVING COUNT(DISTINCT month) = 12) t
-            ")->fetchColumn();
-            if ($y) $from = max($from, sprintf('%04d-01-01', (int)$y + 1));
-        } catch (Throwable $e) {
-            // no periods table — the filed year stands
-        }
-        return $from;
+        return ClosedBooks::openFrom($this->db);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -869,10 +860,10 @@ class StatementCoverageService
      * @param array $groups  [{key, account_id, label, kind, expected, statement_day, list_id, sessions}]
      * @param array $linesByKey  key => lines (lineFromRow shape)
      * @param array $sectionsByKey key => statement sections [{from, to, lines, opening, closing}]
-     * @param string $openFrom  first day of the first open fiscal year: breaks and possible gaps
+     * @param string $openFrom  first day of the first open period: breaks and possible gaps before it are "closed" ('' = nothing closed)
      *                          before it are summed into one quiet line, never listed as alarms
      */
-    public static function analyse(array $groups, array $linesByKey, string $today, array $sectionsByKey = [], string $openFrom = self::OPEN_FROM): array
+    public static function analyse(array $groups, array $linesByKey, string $today, array $sectionsByKey = [], string $openFrom = ''): array
     {
         $lastMonth = date('Y-m', strtotime(substr($today, 0, 7) . '-01 -1 month'));
         $out = [];

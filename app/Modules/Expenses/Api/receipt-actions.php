@@ -214,7 +214,7 @@ try {
 } catch (Exception $e) {
     require_once APP_ROOT . '/Core/ApiResponse.php';
     http_response_code(ApiResponse::isSafe($e) ? 400 : 500);
-    echo json_encode(['success' => false, 'error' => ApiResponse::message($e, 'receipt-actions.php')]);
+    echo json_encode(['success' => false, 'error' => ApiResponse::message($e, 'receipt-actions.php')] + ApiResponse::codeField($e));
 } catch (Throwable $e) {
     require_once APP_ROOT . '/Core/ApiResponse.php';
     http_response_code(500);

@@ -57,9 +57,10 @@ class PennyFocusServiceTest extends TestCase
     public function testAHintFromAClosedYearSaysSo(): void
     {
         $c = ['amount' => 150.0, 'date' => '2025-05-14', 'description' => 'POINT OF SALE (SHELL C01303 VANCOUVER BCCA)'];
-        $this->assertStringContainsString('May 14, 2025', PennyFocusService::hintFor($c, '2026-02-17'));
-        $this->assertStringContainsString('filed 2025 books', PennyFocusService::hintFor($c, '2026-02-17'));
-        $this->assertStringNotContainsString('filed 2025', PennyFocusService::hintFor(['date' => '2026-02-14'] + $c, '2026-02-17'));
+        $this->assertStringContainsString('May 14, 2025', PennyFocusService::hintFor($c, '2026-02-17', null, '2026-01-01'));
+        $this->assertStringContainsString('period that is closed', PennyFocusService::hintFor($c, '2026-02-17', null, '2026-01-01'));
+        $this->assertStringNotContainsString('period that is closed', PennyFocusService::hintFor(['date' => '2026-02-14'] + $c, '2026-02-17', null, '2026-01-01'));
+        $this->assertStringNotContainsString('period that is closed', PennyFocusService::hintFor($c, '2026-02-17'), 'a business with nothing closed says nothing about it');
     }
 
     public function testMoneyPrefersDepositsThenGstThenNothing(): void

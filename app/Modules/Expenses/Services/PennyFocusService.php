@@ -16,6 +16,8 @@ declare(strict_types=1);
  *
  * No namespace / no autoloader: require_once and `new`.
  */
+require_once __DIR__ . '/ClosedBooks.php';
+
 class PennyFocusService
 {
     private PDO $db;
@@ -83,7 +85,7 @@ class PennyFocusService
     }
 
     /** Penny's guess at the bank line, in words; a line from a closed year says so. Pure. */
-    public static function hintFor(array $c, string $expenseDate, ?float $receiptAmount = null): string
+    public static function hintFor(array $c, string $expenseDate, ?float $receiptAmount = null, ?string $closedBefore = null): string
     {
         $when = date('M j, Y', strtotime((string)$c['date']));
         // The bank's own words, without reference numbers: "e-Transfer debit Ref 2026031816…" -> "e-Transfer debit".
@@ -95,8 +97,8 @@ class PennyFocusService
             $s .= ' — the receipt says $' . number_format(abs($receiptAmount), 2) . ', check the total';
         }
         $s .= '?';
-        if ((string)$c['date'] < '2026-01-01' && $expenseDate >= '2026-01-01') {
-            $s .= ' That is in the filed 2025 books, so this receipt may be a second copy of it.';
+        if (ClosedBooks::isClosed($closedBefore, $c['date']) && !ClosedBooks::isClosed($closedBefore, $expenseDate)) {
+            $s .= ' That line is in a period that is closed, so this receipt may be a second copy of it.';
         }
         return $s;
     }
@@ -216,7 +218,7 @@ class PennyFocusService
         try {
             foreach ((new BankImportService($this->db))->candidateTransactionsForExpense($expenseId, 3) as $c) {
                 if (!empty($c['vendor_only'])) continue;
-                $hint = self::hintFor($c, (string)$ex['expense_date'], abs((float)$best['amount']));
+                $hint = self::hintFor($c, (string)$ex['expense_date'], abs((float)$best['amount']), ClosedBooks::before($this->db));
                 break;
             }
         } catch (Throwable $e2) { /* a hint is a bonus */ }
