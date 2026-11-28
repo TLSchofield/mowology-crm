@@ -99,7 +99,7 @@ $activePage = 'driver';
     <p class="mw-page-subtitle">RAM 3500 PF8865 &mdash; Daily pre/post trip inspection records</p>
   </div>
   <div class="mw-page-actions">
-    <?php if (Tenant::hasDriverPortal()): ?>
+    <?php if (driverPortalAvailable()): ?>
     <a href="/crm/driver-portal.php" class="btn btn-success">
       <i data-feather="truck"></i> Driver Portal
     </a>

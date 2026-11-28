@@ -14,8 +14,8 @@ require_once 'includes/weather-service.php';
 requireLogin();
 $user = getCurrentUser();
 
-// Original business only: everyone else lands in the app.
-if (!Tenant::hasDriverPortal()) {
+// Original business only (the gate cannot throw): everyone else lands in the app.
+if (!driverPortalAvailable()) {
     header('Location: /crm/app-launch.php');
     exit;
 }

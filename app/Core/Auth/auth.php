@@ -82,6 +82,7 @@ if (!function_exists('sanitizeInput')) {
 // -------------------- Auth helpers --------------------
 
 require_once __DIR__ . '/AuthFreshness.php';
+require_once dirname(__DIR__) . '/DriverPortalGate.php';
 require_once __DIR__ . '/RoleRules.php';
 require_once __DIR__ . '/AccountantFence.php';
 require_once __DIR__ . '/TwoStepService.php';
@@ -346,7 +347,7 @@ function finishSignIn(array $user, string $email, bool &$isDriver, ?string &$rol
  */
 function signInDestination(bool $isDriver, ?string $role, string $email): string {
     $dest = AccountantFence::isAccountantRole($role) ? AccountantFence::HOME
-        : ($isDriver && Tenant::hasDriverPortal() ? '/crm/driver-portal.php' : '/crm/app-launch.php');
+        : ($isDriver && driverPortalAvailable() ? '/crm/driver-portal.php' : '/crm/app-launch.php');
     if (!$isDriver && in_array($role, ['admin', 'manager'], true)) {
         try {
             require_once APP_ROOT . '/Modules/Legal/Services/TermsService.php';
