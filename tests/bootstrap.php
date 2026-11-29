@@ -485,6 +485,8 @@ require_once __DIR__ . '/../app/Modules/Contacts/Services/CompanyDeleteGuard.php
 require_once __DIR__ . '/../app/Modules/Contacts/Services/ContactDuplicateFinder.php';
 require_once __DIR__ . '/../app/Modules/Settings/Services/FirstWeekService.php';
 require_once __DIR__ . '/../app/Modules/Settings/Services/TenantBrand.php';
+require_once __DIR__ . '/../app/Modules/Settings/Services/BrandPalette.php';
+require_once __DIR__ . '/../app/Modules/Settings/Services/BrandFetchService.php';
 require_once __DIR__ . '/../app/Modules/Settings/Services/FirstWeekMenu.php';
 require_once __DIR__ . '/../app/Modules/Settings/Services/FirstWeekFocus.php';
 require_once __DIR__ . '/../app/Modules/Invoices/Services/InvoiceInsightsService.php';
