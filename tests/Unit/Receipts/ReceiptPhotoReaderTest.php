@@ -226,9 +226,10 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('', PennyBriefAdapter::liveReaderLine(['live_receipts' => 9, 'live_total_of' => 9, 'live_total_right' => 9]));
         $line = PennyBriefAdapter::liveReaderLine(['live_receipts' => 20, 'live_total_of' => 20, 'live_total_right' => 19, 'live_vendor_of' => 20, 'live_vendor_right' => 18, 'live_failed' => 1]);
         $this->assertStringContainsString('95.0%', $line);
-        $this->assertStringContainsString('old reader 74.1%', $line);
+        $this->assertStringContainsString('was 74.1% before', $line);
+        $this->assertDoesNotMatchRegularExpression('/reader|rules|model/i', $line);
         $this->assertStringContainsString('90.0%', $line);
-        $this->assertStringContainsString('1 reads failed', $line);
+        $this->assertStringContainsString('1 could not be read', $line);
     }
 
     public function testTabletSlipRulesReadTaxLineAsTotal(): void
