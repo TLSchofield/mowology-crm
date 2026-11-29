@@ -37,8 +37,17 @@ final class OnboardingApiPresenter
             'payroll' => ['qbo' => $qf, 'answer' => (new OnboardingPayrollModule())->answer($ctx), 'app' => (string)$ctx->setting('onboarding_payroll_app')],
             'books' => ['acknowledged' => $ctx->setting('onboarding_books_ack') === '1'],
             'accountant' => ['invited_name' => $invited !== null && $invited !== '' ? $invited : null, 'logins' => $logins],
+            'counts' => self::counts($db),
             'done' => ['ready' => (new OnboardingService($ctx, null, $knows))->readyToFinish(), 'complete' => $ctx->setting('onboarding_complete') === '1'],
         ];
+    }
+    /** How many active clients and jobs the business has, made on the web or a phone, so an app can tell a real office account from an empty one. */
+    public static function counts(PDO $db): array
+    {
+        $n = function (string $sql) use ($db): int {
+            try { return (int)$db->query($sql)->fetchColumn(); } catch (Throwable $e) { return 0; }
+        };
+        return ['clients' => $n('SELECT COUNT(*) FROM contacts WHERE is_active = 1'), 'jobs' => $n('SELECT COUNT(*) FROM jobs')];
     }
     /** Build the phone map without leaking web-only row fields. */
     public static function present(array $map, ?string $next, bool $readyToFinish, array $data = []): array
@@ -50,7 +59,9 @@ final class OnboardingApiPresenter
                 'head' => (string)($row['owner'] ?? ''), 'skippable' => (bool)($row['skippable'] ?? false),
                 'data' => $data[$key] ?? []];
         }
-        return ['ok' => true, 'steps' => $steps, 'next' => $next, 'ready_to_finish' => $readyToFinish];
+        $c = is_array($data['counts'] ?? null) ? $data['counts'] : [];
+        return ['ok' => true, 'steps' => $steps, 'next' => $next, 'ready_to_finish' => $readyToFinish,
+                'counts' => ['clients' => max(0, (int)($c['clients'] ?? 0)), 'jobs' => max(0, (int)($c['jobs'] ?? 0))]];
     }
 
     public static function nameData(array $me, array $known, ?string $nextPart): array

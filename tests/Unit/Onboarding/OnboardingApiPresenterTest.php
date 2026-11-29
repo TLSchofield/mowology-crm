@@ -7,7 +7,9 @@ final class OnboardingApiPresenterTest extends TestCase
     public function test_map_includes_step_data_and_drops_web_fields(): void
     {
         $body = OnboardingApiPresenter::present([['key'=>'name','title'=>'About you','state'=>'next','owner'=>'Penny','skippable'=>false,'summary'=>'hidden']], 'name', false, ['name'=>['first'=>'Ada']]);
-        $this->assertSame(['ok'=>true,'steps'=>[['key'=>'name','title'=>'About you','state'=>'next','head'=>'Penny','skippable'=>false,'data'=>['first'=>'Ada']]],'next'=>'name','ready_to_finish'=>false], $body);
+        $this->assertSame(['ok'=>true,'steps'=>[['key'=>'name','title'=>'About you','state'=>'next','head'=>'Penny','skippable'=>false,'data'=>['first'=>'Ada']]],'next'=>'name','ready_to_finish'=>false,'counts'=>['clients'=>0,'jobs'=>0]], $body);
+        $withCounts = OnboardingApiPresenter::present([], null, false, ['counts'=>['clients'=>4,'jobs'=>-2]]);
+        $this->assertSame(['clients'=>4,'jobs'=>0], $withCounts['counts']);
     }
 
     public function test_all_pure_data_shapes(): void
