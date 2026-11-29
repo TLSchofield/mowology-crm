@@ -77,6 +77,8 @@ final class ReceiptReadCrossCheck
             }
         }
         if ($rulesTotal === 'differ') $flags[] = 'rules_total_differs';
+        // The other reader found no total: the photo read stands on its own sums, and only if they add up.
+        if ($t !== null && $rulesTotal === 'none' && $arith !== 'ok') $flags[] = 'total_unverified';
 
         $rd = $rulesParsed['date'] ?? null;
         if (($fields['date'] ?? null) === null) $flags[] = 'no_date';
@@ -99,13 +101,13 @@ final class ReceiptReadCrossCheck
      */
     public static function fieldFlags(array $parsed, array $flags): array
     {
-        $total = (bool)array_intersect(self::TOTAL_GUARDS, $flags);
+        $total = (bool)array_intersect(array_merge(self::TOTAL_GUARDS, ['rules_total_differs', 'total_unverified']), $flags);
         return [
             'total'       => $total,
             'subtotal'    => ($parsed['subtotal'] ?? null) === null && ($parsed['total'] ?? null) !== null,
             'gst'         => ($parsed['total'] ?? null) !== null && (($parsed['gst'] ?? null) === null || in_array('vendor_tax_check', $flags, true)),
             'pst'         => ($parsed['total'] ?? null) !== null && (($parsed['pst'] ?? null) === null || in_array('vendor_tax_check', $flags, true)),
-            'date'        => in_array('no_date', $flags, true),
+            'date'        => (bool)array_intersect(['no_date', 'date_differs'], $flags),
         ];
     }
 
@@ -113,6 +115,7 @@ final class ReceiptReadCrossCheck
     {
         if ($thin) return true;   // a long, narrow slip always gets the strongest read (accuracy over cost, Tim 2026-11-28)
         // Anything the sums cannot vouch for gets a second, stronger read: untestable sums, unread subtotal or taxes, a small receipt.
+        if (array_intersect(['rules_total_differs', 'date_differs'], $check['flags'] ?? [])) return true;   // the stronger read breaks the tie
         if (($check['arith'] ?? '') !== 'ok' || array_intersect(['subtotal_not_read', 'taxes_not_read', 'receipt_small_in_photo'], $check['flags'] ?? [])) return true;
         if (($fields['total'] ?? null) === null) return true;
         if (array_intersect(self::TOTAL_GUARDS, $check['flags'] ?? [])) return true;
@@ -133,13 +136,16 @@ final class ReceiptReadCrossCheck
         $day = static fn($d) => ($t = strtotime((string)$d)) ? date('j M Y', $t) : (string)$d;
         $n = [];
         $flags = $check['flags'] ?? [];
-        // A photo read whose own amounts add up is trusted silently even when the other reader differs (Tim's tablet, 2026-11-28:
-        // 44.00 + 2.20 + 3.08 = 49.28 vs 49.25 was a false alarm). The disagreement lives in the stored read and the scorecard only.
-        if (array_intersect(self::TOTAL_GUARDS, $flags)) {
+        // Silent only when the photo read and the independent reader AGREE (total within a cent, same date). A tidy set of amounts that adds
+        // up is not proof: on faint print the photo read produced 44.00 + 2.20 + 3.08 = 49.28 for a 49.25 receipt (Tim's tablet, 2026-11-28).
+        // The owner sees only the photo's value and never that there was a disagreement; both numbers stay in the stored read.
+        if (array_intersect(array_merge(self::TOTAL_GUARDS, ['rules_total_differs', 'total_unverified']), $flags)) {
             if (($fields['total'] ?? null) === null) {
                 $n[] = "Check the total. Penny couldn't read it from the photo.";
-            } else {
+            } elseif (array_intersect(self::TOTAL_GUARDS, $flags)) {
                 $n[] = 'Check the total. Penny read ' . $money($fields['total']) . ', but it does not fit the other amounts on the receipt.';
+            } else {
+                $n[] = 'Check the total. Penny read ' . $money($fields['total']) . '.';
             }
         }
         // Only what is unread is flagged: GST read means no mark on GST.
@@ -149,6 +155,8 @@ final class ReceiptReadCrossCheck
         elseif ($ps) $n[] = "Check the PST. Penny couldn't read it from the photo.";
         if (in_array('no_date', $flags, true)) {
             $n[] = "Check the date. Penny couldn't read the date.";
+        } elseif (in_array('date_differs', $flags, true)) {
+            $n[] = 'Check the date. Penny read ' . $day($fields['date']) . '.';   // a different year alone is the strongest signal, and is amber too
         }
         return $n;
     }
@@ -200,7 +208,9 @@ final class ReceiptReadCrossCheck
         // The second (stronger) read replaces the first when: its own sums add up and the first's did not (or the slip is thin and the old reader did not back the first read);
         // or the first had no total; or the totals agree and it read more of the subtotal / taxes. A worse or untestable
         // second read never displaces a first read whose sums passed.
-        $useSecond = (!$guards2 && $check2['arith'] === 'ok' && (!$firstClean || ($thin && ($check['rules_total'] ?? '') !== 'agree')))
+        $agreesBetter = !$guards2 && (($check2['rules_total'] === 'agree' && $check['rules_total'] === 'differ')
+            || (!in_array('date_differs', $check2['flags'], true) && in_array('date_differs', $check['flags'], true) && ($second['fields']['date'] ?? null) !== null));
+        $useSecond = $agreesBetter || (!$guards2 && $check2['arith'] === 'ok' && (!$firstClean || ($thin && ($check['rules_total'] ?? '') !== 'agree')))
             || (($r['fields']['total'] ?? null) === null && ($second['fields']['total'] ?? null) !== null && !$guards2)
             || (!$guards2 && !$firstClean && $totalsAgree && $filled($second['fields']) > $filled($r['fields']));
         if ($useSecond) {

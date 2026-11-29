@@ -272,7 +272,7 @@ class ReceiptCaptureService
 
     /**
      * Review-flag codes (RiskExplainer) for what the photo reader doubted: unread taxes or a vendor that normally charges tax,
-     * a total whose own amounts do not fit, a date it could not read. A disagreement with the other reader alone raises nothing. Pure.
+     * a total or date the independent read does not agree with (or whose own amounts do not fit), a date it could not read. Pure.
      *
      * @return list<string>
      */
@@ -281,8 +281,8 @@ class ReceiptCaptureService
         $f = (array)($parsed['reader_flags'] ?? []);
         $codes = [];
         if (array_intersect(['taxes_not_read', 'gst_not_read', 'pst_not_read', 'vendor_tax_check'], $f)) $codes[] = 'TAXES_NOT_READ';
-        if (array_intersect(['sums_do_not_add_up', 'total_below_line', 'total_below_tax', 'total_is_tax_line', 'no_total'], $f)) $codes[] = 'TOTAL_CHECK';
-        if (in_array('no_date', $f, true)) $codes[] = 'DATE_CHECK';
+        if (array_intersect(['sums_do_not_add_up', 'total_below_line', 'total_below_tax', 'total_is_tax_line', 'no_total', 'rules_total_differs', 'total_unverified'], $f)) $codes[] = 'TOTAL_CHECK';
+        if (array_intersect(['no_date', 'date_differs'], $f)) $codes[] = 'DATE_CHECK';
         return $codes;
     }
 

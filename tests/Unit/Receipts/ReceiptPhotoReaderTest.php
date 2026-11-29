@@ -82,7 +82,11 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('99.00', $o['rules_read']['total']);
         $this->assertSame('photo_model', $o['reader']);
         $this->assertSame('100.00', $o['line_items'][0]['line_total']);
-        $this->assertStringContainsString('GST 123456789RT0001', ReceiptPhotoReader::identityText($f));
+        $this->assertStringContainsString('Acme Supply', ReceiptPhotoReader::identityText($f));
+        $this->assertStringNotContainsString('GST', ReceiptPhotoReader::identityText($f), 'no independent text to corroborate it: not passed on');
+        $this->assertStringContainsString('GST 123456789RT0001', ReceiptPhotoReader::identityText($f, "ACME SUPPLY\nGST 123456789 RT0001\nTel 604 555 0100"));
+        $this->assertStringContainsString('Tel 604-555-0100', ReceiptPhotoReader::identityText($f, "tel (604) 555-0100"));
+        $this->assertStringNotContainsString('Tel', ReceiptPhotoReader::identityText($f, "Tel (604) 561-6798"), 'a phone the other text does not show is a misread: discarded');
     }
 
     public function testSumsPassNoSecondRead(): void
@@ -149,7 +153,7 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('2.35', $o2['gst']);
         $this->assertFalse($o2['taxes_unread']);
         $this->assertSame(['TAXES_NOT_READ'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['taxes_not_read']]));
-        $this->assertSame([], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['rules_total_differs', 'date_differs']]), 'a disagreement alone raises nothing');
+        $this->assertSame(['TOTAL_CHECK', 'DATE_CHECK'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['rules_total_differs', 'date_differs']]), 'a disagreement with the independent read is amber');
         $this->assertSame(['TOTAL_CHECK', 'DATE_CHECK'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['sums_do_not_add_up', 'no_date']]));
         $this->assertSame([], ReceiptCaptureService::readerFlagCodes([]));
     }
@@ -235,8 +239,8 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('rules read a tax line as total', $c['rules_kind']);
         $this->assertContains('date_differs', $c['flags']);
         $notes = ReceiptReadCrossCheck::notes($f, ['total' => '3.40', 'date' => date('Y-m-d')], $c);
-        $this->assertSame([], $notes, 'sums add up: the photo read is trusted silently, the disagreement is only stored');
-        $this->assertFalse(ReceiptReadCrossCheck::shouldEscalate($f, $c), 'sums add up: the model read stands, the owner is told');
+        $this->assertSame(['Check the total. Penny read $76.16.', 'Check the date. Penny read 9 Apr 2025.'], $notes, 'the independent read disagrees: amber with the photo value only');
+        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($f, $c), 'the independent read disagrees: the stronger read breaks the tie');
     }
 
     public function testTotalThatIsATaxLineOrBelowALineEscalates(): void
@@ -387,7 +391,7 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('untestable', $c['arith']);
         $this->assertContains('taxes_not_read', $c['flags']);
         $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($f, $c));
-        $this->assertSame(['TAXES_NOT_READ'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => $c['flags']]));
+        $this->assertSame(['TAXES_NOT_READ', 'TOTAL_CHECK'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => $c['flags']]), 'no independent total and the sums cannot be tested: not silent');
     }
 
     public function testThinSlipKeepsAFirstReadTheOldReaderBacks(): void
@@ -427,22 +431,53 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertFalse(method_exists('PennyBriefAdapter', 'liveReaderLine'), 'no accuracy line in the owner-facing brief: it lives on the admin panel only');
     }
 
-    public function testTabletFalseAlarmPhotoSumsAddUpIsTrustedSilently(): void
+    /** Tim's tablet, 2026-11-28, the Southlands slip: paper total 49.25, paper date 15 Apr 2025. */
+    public function testSouthlandsMedia24And25And26(): void
     {
-        // samtest, 2026-11-28: 44.00 + 2.20 + 3.08 = 49.28; the other reader said 49.25 and the date differed. No amber.
-        $f = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 49.28, 'date' => '2025-04-13', 'items' => []]);
         $rules = ['total' => '49.25', 'date' => '2025-04-15'];
-        $c = ReceiptReadCrossCheck::check($f, $rules);
-        $this->assertSame('ok', $c['arith']);
-        $this->assertContains('rules_total_differs', $c['flags'], 'stored for the scorecard');
-        $this->assertContains('date_differs', $c['flags']);
-        $this->assertSame([], ReceiptReadCrossCheck::notes($f, $rules, $c));
-        $this->assertSame([], ReceiptCaptureService::readerFlagCodes(['reader_flags' => $c['flags']]));
-        $this->assertFalse(ReceiptReadCrossCheck::shouldEscalate($f, $c));
-        // but sums that do not add up still raise it
-        $bad = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 59.28, 'items' => []]);
-        $cb = ReceiptReadCrossCheck::check($bad, $rules);
-        $this->assertSame(['Check the total. Penny read $59.28, but it does not fit the other amounts on the receipt.'], ReceiptReadCrossCheck::notes($bad, $rules, $cb));
+        // media 24: the stronger read got the total and date; taxes unreadable. Total and date agree with the independent read: silent there.
+        $m24 = $this->good(['subtotal' => null, 'gst' => null, 'pst' => null, 'total' => 49.25, 'date' => '2025-04-15', 'items' => []]);
+        $n24 = ReceiptReadCrossCheck::notes($m24, $rules, ReceiptReadCrossCheck::check($m24, $rules));
+        $this->assertSame(["Check the taxes. Penny couldn't read them from the photo."], $n24);
+        // media 25: a tidy 44.00 + 2.20 + 3.08 = 49.28 that is NOT the printed total: amber on the total only
+        $m25 = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 49.28, 'date' => '2025-04-15', 'items' => []]);
+        $c25 = ReceiptReadCrossCheck::check($m25, $rules);
+        $this->assertSame('ok', $c25['arith'], 'the sums add up and that is not proof');
+        $this->assertSame(['Check the total. Penny read $49.28.'], ReceiptReadCrossCheck::notes($m25, $rules, $c25));
+        $this->assertSame(['total' => true, 'subtotal' => false, 'gst' => false, 'pst' => false, 'date' => false],
+            ReceiptReadCrossCheck::fieldFlags(['total' => '49.28', 'subtotal' => '44.00', 'gst' => '2.20', 'pst' => '3.08'], $c25['flags']));
+        $this->assertSame(['TOTAL_CHECK'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => $c25['flags']]));
+        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($m25, $c25), 'a disagreement goes to the stronger read');
+        // media 26: same, and the YEAR differs (2026 vs the printed 2025): amber on total and date
+        $m26 = $m25; $m26['date'] = '2026-04-15';
+        $c26 = ReceiptReadCrossCheck::check($m26, $rules);
+        $this->assertSame(['Check the total. Penny read $49.28.', 'Check the date. Penny read 15 Apr 2026.'], ReceiptReadCrossCheck::notes($m26, $rules, $c26));
+        $this->assertSame(['TOTAL_CHECK', 'DATE_CHECK'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => $c26['flags']]));
+    }
+
+    public function testSilentOnlyWhenBothReadersAgree(): void
+    {
+        $f = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 49.28, 'date' => '2025-04-15', 'items' => []]);
+        $agree = ['total' => '49.28', 'date' => '2025-04-15'];
+        $this->assertSame([], ReceiptReadCrossCheck::notes($f, $agree, ReceiptReadCrossCheck::check($f, $agree)));
+        // the independent read found nothing: silent only if the photo's own sums add up
+        $none = [];
+        $this->assertSame([], ReceiptReadCrossCheck::notes($f, $none, ReceiptReadCrossCheck::check($f, $none)));
+        $partial = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => null, 'total' => 49.28, 'items' => []]);
+        $this->assertContains('Check the total. Penny read $49.28.', ReceiptReadCrossCheck::notes($partial, $none, ReceiptReadCrossCheck::check($partial, $none)));
+    }
+
+    public function testEscalationThatAgreesWithTheIndependentReadReplacesTheTidyWrongRead(): void
+    {
+        $rules = ['total' => '49.25', 'date' => '2025-04-15'];
+        $r = ReceiptReadCrossCheck::readChecked('', null, $rules, ['block' => self::BLOCK, 'transport' => function (array $b) {
+            return $b['model'] === 'claude-opus-5-5'
+                ? $this->reply($this->good(['subtotal' => null, 'gst' => null, 'pst' => null, 'total' => 49.25, 'date' => '2025-04-15', 'items' => []]))
+                : $this->reply($this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 49.28, 'date' => '2026-04-15', 'items' => []]));
+        }]);
+        $this->assertTrue($r['escalated']);
+        $this->assertSame(49.25, $r['fields']['total'], 'the stronger read matches the printed total and date');
+        $this->assertSame('2025-04-15', $r['fields']['date']);
     }
 
     public function testMedia23PstFromTheOldParseIsRejectedAndOnlyPstIsFlagged(): void
@@ -457,7 +492,7 @@ final class ReceiptPhotoReaderTest extends TestCase
         $c = ReceiptReadCrossCheck::check($eff, $rules);
         $this->assertContains('pst_not_read', $c['flags']);
         $this->assertNotContains('gst_not_read', $c['flags']);
-        $this->assertSame(["Check the PST. Penny couldn't read it from the photo."], ReceiptReadCrossCheck::notes($eff, $rules, $c));
+        $this->assertSame(['Check the total. Penny read $49.25.', "Check the PST. Penny couldn't read it from the photo."], ReceiptReadCrossCheck::notes($eff, $rules, $c), 'the old parse said 49.28: the owner sees only the photo value');
         $ff = ReceiptReadCrossCheck::fieldFlags(['total' => '49.25', 'subtotal' => '44.00', 'gst' => '2.20', 'pst' => null], $c['flags']);
         $this->assertFalse($ff['gst']);
         $this->assertTrue($ff['pst']);

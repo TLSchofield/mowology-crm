@@ -103,7 +103,7 @@ class ReceiptIntakeService
      *
      * @return array{parsed:array, identity:string}|null
      */
-    private function photoRead(string $filePath, int $mediaId, array $rulesParsed): ?array
+    private function photoRead(string $filePath, int $mediaId, array $rulesParsed, string $ocrText = ''): ?array
     {
         try {
             if (ReceiptPhotoReader::engine($this->db) !== 'model') return null;
@@ -119,7 +119,7 @@ class ReceiptIntakeService
             $parsed['reader_flags'] = $chk['flags'];
             $parsed['reader_notes'] = ReceiptReadCrossCheck::notes($eff, $rulesParsed, $chk);
             $parsed['reader_escalated'] = $r['escalated'];
-            return ['parsed' => $parsed, 'identity' => ReceiptPhotoReader::identityText($r['fields'])];
+            return ['parsed' => $parsed, 'identity' => ReceiptPhotoReader::identityText($r['fields'], $ocrText)];
         } catch (Throwable $e) {
             error_log('Photo reader (non-fatal, rules read kept): ' . $e->getMessage());
             return null;
@@ -454,7 +454,7 @@ class ReceiptIntakeService
             // A phone read carries no Vision response but may carry its line boxes, which pair names with prices.
             $parsed = parseReceiptText($ocrText, $rawResponse ?? ($useDevice ? deviceOcrRaw($deviceOcr) : null), $liProfile);
             // The photo reader (a vision model) is the first reader; the rules parse above stays as its cross-check and fallback.
-            $mr = $this->photoRead($filePath, $mediaId, $parsed);
+            $mr = $this->photoRead($filePath, $mediaId, $parsed, (string)$ocrText);
             $photoTried = true;
             if ($mr !== null) { $parsed = $mr['parsed']; $matchExtra = $mr['identity']; }
 

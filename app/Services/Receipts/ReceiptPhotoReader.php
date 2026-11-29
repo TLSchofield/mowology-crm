@@ -364,15 +364,20 @@ final class ReceiptPhotoReader
     }
 
     /**
-     * Printed identity lines (name, GST number, phone) as plain text, appended to the OCR text handed to the vendor
-     * matcher so the existing GST-number / phone / name matching sees what the model read off the photo.
+     * Printed identity lines (name, GST number, phone) as plain text, appended to the OCR text handed to the vendor matcher.
+     * A phone or GST number counts only when its digits also appear in the independent OCR text of the same receipt: a misread
+     * number must never match, overwrite or teach a vendor (2026-11-28: a wrong phone (604) 561-6798 read off a faint slip).
+     * With no OCR text to corroborate it, only the name is passed on.
      */
-    public static function identityText(array $fields): string
+    public static function identityText(array $fields, string $ocrText = ''): string
     {
+        $digits = (string)preg_replace('/\D+/', '', $ocrText);
         $lines = [];
         if (!empty($fields['vendor'])) $lines[] = $fields['vendor'];
-        if (!empty($fields['vendor_gst_number'])) $lines[] = 'GST ' . $fields['vendor_gst_number'];
-        if (!empty($fields['vendor_phone'])) $lines[] = 'Tel ' . $fields['vendor_phone'];
+        $g = !empty($fields['vendor_gst_number']) ? substr((string)preg_replace('/\D+/', '', $fields['vendor_gst_number']), 0, 9) : '';
+        if (strlen($g) === 9 && $digits !== '' && strpos($digits, $g) !== false) $lines[] = 'GST ' . $fields['vendor_gst_number'];
+        $ph = !empty($fields['vendor_phone']) ? substr((string)preg_replace('/\D+/', '', $fields['vendor_phone']), -10) : '';
+        if (strlen($ph) === 10 && $digits !== '' && strpos($digits, $ph) !== false) $lines[] = 'Tel ' . $fields['vendor_phone'];
         return $lines ? "\n" . implode("\n", $lines) : '';
     }
 }
