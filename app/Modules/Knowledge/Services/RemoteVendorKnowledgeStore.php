@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/VendorKnowledgeStore.php';
 require_once __DIR__ . '/VendorIdentity.php';
+require_once __DIR__ . '/CategoryTaxonomy.php';
 
 final class RemoteVendorKnowledgeStore implements VendorKnowledgeStore
 {
@@ -69,7 +70,8 @@ final class RemoteVendorKnowledgeStore implements VendorKnowledgeStore
         $rows = [];
         foreach ((array)($res['vendors'] ?? []) as $r) {
             if (!is_array($r) || empty($r['id']) || empty($r['display_name'])) continue;
-            $rows[] = ['id' => (int)$r['id'], 'display_name' => (string)$r['display_name'], 'kind' => $r['kind'] ?? null, 'status' => (string)($r['status'] ?? 'shared')];
+            $rows[] = ['id' => (int)$r['id'], 'display_name' => (string)$r['display_name'], 'kind' => $r['kind'] ?? null, 'status' => (string)($r['status'] ?? 'shared'),
+                       'category_code' => (isset($r['category_code']) && CategoryTaxonomy::isCode((string)$r['category_code'])) ? (string)$r['category_code'] : null];
         }
         $rows = array_slice($rows, 0, $limit);
         $this->cachePut($cacheKey, ['rows' => $rows], 1);
