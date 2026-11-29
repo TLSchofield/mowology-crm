@@ -24,6 +24,8 @@ if (!defined('APP_ROOT')) {
 require_once APP_ROOT . '/Core/config.php';
 require_once APP_ROOT . '/Core/Auth/PhoneSignIn.php';
 require_once APP_ROOT . '/Modules/Auth/Services/PasswordResetRequest.php';
+require_once APP_ROOT . '/Modules/Auth/Services/ResetForwardThrottle.php';
+require_once APP_ROOT . '/Modules/Auth/Services/ResetForwarder.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -56,20 +58,20 @@ $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 ob_start();
 resetReplyThenContinue();
 $master = defined('BLUEMOON_JWT_SECRET') ? (string)BLUEMOON_JWT_SECRET : '';
-if (strlen($master) >= 32 && function_exists('curl_init')) {
+// The directory's own hourly limit (30 per phone address, 3 per email): over it, the phone still hears "ok" and nothing is forwarded.
+$allowed = ResetForwardThrottle::take(sys_get_temp_dir() . '/ittai-reset-forward.json', $ip, $email, time());
+if ($allowed && strlen($master) >= 32) {
+    $jobs = [];
     foreach (Tenant::businesses() as $b) {
         $url = (string)$b['app_url'];
         if (!preg_match('#^https://[a-z0-9.-]+$#i', $url)) continue;   // https only, a plain host: the registry's own rule
         $ts = time();
         $sig = PasswordResetRequest::forwardSignature(PhoneSignIn::secretFor((string)$b['key'], $master), $ts, $ip, $email);
-        $ch = curl_init($url . '/api/auth/forgot.php');
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode(['email' => $email]),
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-Reset-Forward: ' . $ts . '.' . $sig, 'X-Reset-Client-Ip: ' . $ip],
-            CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_FOLLOWLOCATION => false,
-        ]);
-        curl_exec($ch);   // the answer is deliberately not read: the phone hears the same thing either way
-        curl_close($ch);
+        $jobs[] = [
+            'url' => $url,
+            'body' => json_encode(['email' => $email]),
+            'headers' => ['Content-Type: application/json', 'X-Reset-Forward: ' . $ts . '.' . $sig, 'X-Reset-Client-Ip: ' . $ip],
+        ];
     }
+    ResetForwarder::run($jobs);   // parallel, short timeouts, one retry; the answers are deliberately not read
 }
