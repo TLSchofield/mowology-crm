@@ -74,3 +74,40 @@ Not shown on a business with no invoices: sales, owed, invoices blocks (correct,
 38. Intro card with Close pushes the question to mid-screen; collapse after first view. (Cognitive load, Hick)
 39. Six toggles run past the fold ("I paid it myself" cut off) and no Save is visible. Pin a Save button. (Zeigarnik, Goal-gradient)
 40. Six equal toggles: show the common three first, "More" for the rest. Question body leads with the benefit and has a Not now. Keep optional setup questions out of any urgent needs-you count. (Hick, Tesler)
+
+## Round 5: Laws of UX, screen by screen (live tablet, 2026-11-29). Fix all; ordered by impact within each screen.
+Not re-walked this round (reviewed in rounds 1-4, findings 1-40): sign-up, setup card, camera, receipt Review.
+
+**Tab bar (all screens)**
+41. Money's icon (receipt glyph) is nearly the same as Receipts' (document glyph); two neighbours that look alike. Give Money its own glyph (coin or chart). (Similarity, Jakob)
+42. Schedule's icon changes shape when selected (calendar becomes a list); the others keep theirs. Keep one glyph per tab, change only colour/size. (Recognition over recall, Jakob)
+43. Tab headers are three different patterns: Schedule an avatar and "All clear", Receipts a Penny banner, Kaname and Money a plain title. Decide one pattern (title plus optional head line). (Jakob, Uniform Connectedness)
+
+**Schedule (empty)**
+44. Good: one clear primary ("Add your first client"), "Add a job" is secondary. (Hick, Von Restorff). The week strip puts today at the far right with the other six days earlier; fine, but the date control "Nov 29 ⌄" has no hint it opens a calendar. (Jakob)
+45. "All clear" beside Otto's face is a status with no meaning for a new owner who has nothing yet; say what Otto does or hide until there is something to be clear about. (Cognitive load, Tesler)
+
+**Money (empty)**
+46. Says "once you have invoices or receipts" while two receipts are already Pending on Receipts. Say which: "once a receipt is filed" or similar, and match what counts. (Postel, honesty with the owner)
+47. One grey line on a blank screen; add the one next step (Photograph a receipt). (Zeigarnik, Peak-End)
+48. "Refresh" sits as bare text top right; make it look tappable like the Receipts refresh icon, or drop it. (Jakob)
+
+**Kaname**
+49. Banner says "1 question", this card says "1 thing for you". One word everywhere. (Jakob, vocabulary)
+50. 90% of the screen is empty under one card; for a new owner lead with the next step, not a blank. (Zeigarnik) (see finding 20)
+
+**Add sheet**
+51. Three rows (Receipt, Client, Job) fill a sheet three-quarters of the screen high; fine on a phone, loose on a tablet. Fix the height to the content. (Prägnanz, Fitts: the Close button is far from the rows)
+52. Only Receipt has a filled icon circle; it is deliberate but unexplained. Keep it if Receipt is the recommended first step, otherwise make all three equal. (Von Restorff)
+53. Job is offered before any client exists; a job needs a client. Say so on the row or lead to Client first. (Tesler)
+
+**Receipts list**
+54. "Pending" has no object (pending what? who?). "Penny is checking" or "Needs your check" says it. The status and the "Check ›" pill both pull the eye at once. (Similarity, Cognitive load)
+55. "Check ›" pill is about 80 x 24 px; make the whole row the target and keep the pill as a label. (Fitts)
+56. The ⋯ menu holds one item ("Select receipts"); a menu for one thing hides it. Put it in the header until there are two. (Hick, Occam)
+57. Two rows with the same vendor, date and category differ only by $0.03; the list gives no clue they may be one receipt. (already caught on Review as a duplicate warning; show a small mark here too) (Proximity, Recognition)
+
+**New client form**
+58. "Save as: Client + job / Prospect only" comes first, before the owner has said who the client is; it is a decision about what they will do with the form, asked cold. Move to the end or default quietly. (Hick, Tesler)
+59. Property block: "Use my location" looks like a secondary button but is the faster path for on-site owners; put it above the address field and say what it does ("Fill from where I am"). (Tesler, Fitts)
+60. Four labelled boxes of the same size for First name, Last name, Phone, Street: the form is long, with no sign of how much is left. A short line "3 fields to save" or a counter helps. (Goal-gradient)
