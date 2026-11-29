@@ -36,7 +36,12 @@ class ProductQuickAddService
         try {
             // kind 'service' (default, the invoice screen's quick add) or 'product' (the phone's typed-in product:
             // price may be blank, an optional cost is kept). Both land in the one catalogue table.
-            $kind = (($in['kind'] ?? 'service') === 'product') ? 'product' : 'service';
+            $kindIn = $in['kind'] ?? 'service';
+            if ($kindIn === null || $kindIn === '') $kindIn = 'service';
+            if (!in_array($kindIn, ['service', 'product'], true)) {
+                return ['ok' => false, 'message' => 'That kind of item is not supported.'];
+            }
+            $kind = $kindIn;
             $noun = $kind === 'product' ? 'product' : 'service';
             $name = preg_replace('/\s+/u', ' ', trim((string)($in['name'] ?? '')));
             if ($name === '') {
@@ -116,6 +121,20 @@ class ProductQuickAddService
             $stmt = $this->db->prepare('INSERT INTO products (' . implode(', ', $columns) . ') VALUES (' . $placeholders . ')');
             $stmt->execute($values);
             $id = (int)$this->db->lastInsertId();
+
+            // Two simultaneous saves of the same name can both pass the check above. The later row (higher id) removes
+            // itself and reports the earlier one, so a double submit never leaves two.
+            foreach ($this->db->query('SELECT id, name FROM products WHERE is_archived = 0 AND id < ' . $id)->fetchAll(PDO::FETCH_ASSOC) as $p) {
+                if (mb_strtolower(preg_replace('/\s+/u', ' ', trim((string)$p['name']))) === $wanted) {
+                    $this->db->prepare('DELETE FROM products WHERE id = ?')->execute([$id]);
+                    return [
+                        'ok' => false,
+                        'duplicate' => true,
+                        'item' => $this->catalogRow((int)$p['id']),
+                        'message' => '"' . $name . '" is already in your catalogue.',
+                    ];
+                }
+            }
 
             return [
                 'ok' => true,
