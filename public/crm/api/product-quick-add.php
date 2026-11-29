@@ -14,15 +14,29 @@ if (!defined('APP_ROOT')) {
 }
 
 require_once PUBLIC_ROOT . '/loginAuth/auth.php';
+require_once APP_ROOT . '/Core/Auth/JwtAuth.php';
 require_once APP_ROOT . '/Modules/Products/Services/ProductQuickAddService.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-requireLogin();
-$user = getCurrentUser();
+// Auth: web session + csrf_token (invoice screen), or JWT Bearer (the native apps; no csrf), same permissions either way.
+$jwt = getJwtUser();
+if ($jwt !== null) {
+    $user = ['id' => (int)$jwt['id'], 'role' => (string)($jwt['role'] ?? '')];
+    $perms = ($user['role'] === 'admin') ? ['*'] : getUserPermissions($user['id']);
+    $can = static function (string $permission) use ($perms): bool {
+        return in_array('*', $perms, true) || in_array($permission, $perms, true);
+    };
+} else {
+    requireLogin();
+    $user = getCurrentUser();
+    $can = static function (string $permission): bool {
+        return userHasPermission($permission);
+    };
+}
 
-if (!userHasPermission('billing.edit') && ($user['role'] ?? '') !== 'admin') {
+if (!$can('billing.edit') && ($user['role'] ?? '') !== 'admin') {
     session_write_close();
     http_response_code(403);
     echo json_encode(['success' => false, 'error' => 'Billing permission required.']);
@@ -39,13 +53,13 @@ try {
         exit;
     }
     if ($method === 'POST') {
-        if (!userHasPermission('products.edit') && ($user['role'] ?? '') !== 'admin') {
+        if (!$can('products.edit') && ($user['role'] ?? '') !== 'admin') {
             session_write_close();
             http_response_code(403);
             echo json_encode(['success' => false, 'error' => 'You need permission to edit services.']);
             exit;
         }
-        if (!verifyCSRFToken($_POST['csrf_token'] ?? '')) {
+        if ($jwt === null && !verifyCSRFToken($_POST['csrf_token'] ?? '')) {
             session_write_close();
             http_response_code(403);
             echo json_encode(['success' => false, 'error' => 'Your session expired. Reload the page and try again.']);
