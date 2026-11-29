@@ -60,7 +60,7 @@ class InvoiceFromPhoneService
     }
 
     /**
-     * Only drafts this person made: from a visit, or stand-alone (createManual: no visit, plan or contract). Contract
+     * Only drafts this person made: from a visit, or stand-alone from the phone (createManual stamps source = 'phone_manual'). Contract
      * auto-drafts and invoices someone is holding on purpose must not be one tap from going out.
      * @return array<int, array{invoice_id:int, number:string, client:string, total:float}>
      */
@@ -69,7 +69,7 @@ class InvoiceFromPhoneService
         $s = $this->db->prepare("
             SELECT i.id, i.invoice_number, i.total_amount, TRIM(CONCAT_WS(' ', c.first_name, c.last_name)) AS client
             FROM invoices i LEFT JOIN contacts c ON c.id = i.contact_id
-            WHERE i.status = 'draft' AND i.created_by = ? AND i.contract_id IS NULL AND (i.visit_id IS NOT NULL OR i.plan_id IS NULL)
+            WHERE i.status = 'draft' AND i.created_by = ? AND i.contract_id IS NULL AND (i.visit_id IS NOT NULL OR i.source = 'phone_manual')
             ORDER BY i.created_at DESC
             LIMIT 50
         ");
@@ -94,17 +94,28 @@ class InvoiceFromPhoneService
         foreach ($lines as $l) {
             if (!is_array($l)) return 'Every line needs a description.';
             $description = trim((string)($l['description'] ?? ''));
-            $quantity = (float)($l['quantity'] ?? 0);
-            $price = (float)($l['unit_price'] ?? -1);
+            $quantity = self::decimal($l['quantity'] ?? null);
+            $price = self::decimal($l['unit_price'] ?? null);
             if ($description === '') return 'Every line needs a description.';
             if (mb_strlen($description) > 500) return 'A line description is too long (500 characters at most).';
-            if ($quantity <= 0 || $quantity > 100000) return 'Every line needs a quantity above zero.';
+            if ($quantity === null || $quantity <= 0 || $quantity > 100000) return 'Every line needs a quantity above zero.';
+            if ($price === null) return 'Every line needs a valid price.';
             if ($price < 0) return 'A line can\'t have a negative price.';
             if ($price > 1000000) return 'A line price is too large.';
             $out[] = ['description' => $description, 'quantity' => $quantity, 'unit_price' => round($price, 2),
                       'line_total' => round($quantity * round($price, 2), 2)];
         }
         return $out;
+    }
+
+    /** A JSON number or a plain decimal string, else null: "abc", "", true, "1e999" and NaN are not numbers (they used to become 0). Pure. */
+    private static function decimal($v): ?float
+    {
+        if (is_bool($v) || $v === null) return null;
+        if (is_int($v)) return (float)$v;
+        if (is_float($v)) return is_finite($v) ? $v : null;
+        if (is_string($v) && preg_match('/^-?\d{1,12}(\.\d{1,6})?$/', trim($v))) return (float)trim($v);
+        return null;
     }
 
     /**
@@ -162,8 +173,8 @@ class InvoiceFromPhoneService
                     total_amount, total, balance_due,
                     notes, access_token, token_expires_at,
                     service_address, service_city, service_province, service_postal_code,
-                    bill_to_name, status, created_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'draft', ?)
+                    bill_to_name, status, created_by, source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'draft', ?, 'phone_manual')
             ")->execute([
                 $number, $companyId, $contactId, $propertyId,
                 $today, $today, $dueDate,

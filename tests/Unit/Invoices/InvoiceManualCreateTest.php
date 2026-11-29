@@ -25,7 +25,7 @@ class InvoiceManualCreateTest extends TestCase
         $this->db->exec("CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_number TEXT, company_id INT, contact_id INT, property_id INT,
             plan_id INT, visit_id INT, contract_id INT, client_id INT, invoice_date TEXT, issue_date TEXT, due_date TEXT, subtotal REAL, tax_rate REAL, tax_amount REAL,
             gst_number TEXT, total_amount REAL, total REAL, balance_due REAL, notes TEXT, access_token TEXT, token_expires_at TEXT, service_address TEXT, service_city TEXT,
-            service_province TEXT, service_postal_code TEXT, bill_to_name TEXT, status TEXT, created_by INT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)");
+            service_province TEXT, service_postal_code TEXT, bill_to_name TEXT, status TEXT, created_by INT, source TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)");
         $this->db->exec("CREATE TABLE invoice_line_items (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INT, description TEXT, quantity REAL, unit_price REAL, line_total REAL, sort_order INT)");
         $this->db->exec("CREATE TABLE invoice_contacts (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INT, contact_id INT, contact_role TEXT, email_address TEXT)");
         $this->db->exec("INSERT INTO contacts VALUES (4, 'Ann', 'Lee', 'ann@example.com', 12, NULL)");
@@ -97,6 +97,24 @@ class InvoiceManualCreateTest extends TestCase
         $this->assertSame(0, (int)$this->db->query("SELECT COUNT(*) FROM invoices")->fetchColumn());
     }
 
+    public function test_a_number_that_is_not_a_number_is_refused_not_stored_as_free(): void
+    {
+        foreach (['abc', '', true, '1e999', NAN, INF, null, [], '1,5'] as $bad) {
+            $r = InvoiceFromPhoneService::buildManualLines([['description' => 'x', 'quantity' => 1, 'unit_price' => $bad]]);
+            $this->assertSame('Every line needs a valid price.', $r, var_export($bad, true));
+            $q = InvoiceFromPhoneService::buildManualLines([['description' => 'x', 'quantity' => $bad, 'unit_price' => 1]]);
+            $this->assertSame('Every line needs a quantity above zero.', $q, var_export($bad, true));
+        }
+        $ok = InvoiceFromPhoneService::buildManualLines([['description' => 'x', 'quantity' => '2', 'unit_price' => '10.50'], ['description' => 'y', 'quantity' => 1.5, 'unit_price' => 4]]);
+        $this->assertSame([21.0, 6.0], array_column($ok, 'line_total'));
+    }
+
+    public function test_the_draft_is_stamped_as_made_on_the_phone(): void
+    {
+        $this->svc()->createManual(['property_id' => 9, 'lines' => [$this->line('Mow', 1, 50)]], 3);
+        $this->assertSame('phone_manual', $this->db->query("SELECT source FROM invoices")->fetchColumn());
+    }
+
     public function test_too_many_lines_refused(): void
     {
         $many = array_fill(0, InvoiceFromPhoneService::MAX_LINES + 1, $this->line());
@@ -109,6 +127,7 @@ class InvoiceManualCreateTest extends TestCase
         $this->db->exec("INSERT INTO invoices (invoice_number, status, created_by, contract_id, total_amount) VALUES ('INV-C', 'draft', 3, 5, 10)");
         $this->db->exec("INSERT INTO invoices (invoice_number, status, created_by, total_amount) VALUES ('INV-OTHER', 'draft', 8, 10)");
         $this->db->exec("INSERT INTO invoices (invoice_number, status, created_by, contract_id, visit_id, total_amount) VALUES ('INV-CV', 'draft', 3, 5, 77, 10)");   // a contract draft tied to a visit
+        $this->db->exec("INSERT INTO invoices (invoice_number, status, created_by, total_amount) VALUES ('INV-DESK', 'draft', 3, 10)");   // a planless desktop draft someone is holding
         $d = $this->svc()->drafts(3);
         $this->assertCount(1, $d);
         $this->assertSame('INV-2026-0001', $d[0]['number']);
