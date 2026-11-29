@@ -25,9 +25,11 @@ final class ReceiptModelReadStore
                ->execute([
                    $mediaId, (string)($r['model'] ?? ''), !empty($r['ok']) ? 1 : 0, $r['error'] ?? null,
                    !empty($r['escalated']) ? 1 : 0, (string)($r['check']['arith'] ?? ''),
-                   mb_substr(implode(',', array_merge($r['check']['flags'] ?? [], $r['flags_extra'] ?? [],
+                   // reads_differ and rules_kind first (the scorecard counts them), the error text last and capped: the column is 255 wide
+                   mb_substr(implode(',', array_merge($r['check']['flags'] ?? [],
+                       array_map(static fn($f) => 'reads_differ:' . $f, (array)($r['reads_differ'] ?? [])),
                        !empty($r['check']['rules_kind']) ? ['rules_kind:' . str_replace(' ', '_', $r['check']['rules_kind'])] : [],
-                       array_map(static fn($f) => 'reads_differ:' . $f, (array)($r['reads_differ'] ?? [])))), 0, 255),
+                       array_map(static fn($f) => mb_substr((string)$f, 0, 40), (array)($r['flags_extra'] ?? [])))), 0, 255),
                    json_encode($r['fields'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                    isset($r['both_reads']) ? json_encode($r['both_reads'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : (isset($r['first']) ? json_encode($r['first'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null),
                    json_encode($rules, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),

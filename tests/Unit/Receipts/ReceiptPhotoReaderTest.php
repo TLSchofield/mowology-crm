@@ -590,4 +590,11 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('', ReceiptPhotoReader::identityText($f, "ACME HARDWARE\n123 Main"), 'a name the independent text does not show is dropped');
         $this->assertStringContainsString('Southlands', ReceiptPhotoReader::identityText($f, ''), 'no text to check against: the name stands alone');
     }
+
+    public function testShortVendorNamesPassOnAWholeWordMatch(): void
+    {
+        $f = ['vendor' => 'IGA', 'vendor_phone' => null, 'vendor_gst_number' => null];
+        $this->assertStringContainsString('IGA', ReceiptPhotoReader::identityText($f, "IGA MARKETPLACE\n123 Main"));
+        $this->assertSame('', ReceiptPhotoReader::identityText($f, "LEGACY FOODS\n123 Main"), 'IGA inside another word is not a match');
+    }
 }

@@ -120,8 +120,9 @@ class ReceiptIntakeService
             $chk = ReceiptReadCrossCheck::check($eff, $rulesParsed);
             $differ = (array)($r['reads_differ'] ?? []);
             $parsed['reader_flags'] = array_merge($chk['flags'], array_map(static fn($f) => 'reads_differ:' . $f, $differ));
+            // (the difference lines use the chosen photo read's own values, never one filled from the old parse)
             $notes = ReceiptReadCrossCheck::notes($eff, $rulesParsed, $chk);
-            $parsed['reader_notes'] = array_merge($notes, ReceiptReadCrossCheck::differNotes($eff, $differ, $notes));
+            $parsed['reader_notes'] = array_merge($notes, ReceiptReadCrossCheck::differNotes($r['fields'], $differ, $notes));
             $parsed['reader_escalated'] = $r['escalated'];
             return ['parsed' => $parsed, 'identity' => ReceiptPhotoReader::identityText($r['fields'], $ocrText)];
         } catch (Throwable $e) {

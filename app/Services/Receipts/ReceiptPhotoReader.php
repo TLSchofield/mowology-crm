@@ -379,6 +379,7 @@ final class ReceiptPhotoReader
             $ok = $ocrText === '';
             foreach (preg_split('/[^a-z0-9]+/i', strtolower((string)$fields['vendor'])) ?: [] as $w) {
                 if (strlen($w) >= 4 && stripos($ocrText, $w) !== false) { $ok = true; break; }
+                if (strlen($w) >= 2 && preg_match('/\\b' . preg_quote($w, '/') . '\\b/i', $ocrText)) { $ok = true; break; }   // short names (IGA, A&W): a whole word only
             }
             if ($ok) $lines[] = $fields['vendor'];
         }
