@@ -136,3 +136,7 @@ Verified on device: findings 54-57 on the Receipts list. Both Southlands rows sh
 Still seen on this build (fixed in e64b7ed, not yet in the build): the failed-read screen breaks "View", "Rotate", "Retake" mid-word in the narrow photo column.
 75. Opening the app on Receipts and tapping near the camera button auto-shot a dark photo and opened a junk draft on Review within seconds, with nothing in frame. Auto-shoot should not fire on a black or featureless frame. (Postel, error prevention)
 Not yet seen: the onboarding session's Add fan, Penny banner/page, tab icons (not pushed).
+
+## Round 9: installed merge e3edeeb (receipts through finding 75), 2026-11-29 on the tablet
+Verified on device: finding 75. Camera opened in a dark room shows "Too dark. Add some light." and, after 13 s with 0 receipts, nothing was auto-shot and no junk draft was made. The mid-word button fix (e64b7ed) was not seen (needs the failed-read screen).
+76. In that state the pill shows two messages at once: "Too dark. Add some light." and, under it, the standing tip "Snap as many receipts as you like (up to 10)". Show only the warning while it applies and bring the tip back when the light is fine. (Cognitive load; same family as finding 11)
