@@ -1,5 +1,5 @@
 {
-  "_comment": "samtest (Heritage rehearsal for Sam Chapman, 2026-11-26): Sam's real scope only, receipts and ledger. Sign-up, onboarding, camera, receipts and review on; field tools, schedule extras, time clock, GPS setup, quiz, invoice, trips and plants OFF, so the Kaname welcome offers 'Take my first receipt' and not 'Add my first job'. Release pinned. Flip a switch by editing this file only. 2026-11-28: ML Kit document scanner ON for the receipt camera (steady camera and auto-shoot off) to test a long slip.",
+  "_comment": "samtest (Heritage rehearsal for Sam Chapman, 2026-11-26): Sam's real scope only, receipts and ledger. Sign-up, onboarding, camera, receipts and review on; field tools, schedule extras, time clock, GPS setup, quiz, invoice, trips and plants OFF, so the Kaname welcome offers 'Take my first receipt' and not 'Add my first job'. Release pinned. Flip a switch by editing this file only. 2026-11-28: ML Kit document scanner ON for the receipt camera (steady camera and auto-shoot off) to test a long slip. 2026-11-28 later: scanner OFF, steady camera with edge finder ON, auto-shoot OFF (Tim prefers the edge finder).",
   "android": {
     "version": "1.8.0",
     "build": 22,
@@ -33,8 +33,8 @@
     "native_time_carousel": true,
     "welcome_headline": "Hello {first}. You leave every yard spotless.",
     "welcome_body": "Ittai leaves your books the same.\n\nYour first step: photograph a receipt. Tap Receipts.",
-    "receipt_steady": false,
+    "receipt_steady": true,
     "receipt_auto_shoot": false,
-    "receipt_doc_scanner": true
+    "receipt_doc_scanner": false
   }
 }
