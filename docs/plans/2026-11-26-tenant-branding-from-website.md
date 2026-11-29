@@ -66,3 +66,11 @@ Once the owner has approved their logo and colours, show a sample invoice in the
 - Built from the same `TenantBrand` template the real invoice uses, so what they see is what a client will get. If no logo or colours are approved yet, show the plain Ittai-neutral invoice and a "Add your logo" step, not a fake one.
 - Offline: the preview is a picture the server renders; show the last one saved on the phone, or say it needs signal. Never block the app on it.
 - Wording stays tenant-neutral (house rule); sample lines are generic ("Service", "Product"), not trade words.
+
+## Addition (Tim, 2026-11-29): resolution check, so the owner can be asked for the original
+A logo scraped from a site is often a small web copy. `BrandFetchService::propose()` measures it and says so, so the preview can ask for the original instead of printing a blurry logo on every invoice.
+- Returns `logoPixels` (width x height), `logoQuality` and `askForOriginal`.
+- Thresholds (a header logo prints about 50 mm wide; 200 dpi is about 400 px): **good** at 400 px wide or more (or 160 px high or more for a tall mark); **low** from 120 to 399 px (usable, but the preview says "This logo is small and may look soft on a printed invoice. Upload your original for a sharper one"); **unusable** under 120 px, or an SVG with no raster copy (not used; the preview asks for the original).
+- Never upscale. Never replace the owner's own upload with a fetched copy.
+- The preview (step 4) shows the logo at its real printed size on the sample invoice so the softness is visible before the owner approves, and puts "Upload your original" first when `askForOriginal` is true. Upload path: the existing PNG or JPG upload (2 MB).
+- Tests: 600 px good; 200 px low and asks; 80 px unusable and asks; tall 100x300 mark good; SVG-only asks; no upscaling in the saved file.
