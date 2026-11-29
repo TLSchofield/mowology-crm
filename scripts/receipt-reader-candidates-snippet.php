@@ -61,7 +61,7 @@ $send = function (int $id) use ($cfg, $db, $schema, $system, $mh, &$handles, &$m
              'messages' => [['role' => 'user', 'content' => $content]]];
     $ch = curl_init('https://api.anthropic.com/v1/messages');
     curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120, CURLOPT_CONNECTTIMEOUT => 15,
-        CURLOPT_HTTPHEADER => ['content-type: application/json', 'x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01'],
+        CURLOPT_HTTPHEADER => ['content-type: application/json', 'x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01', 'Expect:'],
         CURLOPT_POSTFIELDS => json_encode($body)]);
     curl_multi_add_handle($mh, $ch);
     $handles[$id] = $ch; $meta[$id] = round((microtime(true) - $tp0) * 1000);   // prep time (photo shrink + base64) on the server
