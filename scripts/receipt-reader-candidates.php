@@ -11,6 +11,8 @@
  *          --model claude-sonnet-5-5 [--effort low] [--ids 1,2 | --pilot N | --all] [--batch 10] [--cap-usd 3] [--cap-calls 400]
  * Prices (USD per million tokens, list, from the claude-api skill's cached table 2026-11-03 — UNVERIFIED against the live bill):
  *   haiku-5-5 0.10/0.50 (up to 100K-token prompts) · sonnet-5-5 2/10 · opus-5-5 4/20 · fable-5-2 8/40
+ * --mode live runs the PRODUCTION reader (Haiku 5.5 photo + sums check + Opus re-read) — the proof run for the live reader:
+ *   php scripts/receipt-reader-candidates.php <corpus-v2.json> --label live-proof --mode live --model claude-haiku-5-5 --all --cap-usd 2
  * Score the output with: php scripts/receipt-reader-scoreboard.php <corpus> --candidate <out.json>
  */
 declare(strict_types=1);
@@ -23,14 +25,14 @@ for ($i = 0; $i < count($a); $i++) {
     if (strncmp($a[$i], '--', 2) === 0) { $o[substr($a[$i], 2)] = $a[++$i] ?? null; continue; }
     if ($o['corpus'] === null) $o['corpus'] = $a[$i];
 }
-if (!$o['corpus'] || !$o['label'] || !isset(PRICES[$o['model']]) || !in_array($o['mode'], ['photo', 'ocr_text', 'device_text'], true)) { fwrite(STDERR, "usage: see header\n"); exit(1); }
+if (!$o['corpus'] || !$o['label'] || !isset(PRICES[$o['model']]) || !in_array($o['mode'], ['photo', 'ocr_text', 'device_text', 'live'], true)) { fwrite(STDERR, "usage: see header\n"); exit(1); }
 $home = getenv('HOME'); $dir = "$home/.mowology-corpus"; $outFile = "$dir/cand-{$o['label']}.json"; $ledger = "$dir/bakeoff-spend.json";
 $totalCap = (float)(getenv('BAKEOFF_TOTAL_CAP_USD') ?: 10);
 $corpus = json_decode((string)file_get_contents($o['corpus']), true)['rows'];
 $byId = []; foreach ($corpus as $r) $byId[(int)$r['id']] = $r;
 
 // Which receipts: explicit ids, a pilot set (hardest first), or all with a photo / text for the mode.
-$ok = fn($r) => $o['mode'] === 'photo' ? !empty($r['photo_exists']) : true;
+$ok = fn($r) => in_array($o['mode'], ['photo', 'live'], true) ? !empty($r['photo_exists']) : true;
 if ($o['ids']) $ids = array_map('intval', explode(',', (string)$o['ids']));
 elseif (is_file("$dir/pilot-ids.json") && $o['pilot']) $ids = array_slice(json_decode((string)file_get_contents("$dir/pilot-ids.json"), true), 0, (int)$o['pilot']);
 else $ids = array_keys(array_filter($byId, $ok));
@@ -38,10 +40,10 @@ $have = is_file($outFile) ? (json_decode((string)file_get_contents($outFile), tr
 $runs = $have; $ids = array_values(array_filter($ids, fn($id) => !isset($runs[$id]) || (!empty($runs[$id]['error']) && (int)($runs[$id]['out_tokens'] ?? 0) === 0 && ($runs[$id]['error'] ?? '') !== 'no_image_block' && ($runs[$id]['error'] ?? '') !== 'no_text')));
 $spent = 0.0; $calls = 0; $price = PRICES[$o['model']];
 $led = is_file($ledger) ? (json_decode((string)file_get_contents($ledger), true) ?: ['total_usd' => 0.0, 'by_label' => []]) : ['total_usd' => 0.0, 'by_label' => []];
-$snippet = (string)file_get_contents(__DIR__ . '/receipt-reader-candidates-snippet.php');
+$snippet = (string)file_get_contents(__DIR__ . ($o['mode'] === 'live' ? '/receipt-reader-live-snippet.php' : '/receipt-reader-candidates-snippet.php'));   // live = the production reader (photo + sums check + Opus re-read)
 printf("%s: %d receipts to run (%d already done), model %s, mode %s, run cap \$%.2f, shared ledger \$%.4f of \$%.2f\n", $o['label'], count($ids), count($have), $o['model'], $o['mode'], $o['cap-usd'], $led['total_usd'], $totalCap);
 
-$perCallGuess = $o['mode'] === 'photo' ? 0.03 : 0.02;   // worst-case guard per call before the first real numbers; replaced by the running max
+$perCallGuess = in_array($o['mode'], ['photo', 'live'], true) ? 0.03 : 0.02;   // worst-case guard per call before the first real numbers; replaced by the running max
 $maxSeen = 0.0;
 while ($ids) {
     $led = is_file($ledger) ? (json_decode((string)file_get_contents($ledger), true) ?: $led) : $led;   // parallel runs share the ledger

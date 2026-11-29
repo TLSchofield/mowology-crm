@@ -42,7 +42,7 @@ $csrfToken = generateCSRFToken();
 $mapsApiKey = defined('GOOGLE_MAPS_API_KEY') ? GOOGLE_MAPS_API_KEY : '';
 $extraHead = '<meta name="csrf-token" content="' . htmlspecialchars($csrfToken) . '">'
            . '<link href="/crm/css/mobile-cards.css?v=20260502b" rel="stylesheet">'
-           . '<script src="/crm/js/offline-receipts.js?v=20261014keep" defer></script>'
+           . '<script src="/crm/js/offline-receipts.js?v=20261128capt" defer></script>'
            . '<script src="/crm/js/label-capture.js?v=20261007" defer></script>'
            . '<script src="/crm/js/expense-split.js?v=20261007" defer></script>'
            . '<script src="/crm/js/penny-approve.js?v=' . (@filemtime(__DIR__ . '/js/penny-approve.js') ?: '20261014') . '" defer></script>'
@@ -2202,6 +2202,8 @@ window.localDateYmd = function (date) {
     function handleReceiptFile(e) {
         var file = e.target.files[0];
         if (!file) return;
+        // When the photo was taken: the camera file's own time (the moment the shutter fired), else now. Sent as captured_at.
+        var capturedAt = (file.lastModified && file.lastModified > 0) ? file.lastModified : Date.now();
         e.target.value = ''; // Bug #5 fix: reset so the same photo can be re-selected after a failed upload
 
         // Location at capture: fetched while compression runs and awaited (max 4s) before
@@ -2247,7 +2249,7 @@ window.localDateYmd = function (date) {
             // Save to IDB before attempting upload — photo survives any network failure
             var idbId = null;
             var preQueue = window.OfflineReceipts
-                ? OfflineReceipts.queue(uploadFile, currentGpsLat, currentGpsLng, CSRF)
+                ? OfflineReceipts.queue(uploadFile, currentGpsLat, currentGpsLng, CSRF, null, capturedAt)
                     .then(function(id) { idbId = id; })
                     .catch(function() { /* IDB unavailable — proceed without local backup */ })
                 : Promise.resolve();
@@ -2258,6 +2260,7 @@ window.localDateYmd = function (date) {
                 formData.append('csrf_token', CSRF);
                 if (currentGpsLat !== null) formData.append('lat', currentGpsLat);
                 if (currentGpsLng !== null) formData.append('lng', currentGpsLng);
+                formData.append('captured_at', String(capturedAt));
 
                 fetch('/crm/api/receipt-intake.php', {
                     method: 'POST',

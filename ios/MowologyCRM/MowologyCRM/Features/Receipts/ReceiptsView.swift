@@ -182,14 +182,12 @@ struct ReceiptsView: View {
             cameraOnScreen = false
             if weakCapture != nil { showWeakCaptureHint = true }
         }) {
-            // Receipts: our camera, which won't shoot until the phone is steady and keeps the light on (Apple's document
-            // camera can do neither). Its photos get the usual crop, so scanned: false. Apple's stays as the switched-off
-            // path; labels, and phones with neither (the simulator too), keep the system camera.
+            // Receipts: ONE snap. Our camera, which won't shoot until the phone is steady and keeps the light on, takes the
+            // photo and that photo is the capture: the server reads it. (Apple's document scanner used to be the fallback;
+            // it was a second capture step, so it is gone for receipts: 2026-11-28, "the snap itself is the capture".)
+            // Labels, and phones where our camera is switched off or unavailable (the simulator too), take one plain system photo.
             if !labelMode && ReceiptCameraSwitch.isOn() && UIImagePickerController.isSourceTypeAvailable(.camera) {
                 ReceiptCameraView(onCapture: { cameraCaptured($0, scanned: false) }, onCancel: cameraCancelled)
-            } else if !labelMode && DocumentCameraPicker.isSupported {
-                DocumentCameraPicker(onCapture: { cameraCaptured($0, scanned: true) }, onCancel: cameraCancelled)
-                    .ignoresSafeArea()
             } else {
                 CameraPicker(onCapture: { cameraCaptured([$0], scanned: false) }, onCancel: cameraCancelled)
                     .ignoresSafeArea()
@@ -409,6 +407,11 @@ struct ReceiptsView: View {
         defer { isPreparingCapture = false }
         if let prep = page.prep, prep.needsHint {
             raiseWeakCapture(page, reason: Self.weakCaptureMessage(prep), read: nil, chars: nil)
+            return
+        }
+        if let prep = page.prep, prep.isThinLongSlip {
+            raiseWeakCapture(page, reason: "That's a long slip and the print is small in the photo. Retake it closer, starting at the top, "
+                             + "or use it as it is.", read: nil, chars: nil)
             return
         }
         // Can the print be read? The phone's own text read (needed for the upload anyway) decides: a motion-blurred
@@ -865,8 +868,11 @@ struct ReceiptsView: View {
     }
 
     nonisolated static func resizeAndCompress(_ image: UIImage) -> Data {
-        let maxDim: CGFloat = 1920
         let size = image.size
+        // A long, narrow slip keeps more length so its width (and the print) is not squeezed to a few hundred pixels.
+        let isLong = max(size.width, size.height) / max(1, min(size.width, size.height)) >= ReceiptPhotoPrep.longSlipAspect
+        let maxDim: CGFloat = isLong ? 3200 : 1920
+        let ceiling = isLong ? 3_000_000 : 1_500_000
         let scale = size.width > maxDim || size.height > maxDim
             ? min(maxDim / size.width, maxDim / size.height) : 1.0
         let target = scale < 1.0
@@ -879,9 +885,9 @@ struct ReceiptsView: View {
         let renderer = UIGraphicsImageRenderer(size: target, format: format)
         let resized  = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: target)) }
         // Try 78% first (Capacitor default), fall back if still over 1.5 MB
-        if let d = resized.jpegData(compressionQuality: 0.78), d.count <= 1_500_000 { return d }
+        if let d = resized.jpegData(compressionQuality: 0.78), d.count <= ceiling { return d }
         for q: CGFloat in [0.6, 0.45, 0.3, 0.15] {
-            if let d = resized.jpegData(compressionQuality: q), d.count <= 1_500_000 { return d }
+            if let d = resized.jpegData(compressionQuality: q), d.count <= ceiling { return d }
         }
         return resized.jpegData(compressionQuality: 0.15) ?? Data()
     }

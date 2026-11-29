@@ -76,9 +76,11 @@
      * @param {number|null} lng — GPS longitude
      * @param {string} csrf     — CSRF token
      * @param {number|null} jobId — job to link the receipt to, if one was selected before going offline
+     * @param {number|null} capturedAt — when the photo was taken (epoch ms; the camera file's own time). Sent as captured_at so
+     *        a receipt that waits in this queue still carries the real purchase time for the at-purchase location check.
      * @returns {Promise<number>} — the stored record ID
      */
-    function queue(file, lat, lng, csrf, jobId) {
+    function queue(file, lat, lng, csrf, jobId, capturedAt) {
         return openDB().then(function(database) {
             return new Promise(function(resolve, reject) {
                 var tx = database.transaction(STORE_NAME, 'readwrite');
@@ -90,6 +92,7 @@
                     lng: lng || null,
                     csrf: csrf || '',
                     jobId: jobId || null,
+                    capturedAt: capturedAt || null,
                     timestamp: Date.now()
                 };
 
@@ -256,6 +259,8 @@
         if (receipt.lat) formData.append('lat', receipt.lat);
         if (receipt.lng) formData.append('lng', receipt.lng);
         if (receipt.jobId) formData.append('job_id', receipt.jobId);
+        var shutter = receipt.capturedAt || receipt.timestamp;   // older queued records have only the time they were queued
+        if (shutter) formData.append('captured_at', String(shutter));
         return fetch('/crm/api/receipt-intake.php', { method: 'POST', body: formData })
             .then(function(r) { return r.ok ? r.json() : null; })
             .catch(function() { return null; });
