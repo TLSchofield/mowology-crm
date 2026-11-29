@@ -122,3 +122,10 @@ Works: single dark X (Von Restorff); reach order, six items in one column, no su
 66. Scan order is top to bottom, reach order bottom to top; keep reach order, write it in the spec. (Serial Position)
 67. iOS tab bar shows Search, Android shows Money: deliberate difference, record it so parity does not drift. (Jakob)
 68. Stagger in under 400 ms, fade when reduced motion is on; Back and scrim tap close it. (Doherty)
+
+## Round 7: Tim's Add-fan addition (2026-11-29): show "off" items faded; pulse the one that starts it all
+69. Faded off items: show only those that are "not set up yet"; keep those outside the business's scope hidden (samtest's receipts-only scope). Server must say which kind each switch is. (Tesler, Hick)
+70. A tap on a faded item answers with one line (what it is, not on yet), never silence. Keep the label readable with a short "Not on yet" line; fade the circle only. (Doherty, Postel, Cognitive load)
+71. The pulsing item is the next step Kaname already names (Receipt for a receipts-first business, Client for a field business), not hard-coded to Client. Receipt stays in the Android fan, nearest the thumb. (Goal-gradient, Von Restorff)
+72. Never motion alone: filled indigo circle plus a soft ring; pulse three times then rest as a static fill until the step is done; no pulse under reduced motion. (Selective Attention)
+73. One pulse at a time on screen: no tip bubble or Kaname ring pulses while the fan pulses. (Cognitive load)
