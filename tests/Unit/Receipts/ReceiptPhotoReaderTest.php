@@ -314,4 +314,29 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertTrue($r['escalated']);
         $this->assertSame('claude-opus-5-5', $r['model']);
     }
+
+    public function testTilesCoverAVeryLongSlipEndToEnd(): void
+    {
+        $tall = $this->tallJpeg(500, 4000);   // 8:1: three 2x-width tiles would leave gaps
+        $tiles = ReceiptPhotoReader::tileBlocks($tall);
+        unlink($tall);
+        $this->assertCount(3, $tiles);
+        // each tile is at least a third of the length (with overlap), so the three together span the slip
+        $first = getimagesizefromstring(base64_decode($tiles[0]['source']['data']));
+        $this->assertGreaterThanOrEqual(1500, $first[1], 'a tile is about a third of 4000 px plus overlap, kept near full detail');
+    }
+
+    public function testWorseThinSlipSecondReadNeverDisplacesAGoodFirstRead(): void
+    {
+        $tall = $this->tallJpeg(700, 2600);
+        $r = ReceiptReadCrossCheck::readChecked($tall, null, ['total' => '100.00'], ['transport' => function (array $b) {
+            return $b['model'] === 'claude-opus-5-5'
+                ? $this->reply($this->good(['subtotal' => null, 'gst' => 0.0, 'pst' => 0.0, 'total' => 10.0, 'items' => []]))
+                : $this->reply($this->good(['subtotal' => 90.0, 'gst' => 5.0, 'pst' => 5.0, 'total' => 100.0, 'items' => []]));
+        }]);
+        unlink($tall);
+        $this->assertTrue($r['escalated']);
+        $this->assertSame(100.0, $r['fields']['total'], 'the untestable second read must not replace a validated first read');
+        $this->assertSame('claude-sonnet-5-5', $r['model']);
+    }
 }

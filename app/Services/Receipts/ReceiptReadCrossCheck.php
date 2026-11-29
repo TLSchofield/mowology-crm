@@ -159,8 +159,9 @@ final class ReceiptReadCrossCheck
         $check2 = self::check($second['fields'], $rulesParsed);
         $guards2 = (bool)array_intersect(self::TOTAL_GUARDS, $check2['flags']);
         $firstBad = self::shouldEscalate($r['fields'], $check) && ($check['arith'] === 'fail' || array_intersect(self::TOTAL_GUARDS, $check['flags']) || ($r['fields']['total'] ?? null) === null);
-        // On a thin slip the strongest read replaces the first unless it fails the guards the first one passed.
-        $thinSwap = $thin && !$guards2 && ($second['fields']['total'] ?? null) !== null;
+        // On a thin slip the strongest read replaces the first when its own sums add up and it passes the guards
+        // (and only when it adds up: an untestable read never displaces a first read whose sums passed)
+        $thinSwap = $thin && !$guards2 && $check2['arith'] === 'ok';
         $useSecond = $thinSwap || ($check2['arith'] === 'ok' && !$guards2 && $firstBad) || (($r['fields']['total'] ?? null) === null && ($second['fields']['total'] ?? null) !== null && !$guards2);
         if ($useSecond) {
             $r['first'] = $r['fields'];

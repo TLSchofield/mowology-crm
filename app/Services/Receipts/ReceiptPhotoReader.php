@@ -133,7 +133,8 @@ final class ReceiptPhotoReader
         if (!$size || !in_array($type, ['image/jpeg', 'image/png', 'image/webp'], true)) return [];
         [$w, $h] = $size;
         $limit = receiptLlmBytesFromIni((string)ini_get('memory_limit'));
-        if ($limit > 0 && memory_get_usage(true) + (int)($w * $h * 5) + 32 * 1024 * 1024 > $limit) return [];
+        // decoded source + its rotated copy (8 bytes a pixel at the peak) + one tile + headroom: a fatal here cannot be caught
+        if ($limit > 0 && memory_get_usage(true) + (int)($w * $h * 9) + 48 * 1024 * 1024 > $limit) return [];
         $src = @imagecreatefromstring((string)file_get_contents($absPath));
         if (!$src) return [];
         if ($type === 'image/jpeg' && function_exists('exif_read_data')) {
@@ -144,8 +145,9 @@ final class ReceiptPhotoReader
         $sw = imagesx($src); $sh = imagesy($src);
         $vertical = $sh >= $sw;                        // slip runs along the long side
         $along = $vertical ? $sh : $sw; $across = $vertical ? $sw : $sh;
-        $tileLen = (int)min($along, max(1, $across) * 2);
-        $n = max(2, min(3, (int)ceil($along / max(1, $tileLen * 0.85))));
+        // 2 or 3 tiles that together cover the whole length with 15% overlap, however long the slip is (tiles are scaled to 1568 px below).
+        $n = max(2, min(3, (int)ceil($along / max(1, $across * 1.7))));
+        $tileLen = (int)min($along, ceil($along / $n * 1.15));
         $step = $n > 1 ? ($along - $tileLen) / ($n - 1) : 0;
         $blocks = [];
         for ($i = 0; $i < $n; $i++) {
