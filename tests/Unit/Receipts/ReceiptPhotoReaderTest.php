@@ -181,4 +181,67 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertStringContainsString('90.0%', $line);
         $this->assertStringContainsString('1 reads failed', $line);
     }
+
+    public function testTabletSlipRulesReadTaxLineAsTotal(): void
+    {
+        // Southlands slip, 2026-11-28: paper total 76.16 (68.00 + GST 3.40 + PST 4.76); the rules reader said 3.40.
+        $f = $this->good(['subtotal' => 68.0, 'gst' => 3.40, 'pst' => 4.76, 'total' => 76.16, 'date' => '2025-04-09',
+            'items' => [['name' => 'Crusher dust', 'quantity' => 1, 'line_total' => 66.0]]]);
+        $c = ReceiptReadCrossCheck::check($f, ['total' => '3.40', 'date' => date('Y-m-d')]);
+        $this->assertSame('ok', $c['arith']);
+        $this->assertSame('differ', $c['rules_total']);
+        $this->assertSame('rules read a tax line as total', $c['rules_kind']);
+        $this->assertContains('date_differs', $c['flags']);
+        $notes = ReceiptReadCrossCheck::notes($f, ['total' => '3.40', 'date' => date('Y-m-d')], $c);
+        $this->assertStringContainsString('$76.16', $notes[0]);
+        $this->assertStringContainsString('$3.40', $notes[0]);
+        $this->assertStringContainsString('2025-04-09', $notes[1]);
+        $this->assertFalse(ReceiptReadCrossCheck::shouldEscalate($f, $c), 'sums add up: the model read stands, the owner is told');
+    }
+
+    public function testTotalThatIsATaxLineOrBelowALineEscalates(): void
+    {
+        $f = $this->good(['subtotal' => 3.40, 'gst' => 3.40, 'pst' => 0.0, 'total' => 3.40,
+            'items' => [['name' => 'Crusher dust', 'quantity' => 1, 'line_total' => 66.0]]]);
+        $c = ReceiptReadCrossCheck::check($f, []);
+        $this->assertContains('total_is_tax_line', $c['flags']);
+        $this->assertContains('total_below_line', $c['flags']);
+        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($f, $c));
+        $g = $this->good(['subtotal' => null, 'gst' => 5.0, 'pst' => 7.0, 'total' => 8.0, 'items' => []]);
+        $this->assertContains('total_below_tax', ReceiptReadCrossCheck::check($g, [])['flags']);
+    }
+
+    public function testItemsNotMatchingSubtotalOnlyFlagged(): void
+    {
+        $f = $this->good(['items' => [['name' => 'x', 'quantity' => 1, 'line_total' => 40.0]]]);
+        $c = ReceiptReadCrossCheck::check($f, ['total' => '112.00', 'date' => $f['date']]);
+        $this->assertContains('items_do_not_match_subtotal', $c['flags']);
+        $this->assertFalse(ReceiptReadCrossCheck::shouldEscalate($f, $c));
+        $this->assertSame([], ReceiptReadCrossCheck::notes($f, ['total' => '112.00', 'date' => $f['date']], $c));
+    }
+
+    public function testDisagreementKindsAreCounted(): void
+    {
+        $row = ['total' => '112.00', 'amount' => '100.00', 'expense_date' => date('Y-m-d'), 'live_read' => $this->good(), 'live_flags' => 'rules_total_differs,rules_kind:rules_read_a_tax_line_as_total'];
+        $s = ReceiptParserScoreService::scoreLive([$row, $row]);
+        $this->assertSame(['rules read a tax line as total' => 2], $s['disagreements']);
+    }
+
+    public function testPhotoSentToTheModelCarriesNoMetadata(): void
+    {
+        $im = imagecreatetruecolor(400, 600);
+        imagefill($im, 0, 0, imagecolorallocate($im, 240, 238, 232));
+        ob_start(); imagejpeg($im, null, 90); $jpeg = (string)ob_get_clean();
+        $payload = "Exif\0\0SECRETGPS-49.2827N-123.1207W";
+        $app1 = "\xFF\xE1" . pack('n', strlen($payload) + 2) . $payload;
+        $withExif = substr($jpeg, 0, 2) . $app1 . substr($jpeg, 2);
+        $path = sys_get_temp_dir() . '/rcpt-exif-' . bin2hex(random_bytes(4)) . '.jpg';
+        file_put_contents($path, $withExif);
+        $this->assertStringContainsString('SECRETGPS', (string)file_get_contents($path), 'fixture carries the marker');
+        $block = ReceiptPhotoReader::cleanBlock($path);
+        unlink($path);
+        $this->assertNotNull($block);
+        $this->assertStringNotContainsString('SECRETGPS', base64_decode($block['source']['data']));
+        $this->assertNull(ReceiptPhotoReader::cleanBlock('/no/such/file.jpg'));
+    }
 }

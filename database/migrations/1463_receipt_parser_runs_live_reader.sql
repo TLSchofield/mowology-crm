@@ -21,7 +21,8 @@ SET @sql = IF(@c = 0, 'ALTER TABLE `receipt_parser_runs`
   ADD COLUMN `live_vendor_of` INT UNSIGNED NOT NULL DEFAULT 0,
   ADD COLUMN `live_escalated` INT UNSIGNED NOT NULL DEFAULT 0,
   ADD COLUMN `live_failed` INT UNSIGNED NOT NULL DEFAULT 0,
-  ADD COLUMN `live_cost_usd` DECIMAL(10,4) NOT NULL DEFAULT 0', 'SELECT 1');
+  ADD COLUMN `live_cost_usd` DECIMAL(10,4) NOT NULL DEFAULT 0,
+  ADD COLUMN `live_disagreements` TEXT NULL', 'SELECT 1');
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;

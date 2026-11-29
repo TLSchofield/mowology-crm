@@ -101,6 +101,7 @@ class ReceiptIntakeService
             if (!$r['ok']) return null;
             $parsed = ReceiptPhotoReader::overlay($rulesParsed, $r['fields'], $r['model']);
             $parsed['reader_flags'] = $r['check']['flags'];
+            $parsed['reader_notes'] = ReceiptReadCrossCheck::notes($r['fields'], $rulesParsed, $r['check']);
             $parsed['reader_escalated'] = $r['escalated'];
             return ['parsed' => $parsed, 'identity' => ReceiptPhotoReader::identityText($r['fields'])];
         } catch (Throwable $e) {
@@ -299,13 +300,7 @@ class ReceiptIntakeService
             }
         }
 
-        $stmt = $this->db->prepare("
-            INSERT INTO media_assets
-                (original_filename, stored_filename, file_path, file_type, mime_type, file_size,
-                 image_width, image_height, gps_lat, gps_lng, sha256, alt_text, context_type, created_by, captured_at)
-            VALUES (?, ?, ?, 'image', ?, ?, ?, ?, ?, ?, ?, 'Receipt photo', 'expense', ?, ?)
-        ");
-        $stmt->execute([
+        $mediaRow = [
             $uploadedFile['name'],
             $storedName,
             $webPath,
@@ -317,8 +312,25 @@ class ReceiptIntakeService
             $lng,
             $sha256,
             $userId,
-            ReceiptIntakeRules::normalizeCapturedAt($capturedAt),
-        ]);
+        ];
+        $capturedAtSql = ReceiptIntakeRules::normalizeCapturedAt($capturedAt);
+        try {
+            $this->db->prepare("
+                INSERT INTO media_assets
+                    (original_filename, stored_filename, file_path, file_type, mime_type, file_size,
+                     image_width, image_height, gps_lat, gps_lng, sha256, alt_text, context_type, created_by, captured_at)
+                VALUES (?, ?, ?, 'image', ?, ?, ?, ?, ?, ?, ?, 'Receipt photo', 'expense', ?, ?)
+            ")->execute(array_merge($mediaRow, [$capturedAtSql]));
+        } catch (PDOException $e) {
+            // A database without media_assets.captured_at (migration 300) must not lose the upload: save without the time.
+            if (stripos($e->getMessage(), 'captured_at') === false) throw $e;
+            $this->db->prepare("
+                INSERT INTO media_assets
+                    (original_filename, stored_filename, file_path, file_type, mime_type, file_size,
+                     image_width, image_height, gps_lat, gps_lng, sha256, alt_text, context_type, created_by)
+                VALUES (?, ?, ?, 'image', ?, ?, ?, ?, ?, ?, ?, 'Receipt photo', 'expense', ?)
+            ")->execute($mediaRow);
+        }
         $mediaId = (int)$this->db->lastInsertId();
 
         // ── Tesseract Pre-Screen ─────────────────────────────────────────
@@ -593,6 +605,17 @@ class ReceiptIntakeService
             }
         }
         $gstValidation = !empty($parsed) ? validateGstMath($parsed) : null;
+        // The photo reader found something the owner should look at (the total or date is doubtful, or the old reader read
+        // another number): shown through the existing amber tax-math warning, and the field's confidence drops so its badge shows it.
+        if (!empty($parsed['reader_notes'])) {
+            $base = is_array($gstValidation) ? $gstValidation : ['expected_total' => '0.00', 'actual_total' => '0.00', 'diff' => '0.00'];
+            $gstValidation = ['valid' => false, 'message' => trim((empty($base['valid']) ? (string)($base['message'] ?? '') . ' ' : '') . implode(' ', $parsed['reader_notes']))] + $base;
+            foreach (['total' => 'Check the total', 'date' => 'Check the date'] as $fld => $needle) {
+                foreach ($parsed['reader_notes'] as $note) {
+                    if (strpos($note, $needle) === 0) $fieldConfidences[$fld] = 0.3;
+                }
+            }
+        }
 
         // The owner's usual way of paying fills a method the reader did not find (never overwrites one it read).
         $paymentHabit = null;

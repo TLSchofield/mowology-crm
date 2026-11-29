@@ -25,7 +25,8 @@ final class ReceiptModelReadStore
                ->execute([
                    $mediaId, (string)($r['model'] ?? ''), !empty($r['ok']) ? 1 : 0, $r['error'] ?? null,
                    !empty($r['escalated']) ? 1 : 0, (string)($r['check']['arith'] ?? ''),
-                   implode(',', array_merge($r['check']['flags'] ?? [], $r['flags_extra'] ?? [])),
+                   mb_substr(implode(',', array_merge($r['check']['flags'] ?? [], $r['flags_extra'] ?? [],
+                       !empty($r['check']['rules_kind']) ? ['rules_kind:' . str_replace(' ', '_', $r['check']['rules_kind'])] : [])), 0, 255),
                    json_encode($r['fields'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                    isset($r['first']) ? json_encode($r['first'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
                    json_encode($rules, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),

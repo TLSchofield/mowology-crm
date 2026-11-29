@@ -6,8 +6,8 @@ require_once __DIR__ . '/ReceiptPhotoReader.php';
 /**
  * ReceiptReadCrossCheck — the free checks on a model read, and when a second, stronger read is worth paying for.
  *
- * Checks (all cost nothing): subtotal + GST + PST = total; the printed GST number has nine digits; the rules parser
- * (the old reader) agrees on the total. Escalation to Opus 5.5 (about $0.02) happens only when the sums fail, or when
+ * Checks (all cost nothing): subtotal + GST + PST = total; the total is not below a line or the taxes and is not a tax line;
+ * the printed GST number has nine digits; the rules parser (the old reader) agrees on the total and the date. Escalation to Opus 5.5 (about $0.02) happens only when the sums fail, or when
  * the sums cannot be tested (no subtotal or no total) and the rules reader contradicts the model. Opus' read replaces
  * Haiku's only if it passes the sums where Haiku's did not, or Haiku had none. Evidence for Opus is a 20-receipt pilot
  * (docs/plans/receipt-reader-bakeoff-2026-11-28.md): the escalation rate and its gain are measured in the scorecard.
@@ -16,26 +16,63 @@ final class ReceiptReadCrossCheck
 {
     public const TOLERANCE = 0.03;   // three rounded amounts
 
-    /** @return array{arith:string, rules_total:string, gst_number_ok:?bool, flags:list<string>} arith: ok|fail|untestable */
+    /** Guard flags that mean the model's total cannot be right as read: they trigger the stronger second read. */
+    public const TOTAL_GUARDS = ['sums_do_not_add_up', 'total_below_line', 'total_below_tax', 'total_is_tax_line', 'no_total'];
+
+    /**
+     * The free checks. arith: ok|fail|untestable. rules_kind: what the old reader did wrong when it disagrees (or null).
+     * Guards (Tim's tablet test, 2026-11-28: the rules reader took a GST line of 3.40 as the total of a 76.16 slip):
+     * the total is never below any single line or the GST+PST sum, and never equal to a tax line.
+     *
+     * @return array{arith:string, rules_total:string, rules_kind:?string, gst_number_ok:?bool, flags:list<string>}
+     */
     public static function check(array $fields, array $rulesParsed): array
     {
         $flags = [];
         $t = $fields['total'] ?? null;
         $s = $fields['subtotal'] ?? null;
+        $gst = (float)($fields['gst'] ?? 0);
+        $pst = (float)($fields['pst'] ?? 0);
         $arith = 'untestable';
         if ($t !== null && $s !== null) {
-            $sum = (float)$s + (float)($fields['gst'] ?? 0) + (float)($fields['pst'] ?? 0);
-            $arith = abs($sum - (float)$t) <= self::TOLERANCE ? 'ok' : 'fail';
+            $arith = abs((float)$s + $gst + $pst - (float)$t) <= self::TOLERANCE ? 'ok' : 'fail';
         }
         if ($arith === 'fail') $flags[] = 'sums_do_not_add_up';
         if ($t === null) $flags[] = 'no_total';
 
+        $itemSum = 0.0; $itemMax = 0.0;
+        foreach ((array)($fields['items'] ?? []) as $it) {
+            $lt = (float)($it['line_total'] ?? 0);
+            $itemSum += $lt;
+            if ($lt > $itemMax) $itemMax = $lt;
+        }
+        if ($t !== null) {
+            if ($itemMax > 0 && (float)$t < $itemMax - 0.02) $flags[] = 'total_below_line';
+            if ((float)$t < $gst + $pst - 0.02) $flags[] = 'total_below_tax';
+            if ((float)$t > 0 && (($gst > 0 && abs((float)$t - $gst) <= 0.01) || ($pst > 0 && abs((float)$t - $pst) <= 0.01))) $flags[] = 'total_is_tax_line';
+        }
+        if ($s !== null && $itemSum > 0 && abs($itemSum - (float)$s) > max(0.05, 0.01 * (float)$s)) $flags[] = 'items_do_not_match_subtotal';
+
         $rt = $rulesParsed['total'] ?? null;
         $rulesTotal = 'none';
-        if ($rt !== null && $rt !== '' && $t !== null) {
-            $rulesTotal = abs((float)$rt - (float)$t) <= 0.011 ? 'agree' : 'differ';
+        $kind = null;
+        if ($t !== null) {
+            if ($rt === null || $rt === '') {
+                $kind = 'rules read no total';
+            } elseif (abs((float)$rt - (float)$t) <= 0.011) {
+                $rulesTotal = 'agree';
+            } else {
+                $rulesTotal = 'differ';
+                $r = (float)$rt;
+                $kind = (($gst > 0 && abs($r - $gst) <= 0.011) || ($pst > 0 && abs($r - $pst) <= 0.011)) ? 'rules read a tax line as total'
+                    : ($r < (float)$t ? 'rules read a smaller number' : 'rules read a larger number');
+            }
         }
         if ($rulesTotal === 'differ') $flags[] = 'rules_total_differs';
+
+        $rd = $rulesParsed['date'] ?? null;
+        if (($fields['date'] ?? null) === null) $flags[] = 'no_date';
+        elseif ($rd !== null && $rd !== '' && (string)$rd !== (string)$fields['date']) $flags[] = 'date_differs';
 
         $gstOk = null;
         $g = $fields['vendor_gst_number'] ?? null;
@@ -43,14 +80,41 @@ final class ReceiptReadCrossCheck
             $gstOk = strlen((string)preg_replace('/\D+/', '', $g)) >= 9;
             if (!$gstOk) $flags[] = 'gst_number_short';
         }
-        return ['arith' => $arith, 'rules_total' => $rulesTotal, 'gst_number_ok' => $gstOk, 'flags' => $flags];
+        return ['arith' => $arith, 'rules_total' => $rulesTotal, 'rules_kind' => $kind, 'gst_number_ok' => $gstOk, 'flags' => $flags];
     }
 
     public static function shouldEscalate(array $fields, array $check): bool
     {
         if (($fields['total'] ?? null) === null) return true;
+        if (array_intersect(self::TOTAL_GUARDS, $check['flags'] ?? [])) return true;
         if ($check['arith'] === 'fail') return true;
         return $check['arith'] === 'untestable' && $check['rules_total'] === 'differ';
+    }
+
+    /**
+     * Plain sentences for the review screen when something needs the owner's eye. Names both numbers (and both dates)
+     * so the owner can look at the paper. The model's value is already the suggestion in the form.
+     *
+     * @return list<string>
+     */
+    public static function notes(array $fields, array $rulesParsed, array $check): array
+    {
+        $money = static fn($v) => '$' . number_format((float)$v, 2);
+        $n = [];
+        $flags = $check['flags'] ?? [];
+        if (in_array('rules_total_differs', $flags, true)) {
+            $n[] = 'Check the total: the photo read ' . $money($fields['total']) . ', the old reader read ' . $money($rulesParsed['total']) . '.';
+        } elseif (array_intersect(self::TOTAL_GUARDS, $flags)) {
+            $n[] = $fields['total'] === null || !isset($fields['total'])
+                ? 'Check the total: it could not be read from the photo.'
+                : 'Check the total: ' . $money($fields['total']) . ' does not fit the other amounts on the receipt.';
+        }
+        if (in_array('no_date', $flags, true)) {
+            $n[] = 'Check the date: it could not be read from the photo.';
+        } elseif (in_array('date_differs', $flags, true)) {
+            $n[] = 'Check the date: the photo read ' . $fields['date'] . ', the old reader read ' . $rulesParsed['date'] . '.';
+        }
+        return $n;
     }
 
     /**
@@ -88,8 +152,9 @@ final class ReceiptReadCrossCheck
         if (!$second['ok']) return $r;
 
         $check2 = self::check($second['fields'], $rulesParsed);
-        $firstBad = $check['arith'] === 'fail' || ($r['fields']['total'] ?? null) === null;
-        $useSecond = ($check2['arith'] === 'ok' && $firstBad) || (($r['fields']['total'] ?? null) === null && ($second['fields']['total'] ?? null) !== null);
+        $guards2 = (bool)array_intersect(self::TOTAL_GUARDS, $check2['flags']);
+        $firstBad = self::shouldEscalate($r['fields'], $check) && ($check['arith'] === 'fail' || array_intersect(self::TOTAL_GUARDS, $check['flags']) || ($r['fields']['total'] ?? null) === null);
+        $useSecond = ($check2['arith'] === 'ok' && !$guards2 && $firstBad) || (($r['fields']['total'] ?? null) === null && ($second['fields']['total'] ?? null) !== null && !$guards2);
         if ($useSecond) {
             $r['first'] = $r['fields'];
             $r['fields'] = $second['fields'];

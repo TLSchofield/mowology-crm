@@ -163,13 +163,18 @@ class ReceiptParserScoreService
     public static function scoreLive(array $rows): array
     {
         $fields = ['total', 'subtotal', 'gst', 'pst', 'date'];
-        $sum = ['receipts' => 0, 'failed' => 0, 'escalated' => 0, 'cost_usd' => 0.0, 'vendor' => ['right' => 0, 'of' => 0]];
+        $sum = ['receipts' => 0, 'failed' => 0, 'escalated' => 0, 'cost_usd' => 0.0, 'disagreements' => [], 'vendor' => ['right' => 0, 'of' => 0]];
         foreach ($fields as $f) $sum[$f] = ['right' => 0, 'of' => 0];
         foreach ($rows as $row) {
             if (!array_key_exists('live_read', $row)) continue;
             $sum['receipts']++;
             $sum['cost_usd'] += (float)($row['live_cost_usd'] ?? 0);
             if (!empty($row['live_escalated'])) $sum['escalated']++;
+            // Where the old reader disagreed with the photo reader, by kind ("rules read a tax line as total"): aggregate counts only.
+            if (preg_match('/rules_kind:([a-z_]+)/', (string)($row['live_flags'] ?? ''), $km)) {
+                $k = str_replace('_', ' ', $km[1]);
+                $sum['disagreements'][$k] = ($sum['disagreements'][$k] ?? 0) + 1;
+            }
             $read = $row['live_read'];
             if (!is_array($read)) { $sum['failed']++; $read = []; }
             foreach ($fields as $f) {
@@ -227,7 +232,7 @@ class ReceiptParserScoreService
     {
         try {
             $reads = [];
-            foreach ($this->db->query("SELECT r.media_id, r.ok, r.escalated, r.cost_usd, r.read_json FROM receipt_model_reads r
+            foreach ($this->db->query("SELECT r.media_id, r.ok, r.escalated, r.cost_usd, r.read_json, r.flags FROM receipt_model_reads r
                     JOIN (SELECT media_id, MAX(id) AS mid FROM receipt_model_reads GROUP BY media_id) l ON l.mid = r.id")->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $reads[(int)$r['media_id']] = $r;
             }
@@ -238,6 +243,7 @@ class ReceiptParserScoreService
                 $row['live_read'] = is_array($j) ? $j : null;
                 $row['live_escalated'] = (int)$r['escalated'];
                 $row['live_cost_usd'] = (float)$r['cost_usd'];
+                $row['live_flags'] = (string)$r['flags'];
             }
             unset($row);
         } catch (Throwable $e) { $this->logOnce($e->getMessage()); }
@@ -247,10 +253,10 @@ class ReceiptParserScoreService
     private function saveLive(string $today, array $vendor, array $live): void
     {
         try {
-            $this->db->prepare('UPDATE receipt_parser_runs SET vendor_right=?, vendor_of=?, live_receipts=?, live_total_right=?, live_total_of=?, live_subtotal_right=?, live_subtotal_of=?, live_gst_right=?, live_gst_of=?, live_pst_right=?, live_pst_of=?, live_date_right=?, live_date_of=?, live_vendor_right=?, live_vendor_of=?, live_escalated=?, live_failed=?, live_cost_usd=? WHERE run_date=?')
+            $this->db->prepare('UPDATE receipt_parser_runs SET vendor_right=?, vendor_of=?, live_receipts=?, live_total_right=?, live_total_of=?, live_subtotal_right=?, live_subtotal_of=?, live_gst_right=?, live_gst_of=?, live_pst_right=?, live_pst_of=?, live_date_right=?, live_date_of=?, live_vendor_right=?, live_vendor_of=?, live_escalated=?, live_failed=?, live_cost_usd=?, live_disagreements=? WHERE run_date=?')
                 ->execute([$vendor['right'], $vendor['of'], $live['receipts'], $live['total']['right'], $live['total']['of'], $live['subtotal']['right'], $live['subtotal']['of'],
                            $live['gst']['right'], $live['gst']['of'], $live['pst']['right'], $live['pst']['of'], $live['date']['right'], $live['date']['of'],
-                           $live['vendor']['right'], $live['vendor']['of'], $live['escalated'], $live['failed'], round($live['cost_usd'], 4), $today]);
+                           $live['vendor']['right'], $live['vendor']['of'], $live['escalated'], $live['failed'], round($live['cost_usd'], 4), json_encode($live['disagreements']), $today]);
         } catch (Throwable $e) { $this->logOnce($e->getMessage()); }   // migration 1463 not run yet: the old columns are already saved
     }
 

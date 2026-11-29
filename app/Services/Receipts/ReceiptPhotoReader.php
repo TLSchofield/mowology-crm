@@ -42,6 +42,28 @@ final class ReceiptPhotoReader
         }
     }
 
+    /**
+     * The photo as an image block with ALL metadata removed. receiptLlmFileBlock() sends a small upright JPEG byte for byte, and a
+     * phone photo carries EXIF (GPS position, time, device) that must never leave the server (Codex review 2026-11-28; Android writes
+     * the position into the EXIF). So every image is decoded and re-encoded (receiptLlmShrinkImage: upright, at most 1568 px on the long
+     * side, JPEG 82, no metadata). Null when it cannot be re-encoded (no GD, too big for memory, HEIC): no photo read, the rules read stays.
+     */
+    public static function cleanBlock(string $absPath): ?array
+    {
+        if ($absPath === '' || !is_file($absPath)) return null;
+        $type = (string)(mime_content_type($absPath) ?: '');
+        if (!in_array($type, ['image/jpeg', 'image/png', 'image/webp'], true)) return null;
+        $size = @getimagesize($absPath);
+        if (!$size || $size[0] <= 0 || $size[1] <= 0) return null;
+        $orientation = 1;
+        if ($type === 'image/jpeg' && function_exists('exif_read_data')) {
+            $exif = @exif_read_data($absPath);
+            $orientation = is_array($exif) ? (int)($exif['Orientation'] ?? 1) : 1;
+        }
+        $jpeg = receiptLlmShrinkImage($absPath, $size[0], $size[1], $orientation);
+        return $jpeg === null ? null : ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => base64_encode($jpeg)]];
+    }
+
     /** The JSON schema the model must answer in (the one that scored 96% total). */
     public static function schema(): array
     {
@@ -92,7 +114,7 @@ final class ReceiptPhotoReader
                     'ms' => (int)round((microtime(true) - $t0) * 1000), 'fields' => []];
         };
         try {
-            $block = $opts['block'] ?? ($absPath !== '' && is_file($absPath) ? receiptLlmFileBlock($absPath) : null);
+            $block = $opts['block'] ?? self::cleanBlock($absPath);
             if (!$block) return $fail('no_image_block');
 
             if (isset($opts['capTaker'])) {
