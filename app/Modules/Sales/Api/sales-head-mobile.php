@@ -75,7 +75,7 @@ try {
     $db = getDB();
     require_once APP_ROOT . '/Core/IdempotencyGuard.php';
     // A lost answer + retry must not send a second SMS/email/quote or accept twice (same key = same action).
-    IdempotencyGuard::begin($db, (int)$user['id'], 'sales-head-mobile', $mode, ['send', 'park', 'draft_reply', 'handled', 'move', 'answer', 'send_quote', 'accept_signed', 'not_acceptance', 'approval_seen']);
+    IdempotencyGuard::begin($db, (int)$user['id'], 'sales-head-mobile', $mode, ['send', 'park', 'draft_reply', 'handled', 'move', 'answer', 'quote_email', 'send_quote', 'accept_signed', 'not_acceptance', 'approval_seen']);
 
     require_once APP_ROOT . '/Modules/Sales/Services/SalesDeskService.php';
     require_once APP_ROOT . '/Modules/Sales/Services/SamFollowupService.php';
@@ -290,7 +290,7 @@ try {
 
         case 'answer': {
             if ($method !== 'POST') throw new RuntimeException('POST required');
-            echo json_encode($sq->answer((int)($input['question_id'] ?? 0), (string)($input['answer'] ?? ''), (int)$user['id'], $name, !empty($input['record'])));
+            echo json_encode($sq->answer((int)($input['question_id'] ?? 0), (string)($input['answer'] ?? ''), (int)$user['id'], $name, ($input['record'] ?? null) === true));
             break;
         }
 

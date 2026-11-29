@@ -91,10 +91,18 @@ class SamQuestionService
         if (!$q || $q['status'] !== 'open') return ['ok' => false, 'message' => 'Already answered'];
         $quoteId = (int)$q['quote_id'];
 
+        // The yes is recorded FIRST: if it fails the question stays open, so the phone can simply try again.
+        $recorded = null;
+        if ($answer === 'won' && $record) {
+            $recorded = $this->recordYes($quoteId, $userId, $name);
+            if (!$recorded['ok']) return ['ok' => false, 'message' => $recorded['message'], 'recorded' => false];
+        }
+
         $this->db->beginTransaction();
         try {
-            $this->db->prepare("UPDATE sam_questions SET status = 'answered', answer = ?, answered_by = ?, answered_at = NOW() WHERE id = ?")
-                ->execute([$answer, $userId, $id]);
+            $mark = $this->db->prepare("UPDATE sam_questions SET status = 'answered', answer = ?, answered_by = ?, answered_at = NOW() WHERE id = ? AND status = 'open'");
+            $mark->execute([$answer, $userId, $id]);
+            if ($mark->rowCount() !== 1) { $this->db->rollBack(); return ['ok' => false, 'message' => 'Already answered']; }   // a second tap that raced the first
             if ($answer === 'lost') {
                 $this->db->prepare("UPDATE quotes SET status = 'expired' WHERE id = ? AND status IN ('sent', 'viewed')")->execute([$quoteId]);
             } elseif ($answer === 'keep') {
@@ -125,10 +133,9 @@ class SamQuestionService
             'keep' => "Got it{$hi} — kept open " . self::KEEP_DAYS . " more days. It's back on my follow-up list.",
             'won'  => "Nice{$hi}. I'll open the quote so you can record the yes.",
         ][$answer]];
-        if ($answer === 'won' && $record) {
-            $done = $this->recordYes($quoteId, $userId, $name);
-            $out['message'] = $done['message'];
-            $out['recorded'] = $done['ok'];
+        if ($recorded !== null) {
+            $out['message'] = $recorded['message'];
+            $out['recorded'] = true;
         } elseif ($answer === 'won') {
             $out['url'] = '/crm/quotes/view.php?id=' . $quoteId;
         }
@@ -146,7 +153,7 @@ class SamQuestionService
             require_once dirname(__DIR__, 2) . '/Quotes/Services/QuoteService.php';
             $svc = new QuoteService($this->db);
             $q = $svc->getWithContact($quoteId);
-            if (!$q) return ['ok' => false, 'message' => 'Saved your answer, but I could not find that quote to accept it.'];
+            if (!$q) return ['ok' => false, 'message' => 'I could not find that quote to accept it.'];
             $num = (string)($q['quote_number'] ?? 'The quote');
             if (($q['status'] ?? '') === 'accepted') return ['ok' => true, 'message' => $num . ' was already accepted.'];
             if (!in_array($q['status'] ?? '', ['sent', 'viewed'], true)) return ['ok' => false, 'message' => $num . ' is ' . ($q['status'] ?? 'closed') . ', so I left it as it is.'];
@@ -164,11 +171,14 @@ class SamQuestionService
             try {
                 require_once dirname(__DIR__) . '/Services/QuoteApprovalService.php';
                 (new QuoteApprovalService($this->db))->afterApproval($quoteId);
-            } catch (Throwable $e) { error_log('[sam question] approval ' . $quoteId . ': ' . $e->getMessage()); }
+            } catch (Throwable $e) {
+                error_log('[sam question] approval ' . $quoteId . ': ' . $e->getMessage());
+                return ['ok' => true, 'message' => $num . ' is accepted, but its job did not start by itself. Check the Unscheduled tray.'];
+            }
             return ['ok' => true, 'message' => $num . ' is accepted. The job is on its way.'];
         } catch (Throwable $e) {
             error_log('[sam question] record yes ' . $quoteId . ': ' . $e->getMessage());
-            return ['ok' => false, 'message' => 'Saved your answer, but the quote did not accept itself. Try again in a moment.'];
+            return ['ok' => false, 'message' => 'The quote did not accept. Try again in a moment.'];
         }
     }
 

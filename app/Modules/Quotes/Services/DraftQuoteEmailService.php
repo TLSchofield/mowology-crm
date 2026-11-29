@@ -31,8 +31,10 @@ class DraftQuoteEmailService
         if ($q['status'] !== 'draft') return $this->no('This quote has already gone out.');
         $cid = (int)($q['contact_id'] ?? 0);
         if ($cid <= 0) return $this->no('This quote has no client record to attach an email to.');
-        $u = $this->db->prepare("UPDATE contacts SET email = ? WHERE id = ? AND (email IS NULL OR email = '')");
-        $u->execute([$email, $cid]);
+        // One statement: the quote must still be a draft for THIS contact at the moment of the write.
+        $u = $this->db->prepare("UPDATE contacts SET email = ? WHERE id = ? AND (email IS NULL OR email = '')
+                                 AND EXISTS (SELECT 1 FROM quotes WHERE quotes.id = ? AND quotes.status = 'draft' AND quotes.contact_id = contacts.id)");
+        $u->execute([$email, $cid, $quoteId]);
         if ($u->rowCount() === 0) return $this->no('The client already has an email on file.');
         return ['ok' => true, 'message' => 'Email saved.', 'error' => null];
     }
