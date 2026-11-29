@@ -164,3 +164,7 @@ Verified: 81 the fan always marks one step (filled indigo circle with a soft gol
 Verified: 83 with no clients Kaname says "Your next step: add your first client." with an "Add a client" button and the fan fills Client (Job still reads "Needs a client first"); 84 the scrim is stronger and the screen behind no longer competes with the fan.
 85. For a moment after opening Kaname the screen said "Nothing needs you right now." and the Penny question row appeared a second later; while data is loading it must not say "Nothing needs you". Show nothing or a quiet placeholder until the first load finishes. (Visibility of system status, error prevention)
 Not yet seen: the pulse motion, text scale 1.3, Back from the Penny page when entered from Receipts, the failed-read photo buttons (e64b7ed).
+
+## Round 14: installed merge 04e8ab7 (onboarding through 9e08bf5: finding 85), 2026-11-29 on the tablet (build marker newer than its start, checked)
+Verified: 85 after a cold start Kaname shows "Your next step: add your first client." with its button and the quiet Penny row together; "Nothing needs you right now." never appeared first.
+86. Cold start after a force-stop: the splash, then a Schedule screen with only a spinner AND NO TAB BAR, for roughly ten seconds before anything could be tapped (not timed precisely; my first taps missed twice). Show the tab bar and a skeleton from the first frame so the owner can move, and keep the empty-state text off the screen until data arrives. (Doherty, Jakob; Doherty: under 400 ms or a progress cue)
