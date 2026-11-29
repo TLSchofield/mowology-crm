@@ -58,4 +58,45 @@ final class ResetForwardThrottleTest extends TestCase
     {
         $this->assertSame(0, ResetForwarder::run([]));
     }
+
+    public function testRetryableStatuses(): void
+    {
+        foreach ([408, 425, 429] as $c) $this->assertTrue(ResetForwarder::shouldRetry(0, $c), (string)$c);
+    }
+
+    public function testFullFileEvictsOldestAndKeepsServing(): void
+    {
+        $data = [];
+        for ($i = 0; $i < ResetForwardThrottle::MAX_KEYS + 50; $i++) $data["x$i"] = [1000 + $i];
+        file_put_contents($this->file, json_encode($data));
+        $this->assertTrue(ResetForwardThrottle::take($this->file, '7.7.7.7', 'n@b.ca', 2000));
+        $after = json_decode((string)file_get_contents($this->file), true);
+        $this->assertLessThanOrEqual(ResetForwardThrottle::MAX_KEYS, count($after));
+        $this->assertArrayNotHasKey('x0', $after, 'oldest forgotten');
+        $this->assertArrayHasKey('x' . (ResetForwardThrottle::MAX_KEYS + 49), $after);
+    }
+
+    public function testSaltChangesTheStoredKeys(): void
+    {
+        ResetForwardThrottle::take($this->file, '9.9.9.9', 'a@b.ca', 1000, 30, 3, 'salt1');
+        $this->assertStringNotContainsString(hash('sha256', '9.9.9.9'), (string)file_get_contents($this->file));
+    }
+
+    public function testPrivateFolderIsPrivateAndNeedsASecret(): void
+    {
+        $this->assertNull(ResetForwardThrottle::privateFile('short'));
+        $f = ResetForwardThrottle::privateFile(str_repeat('k', 40));
+        $this->assertNotNull($f);
+        $this->assertSame('0700', substr(sprintf('%o', fileperms(dirname($f))), -4));
+        $this->assertSame($f, ResetForwardThrottle::privateFile(str_repeat('k', 40)));
+        $this->assertNotSame($f, ResetForwardThrottle::privateFile(str_repeat('j', 40)));
+    }
+
+    public function testFileIsMode0600(): void
+    {
+        $f = sys_get_temp_dir() . '/rft-' . bin2hex(random_bytes(4));
+        ResetForwardThrottle::take($f, '1.1.1.1', 'a@b.ca', 1000);
+        $this->assertSame('0600', substr(sprintf('%o', fileperms($f)), -4));
+        unlink($f);
+    }
 }

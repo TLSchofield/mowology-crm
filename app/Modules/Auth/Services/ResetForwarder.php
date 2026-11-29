@@ -16,7 +16,7 @@ final class ResetForwarder
     /** True when the attempt is worth repeating: it never connected, or the business had a server error. */
     public static function shouldRetry(int $curlErrno, int $httpCode): bool
     {
-        return $curlErrno !== 0 || $httpCode < 100 || $httpCode >= 500;
+        return $curlErrno !== 0 || $httpCode < 100 || $httpCode >= 500 || in_array($httpCode, [408, 425, 429], true);
     }
 
     public static function run(array $jobs): int
