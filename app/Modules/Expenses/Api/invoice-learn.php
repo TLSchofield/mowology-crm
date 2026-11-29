@@ -5,7 +5,7 @@
  * POST /api/expenses/invoice-learn   multipart: pages[] (1-6 JPEG/PNG/PDF), client_key (idempotency; the phone's own id for this invoice)
  *      -> {success, batch:{id,status,rows[],notes,...}}   (reads synchronously: 10-40 s; the phone times out at 90 s and retries with the same client_key)
  * GET  /api/expenses/invoice-learn?id=N  -> one batch;  GET (no id) -> {batches:[...]} still waiting for this user's review
- * POST /api/expenses/invoice-learn   action=confirm id=N keep=[{id,name?,price?,unit?}]  -> writes only the kept services
+ * POST /api/expenses/invoice-learn   action=confirm id=N keep=[{id,name?,price?,unit?}] (form or JSON body) -> writes only the kept services
  * POST /api/expenses/invoice-learn   action=discard id=N
  * Auth: Bearer JWT, billing.edit (the same key as Add > Service) or admin. Reference data only: no invoice, payment or income is ever created.
  */
@@ -56,16 +56,23 @@ try {
     }
     if ($method !== 'POST') { http_response_code(405); echo json_encode(['success' => false, 'error' => 'GET or POST']); exit; }
 
-    $action = (string)($_POST['action'] ?? 'upload');
+    // Form fields (the upload) or a JSON body (confirm / discard from the Android app).
+    $in = $_POST;
+    if (!$in && stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'json') !== false) {
+        $j = json_decode((string)file_get_contents('php://input'), true);
+        if (is_array($j)) $in = $j;
+    }
+    $action = (string)($in['action'] ?? 'upload');
     if ($action === 'confirm') {
-        $keep = json_decode((string)($_POST['keep'] ?? '[]'), true);
-        $r = $svc->confirm($uid, (int)($_POST['id'] ?? 0), is_array($keep) ? $keep : [], $uid);
+        $keep = $in['keep'] ?? [];
+        if (is_string($keep)) $keep = json_decode($keep, true);
+        $r = $svc->confirm($uid, (int)($in['id'] ?? 0), is_array($keep) ? $keep : [], $uid);
         if (!empty($r['http_code'])) http_response_code((int)$r['http_code']);
         echo json_encode($r);
         exit;
     }
     if ($action === 'discard') {
-        echo json_encode(['success' => $svc->discard($uid, (int)($_POST['id'] ?? 0))]);
+        echo json_encode(['success' => $svc->discard($uid, (int)($in['id'] ?? 0))]);
         exit;
     }
     $files = [];
@@ -77,7 +84,7 @@ try {
     } elseif ($pages) {
         $files[] = $pages;
     }
-    $r = $svc->submit($uid, (string)($_POST['client_key'] ?? ''), $files);
+    $r = $svc->submit($uid, (string)($in['client_key'] ?? ''), $files);
     if (!empty($r['http_code'])) http_response_code((int)$r['http_code']);
     echo json_encode($r);
 } catch (Throwable $e) {

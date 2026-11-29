@@ -52,8 +52,10 @@ class InvoiceLearnService
     public function submit(int $userId, string $clientKey, array $files): array
     {
         if (!$this->ready()) return ['success' => false, 'error' => 'Invoice reading needs migration 1464.', 'http_code' => 503];
-        $clientKey = preg_replace('/[^A-Za-z0-9_-]/', '', $clientKey);
-        $clientKey = substr((string)$clientKey, 0, 64);
+        // The key is the phone's own opaque id for this invoice: kept exactly or refused (never trimmed into another invoice's key).
+        // No key = a one-off upload with a key of its own.
+        if ($clientKey === '') $clientKey = 'srv-' . bin2hex(random_bytes(10));
+        if (!preg_match('/^[A-Za-z0-9_-]{1,64}$/', $clientKey)) return ['success' => false, 'error' => 'Bad upload key.', 'http_code' => 400];
         if ($clientKey !== '') {
             $st = $this->db->prepare('SELECT id FROM invoice_learn_batches WHERE user_id = ? AND client_key = ? LIMIT 1');
             $st->execute([$userId, $clientKey]);
@@ -71,6 +73,7 @@ class InvoiceLearnService
 
         $dir = $this->dir ?? uploadsDir('invoice-learn');
         if (!is_file($dir . '/.htaccess')) @file_put_contents($dir . '/.htaccess', "Options -Indexes\nRequire all denied\n");
+        if (!is_file($dir . '/.htaccess')) return ['success' => false, 'error' => 'Could not protect the invoice folder.', 'http_code' => 500];   // fail closed
         $names = [];
         $fail = function (string $msg, int $code) use (&$names, $dir): array {
             foreach ($names as $n) @unlink($dir . '/' . $n);
@@ -217,6 +220,11 @@ class InvoiceLearnService
             if (!empty($r['ok'])) $added++;
             elseif (!empty($r['duplicate'])) $already++;
             $results[] = ['id' => $rid, 'ok' => !empty($r['ok']), 'duplicate' => !empty($r['duplicate']), 'message' => (string)($r['message'] ?? '')];
+        }
+        $failed = count(array_filter($results, static fn($x) => !$x['ok'] && !$x['duplicate']));
+        if ($failed > 0) {
+            // A kept service did not save: the batch stays 'ready' so the owner can try again (rows already added come back as "already").
+            return ['success' => false, 'error' => 'Some services could not be saved. Try again.', 'http_code' => 502, 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results), 'results' => $results];
         }
         $this->db->prepare("UPDATE invoice_learn_batches SET status = 'confirmed', kept_json = ?, confirmed_at = CURRENT_TIMESTAMP WHERE id = ?")
             ->execute([json_encode(array_map(static fn($x) => $x['id'], $results)), $id]);

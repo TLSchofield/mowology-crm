@@ -139,4 +139,18 @@ class InvoiceLearnTest extends TestCase
         $this->assertSame('ready', $svc->submit(7, 'k', $page)['batch']['status']);
         $this->assertSame(1, count(glob($this->dir . '/u7-*.pdf')), 'the retry does not store the pages twice');
     }
+
+    public function test_keys_are_kept_exactly_and_a_failed_service_keeps_the_batch_open(): void
+    {
+        $db = $this->db();
+        $svc = new InvoiceLearnService($db, fn() => ['ok' => true, 'fields' => $this->fields(), 'model' => 'm', 'cost_usd' => 0], $this->dir);
+        $page = [['tmp_name' => $this->upload(), 'name' => 'a.pdf', 'size' => 50, 'error' => UPLOAD_ERR_OK]];
+        $this->assertSame(400, $svc->submit(7, 'invoice/123', $page)['http_code'], 'a key is refused, never trimmed into another');
+        $a = $svc->submit(7, '', $page)['batch']['id'];
+        $b = $svc->submit(7, '', $page)['batch']['id'];
+        $this->assertNotSame($a, $b, 'two uploads with no key are two invoices');
+        $r = $svc->confirm(7, $a, [['id' => 'r1', 'price' => -5]], 7);
+        $this->assertFalse($r['success']);
+        $this->assertSame('ready', $svc->view(7, $a)['status'], 'a service that failed to save leaves the batch open');
+    }
 }
