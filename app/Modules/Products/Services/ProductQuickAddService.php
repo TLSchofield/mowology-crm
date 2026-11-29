@@ -34,17 +34,37 @@ class ProductQuickAddService
     public function create(array $in, ?int $userId = null): array
     {
         try {
+            // kind 'service' (default, the invoice screen's quick add) or 'product' (the phone's typed-in product:
+            // price may be blank, an optional cost is kept). Both land in the one catalogue table.
+            $kindIn = $in['kind'] ?? 'service';
+            if ($kindIn === null || $kindIn === '') $kindIn = 'service';
+            if (!in_array($kindIn, ['service', 'product'], true)) {
+                return ['ok' => false, 'message' => 'That kind of item is not supported.'];
+            }
+            $kind = $kindIn;
+            $noun = $kind === 'product' ? 'product' : 'service';
             $name = preg_replace('/\s+/u', ' ', trim((string)($in['name'] ?? '')));
             if ($name === '') {
-                return ['ok' => false, 'message' => 'A service needs a name.'];
+                return ['ok' => false, 'message' => 'A ' . $noun . ' needs a name.'];
             }
             $name = mb_substr($name, 0, 255);
 
             $priceInput = $in['price'] ?? null;
+            if ($kind === 'product' && ($priceInput === null || trim((string)$priceInput) === '')) {
+                $priceInput = 0;   // a product you only use has no selling price yet
+            }
             if ($priceInput === null || $priceInput === '' || !is_numeric($priceInput) || (float)$priceInput < 0) {
                 return ['ok' => false, 'message' => 'Enter a price of 0 or more.'];
             }
             $price = round((float)$priceInput, 2);
+            $cost = null;
+            $costInput = $in['cost'] ?? null;
+            if ($kind === 'product' && $costInput !== null && trim((string)$costInput) !== '') {
+                if (!is_numeric($costInput) || (float)$costInput < 0) {
+                    return ['ok' => false, 'message' => 'Enter a cost of 0 or more.'];
+                }
+                $cost = round((float)$costInput, 2);
+            }
             $categoryId = $this->optionalId($in['category_id'] ?? null);
             $unitTypeId = $this->optionalId($in['unit_type_id'] ?? null);
 
@@ -54,6 +74,12 @@ class ProductQuickAddService
             if ($unitTypeId !== null && !$this->exists('unit_types', $unitTypeId)) {
                 return ['ok' => false, 'message' => 'That unit no longer exists.'];
             }
+
+            // products.category_id / unit_type_id are NOT NULL on the live and tenant databases: a service saved with
+            // none chosen failed ("Column 'category_id' cannot be null", 2026-11-29; 'unit_type_id' on the web, 2026-11-19).
+            // Use the business's own general-purpose option, else its first one; none at all leaves it NULL as before.
+            $categoryId = $categoryId ?? $this->defaultOptionId('product_categories', ['general', 'other', 'uncategorized', 'uncategorised']);
+            $unitTypeId = $unitTypeId ?? $this->defaultOptionId('unit_types', ['each', 'ea', 'unit', 'service', 'visit']);
 
             $description = trim((string)($in['description'] ?? ''));
             $description = $description === '' ? null : mb_substr($description, 0, 2000);
@@ -73,7 +99,7 @@ class ProductQuickAddService
                     'ok' => false,
                     'duplicate' => true,
                     'item' => $this->catalogRow((int)$existingId),
-                    'message' => '"' . $name . '" is already a service.',
+                    'message' => '"' . $name . '" is already in your catalogue.',
                 ];
             }
 
@@ -89,6 +115,10 @@ class ProductQuickAddService
                 $columns[] = 'taxable';
                 $values[] = 1;
             }
+            if ($cost !== null && $this->hasColumn('base_cost')) {
+                $columns[] = 'base_cost';
+                $values[] = $cost;
+            }
             if ($userId !== null && $userId > 0 && $this->hasColumn('created_by')) {
                 $columns[] = 'created_by';
                 $values[] = $userId;
@@ -98,15 +128,72 @@ class ProductQuickAddService
             $stmt->execute($values);
             $id = (int)$this->db->lastInsertId();
 
+            // Two simultaneous saves of the same name can both pass the check above. The later row (higher id) removes
+            // itself and reports the earlier one, so a double submit never leaves two.
+            foreach ($this->db->query('SELECT id, name FROM products WHERE is_archived = 0 AND id < ' . $id)->fetchAll(PDO::FETCH_ASSOC) as $p) {
+                if (mb_strtolower(preg_replace('/\s+/u', ' ', trim((string)$p['name']))) === $wanted) {
+                    $this->db->prepare('DELETE FROM products WHERE id = ?')->execute([$id]);
+                    return [
+                        'ok' => false,
+                        'duplicate' => true,
+                        'item' => $this->catalogRow((int)$p['id']),
+                        'message' => '"' . $name . '" is already in your catalogue.',
+                    ];
+                }
+            }
+
             return [
                 'ok' => true,
                 'item' => $this->catalogRow($id),
-                'message' => 'Added "' . $name . '" to services.',
+                'message' => 'Added "' . $name . '" to ' . $noun . 's.',
             ];
         } catch (Throwable $e) {
             error_log('ProductQuickAddService::create failed: ' . $e->getMessage());
-            return ['ok' => false, 'message' => 'Could not save that service.'];
+            // A business with no categories or units yet cannot save (the columns are NOT NULL): say what is missing.
+            if (stripos($e->getMessage(), 'cannot be null') !== false && (stripos($e->getMessage(), 'category_id') !== false || stripos($e->getMessage(), 'unit_type_id') !== false)) {
+                return ['ok' => false, 'message' => 'Add a category and a unit in Settings first, then save this again.'];
+            }
+            return ['ok' => false, 'message' => 'Could not save that ' . ((isset($kind) && $kind === 'product') ? 'product' : 'service') . '.'];
         }
+    }
+
+    /** The id of the preferred general-purpose row of an option table (by name, then abbreviation), else its first row, else null. */
+    private function defaultOptionId(string $table, array $preferred): ?int
+    {
+        if (!in_array($table, ['product_categories', 'unit_types'], true)) {
+            return null;
+        }
+        try {
+            $rows = $this->db->query('SELECT * FROM ' . $table . ' ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            return null;
+        }
+        if (!$rows) {
+            // A brand-new business has no categories or units yet and the phone has no Settings screen for them:
+            // create one plain, trade-neutral default so the first service can be saved at all.
+            try {
+                if ($table === 'product_categories') {
+                    $this->db->prepare('INSERT INTO product_categories (name) VALUES (?)')->execute(['General']);
+                } else {
+                    $this->db->prepare('INSERT INTO unit_types (name, abbreviation) VALUES (?, ?)')->execute(['Each', 'ea']);
+                }
+                return (int)$this->db->lastInsertId();
+            } catch (Throwable $e) {
+                error_log('ProductQuickAddService: could not create a default for ' . $table . ': ' . $e->getMessage());
+                return null;
+            }
+        }
+        // The preference list is in order of preference: "General" beats "Other" whatever their ids.
+        foreach ($preferred as $want) {
+            foreach ($rows as $r) {
+                foreach (['name', 'abbreviation'] as $field) {
+                    if (isset($r[$field]) && mb_strtolower(trim((string)$r[$field])) === $want) {
+                        return (int)$r['id'];
+                    }
+                }
+            }
+        }
+        return (int)$rows[0]['id'];
     }
 
     private function optionalId($value): ?int
