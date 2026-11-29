@@ -3,7 +3,7 @@
 Status: draft for Tim. Not legal advice: have someone who knows Canadian privacy law (PIPEDA, and BC's PIPA for BC businesses)
 read it before it ships. Every claim marked [VERIFY] must be re-checked on the day it is published.
 
-## 1. Short notice (in the app, shown once before a business's first receipt photo, then always reachable from Penny's page)
+## 1. Short notice (Tim, 2026-11-28: NOT a pop-up, nothing in the way of capture). It sits behind a small link at the foot of Penny's page, 'How Penny reads your receipts', always there; nothing is shown before the first receipt.
 
 **How Penny reads your receipts**
 
@@ -21,7 +21,7 @@ Penny is an AI and can be wrong. Check the amounts and the date before you file.
 
 You can ask us to delete your receipts at any time: [contact].
 
-[ Got it ]   [ Read more ]
+[ Close ]   [ Privacy page ]
 
 ## 2. Long form (privacy page, replaces the third-party table and the "All data is stored in Canada" line)
 
@@ -39,11 +39,17 @@ What we do not do: we do not sell your receipts, and we do not allow the service
 We use your own confirmed corrections to improve how Penny reads your future receipts. Vendor facts that are public
 (a store's name, its tax number and its usual category) may be shared with other businesses on Ittai to help them; your amounts, receipts and photos are never shared.
 
+## 2b. Terms sentence (one line, added to the terms accepted at sign-up; no new screen)
+
+"Receipt photos are read by third-party AI services that may process them outside Canada. See our privacy page for who and where."
+
+Minimum to publish: the corrected 'stored in Canada' line, the two table rows, and this sentence. The in-app link above is a courtesy, not a gate.
+
 ## 3. Points to settle before publishing
 
 1. Confirm Anthropic's region and retention for the API account actually in use (the page read on 2026-11-28 did not state a region).
 2. Confirm that Google Cloud Vision is the only Google service receiving photos (not Document AI or Gemini).
 3. Decide whether to offer a per-business switch "Read receipts without AI" (the photo reader's engine setting can already fall back to the old reader; that one still sends the photo to Google).
-4. Clients' own terms: Sam and Claudia should accept this notice during onboarding, with the date and version stored.
+4. Clients' own terms: Sam and Claudia accept the one-line terms sentence during onboarding (the existing terms step), with the date and version stored. No separate notice screen.
 5. Review the shared-vendor sentence: it matches how the vendor knowledge commons works today (only public vendor facts: name, tax number, phone, category, receipt layout).
 6. Dext (checked 2026-11-28) discloses its AI providers and US transfers only in the sub-processor table of its data processing agreement, and its homepage says "stored in the EU", which that agreement contradicts. Do not copy that: say it plainly in the app, up front.
