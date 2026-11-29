@@ -157,4 +157,46 @@ class ProductQuickAddServiceTest extends TestCase
         $this->assertSame('That kind of item is not supported.', $result['message']);
         $this->assertSame(0, (int)$db->query('SELECT COUNT(*) FROM products')->fetchColumn());
     }
+    public function test_no_category_or_unit_chosen_uses_the_businesss_general_option_not_null(): void
+    {
+        // Live databases refuse a NULL category/unit (2026-11-29); the service picks a default instead.
+        $db = $this->db();
+        $db->exec("INSERT INTO product_categories VALUES (1, 'Grounds'), (3, 'General')");
+        $db->exec("INSERT INTO unit_types VALUES (2, 'Hours', 'hr'), (4, 'Each', 'ea')");
+        $this->assertTrue((new ProductQuickAddService($db))->create(['name' => 'Mowing visit', 'price' => 50])['ok']);
+        $row = $db->query("SELECT category_id, unit_type_id FROM products WHERE name = 'Mowing visit'")->fetch();
+        $this->assertSame(3, (int)$row['category_id']);
+        $this->assertSame(4, (int)$row['unit_type_id']);
+    }
+
+    public function test_without_a_general_option_the_first_one_is_used_and_an_explicit_choice_still_wins(): void
+    {
+        $db = $this->db();
+        $db->exec("INSERT INTO product_categories VALUES (5, 'Grounds'), (6, 'Trees')");
+        $db->exec("INSERT INTO unit_types VALUES (7, 'Hours', 'hr')");
+        $service = new ProductQuickAddService($db);
+        $this->assertTrue($service->create(['name' => 'Pruning', 'price' => 80])['ok']);
+        $row = $db->query("SELECT category_id, unit_type_id FROM products WHERE name = 'Pruning'")->fetch();
+        $this->assertSame(5, (int)$row['category_id']);
+        $this->assertSame(7, (int)$row['unit_type_id']);
+        $this->assertTrue($service->create(['name' => 'Tree work', 'price' => 90, 'category_id' => 6])['ok']);
+        $this->assertSame(6, (int)$db->query("SELECT category_id FROM products WHERE name = 'Tree work'")->fetchColumn());
+    }
+
+    public function test_with_no_options_at_all_the_ids_stay_null_as_before(): void
+    {
+        $db = $this->db();
+        $this->assertTrue((new ProductQuickAddService($db))->create(['name' => 'Odd job', 'price' => 20])['ok']);
+        $this->assertNull($db->query("SELECT category_id FROM products WHERE name = 'Odd job'")->fetchColumn() ?: null);
+    }
+    public function test_general_beats_other_whatever_the_ids_and_the_first_row_is_the_last_resort(): void
+    {
+        $db = $this->db();
+        $db->exec("INSERT INTO product_categories VALUES (1, 'Other'), (2, 'General')");
+        $db->exec("INSERT INTO unit_types VALUES (1, 'Service', 'svc'), (2, 'Each', 'ea')");
+        $this->assertTrue((new ProductQuickAddService($db))->create(['name' => 'Gutter clean', 'price' => 70])['ok']);
+        $row = $db->query("SELECT category_id, unit_type_id FROM products WHERE name = 'Gutter clean'")->fetch();
+        $this->assertSame(2, (int)$row['category_id']);
+        $this->assertSame(2, (int)$row['unit_type_id']);
+    }
 }

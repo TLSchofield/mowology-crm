@@ -75,6 +75,12 @@ class ProductQuickAddService
                 return ['ok' => false, 'message' => 'That unit no longer exists.'];
             }
 
+            // products.category_id / unit_type_id are NOT NULL on the live and tenant databases: a service saved with
+            // none chosen failed ("Column 'category_id' cannot be null", 2026-11-29; 'unit_type_id' on the web, 2026-11-19).
+            // Use the business's own general-purpose option, else its first one; none at all leaves it NULL as before.
+            $categoryId = $categoryId ?? $this->defaultOptionId('product_categories', ['general', 'other', 'uncategorized', 'uncategorised']);
+            $unitTypeId = $unitTypeId ?? $this->defaultOptionId('unit_types', ['each', 'ea', 'unit', 'service', 'visit']);
+
             $description = trim((string)($in['description'] ?? ''));
             $description = $description === '' ? null : mb_substr($description, 0, 2000);
 
@@ -143,8 +149,39 @@ class ProductQuickAddService
             ];
         } catch (Throwable $e) {
             error_log('ProductQuickAddService::create failed: ' . $e->getMessage());
-            return ['ok' => false, 'message' => 'Could not save that service.'];
+            // A business with no categories or units yet cannot save (the columns are NOT NULL): say what is missing.
+            if (stripos($e->getMessage(), 'cannot be null') !== false && (stripos($e->getMessage(), 'category_id') !== false || stripos($e->getMessage(), 'unit_type_id') !== false)) {
+                return ['ok' => false, 'message' => 'Add a category and a unit in Settings first, then save this again.'];
+            }
+            return ['ok' => false, 'message' => 'Could not save that ' . ((isset($kind) && $kind === 'product') ? 'product' : 'service') . '.'];
         }
+    }
+
+    /** The id of the preferred general-purpose row of an option table (by name, then abbreviation), else its first row, else null. */
+    private function defaultOptionId(string $table, array $preferred): ?int
+    {
+        if (!in_array($table, ['product_categories', 'unit_types'], true)) {
+            return null;
+        }
+        try {
+            $rows = $this->db->query('SELECT * FROM ' . $table . ' ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            return null;
+        }
+        if (!$rows) {
+            return null;
+        }
+        // The preference list is in order of preference: "General" beats "Other" whatever their ids.
+        foreach ($preferred as $want) {
+            foreach ($rows as $r) {
+                foreach (['name', 'abbreviation'] as $field) {
+                    if (isset($r[$field]) && mb_strtolower(trim((string)$r[$field])) === $want) {
+                        return (int)$r['id'];
+                    }
+                }
+            }
+        }
+        return (int)$rows[0]['id'];
     }
 
     private function optionalId($value): ?int
