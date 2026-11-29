@@ -19,6 +19,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/AuthFreshness.php';
+require_once __DIR__ . '/TokenRevocation.php';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -106,6 +107,12 @@ function jwtUserFromPayload(array $payload, array $row): array
         'name'  => (string)($row['name'] ?? $payload['name'] ?? ''),
         'role'  => (string)($row['role'] ?? 'user'),
     ];
+}
+
+/** True when the person signed out of this exact token (api/auth/logout.php). Never throws; false when it cannot be asked. */
+function jwtTokenRevoked(string $token): bool
+{
+    return function_exists('getDB') && TokenRevocation::isRevoked(getDB(), $token);
 }
 
 // ── Core validation ──────────────────────────────────────────────────────────
@@ -206,7 +213,7 @@ function getJwtUser(): ?array
     }
 
     $payload = validateJwtToken($token);
-    if ($payload === null) {
+    if ($payload === null || jwtTokenRevoked($token)) {
         return null;
     }
 
@@ -239,7 +246,7 @@ function requireJwt(): array
 
     $payload = validateJwtToken($token);
 
-    if ($payload === null) {
+    if ($payload === null || jwtTokenRevoked($token)) {
         http_response_code(401);
         echo json_encode(['error' => 'Invalid or expired token', 'code' => 'invalid_token']);
         exit;
