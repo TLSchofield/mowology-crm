@@ -3,6 +3,7 @@
  * Add → Invoice on the phone: /api/invoices/invoices-mobile (2026-11-08).
  *
  * GET                                                 → { success, unbilled: [...], drafts: [...] }  kept on the phone
+ * GET ?draft_id=N → { success, draft:{lines, totals, due_date, recipients, can_send} } what the owner reviews before Send (404 if not their draft)
  * POST { action: 'create', visit_id, notes?, client_request_id } → a draft invoice (InvoiceFromVisitService::createFromVisit)
  * POST { action: 'create_manual', property_id, lines:[{description,quantity,unit_price}], notes?, client_request_id } → a stand-alone draft
  *     (InvoiceFromPhoneService::createManual): no visit needed; shows under drafts and goes out through send
@@ -48,6 +49,16 @@ try {
 
     $db = getDB();
 
+    if ($_SERVER['REQUEST_METHOD'] === 'GET' && (int)($_GET['draft_id'] ?? 0) > 0) {
+        $detail = (new InvoiceFromPhoneService($db))->draftDetail((int)$_GET['draft_id'], $userId);
+        if ($detail === null) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'error' => 'That draft is no longer available.']);
+            exit;
+        }
+        echo json_encode(['success' => true, 'draft' => $detail]);
+        exit;
+    }
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $phone = new InvoiceFromPhoneService($db);
         echo json_encode(['success' => true, 'unbilled' => $phone->unbilled(), 'drafts' => $phone->drafts($userId)]);

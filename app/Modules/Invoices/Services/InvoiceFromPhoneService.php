@@ -80,6 +80,52 @@ class InvoiceFromPhoneService
         }, $rows);
     }
 
+    /**
+     * What the owner reviews before Send: one of THEIR phone drafts (same rule as drafts()) with its lines, totals, due date
+     * and exactly who the email will go to — the same recipients InvoiceFromVisitService::send resolves (invoice_contacts with
+     * an email, else the invoice's contact). `can_send` is false with no recipient, so the phone blocks Send and says why.
+     * Read only; sending stays in InvoiceFromVisitService::send.
+     * @return array|null null when it is not their draft
+     */
+    public function draftDetail(int $invoiceId, int $userId): ?array
+    {
+        $s = $this->db->prepare("
+            SELECT i.id, i.invoice_number, i.subtotal, i.tax_rate, i.tax_amount, i.total_amount, i.due_date, i.notes,
+                   i.service_address, i.service_city,
+                   TRIM(CONCAT_WS(' ', c.first_name, c.last_name)) AS client, c.email AS contact_email
+            FROM invoices i LEFT JOIN contacts c ON c.id = i.contact_id
+            WHERE i.id = ? AND i.status = 'draft' AND i.created_by = ? AND i.contract_id IS NULL AND (i.visit_id IS NOT NULL OR i.source = 'phone_manual')
+        ");
+        $s->execute([$invoiceId, $userId]);
+        $inv = $s->fetch(PDO::FETCH_ASSOC);
+        if (!$inv) return null;
+
+        $l = $this->db->prepare("SELECT description, quantity, unit_price, line_total FROM invoice_line_items WHERE invoice_id = ? ORDER BY sort_order, id");
+        $l->execute([$invoiceId]);
+        $lines = array_map(static function ($r) {
+            return ['description' => (string)$r['description'], 'quantity' => (float)$r['quantity'], 'unit_price' => (float)$r['unit_price'], 'line_total' => (float)$r['line_total']];
+        }, $l->fetchAll(PDO::FETCH_ASSOC));
+
+        $r = $this->db->prepare("
+            SELECT ic.email_address, TRIM(CONCAT_WS(' ', con.first_name, con.last_name)) AS name
+            FROM invoice_contacts ic LEFT JOIN contacts con ON con.id = ic.contact_id
+            WHERE ic.invoice_id = ? AND TRIM(ic.email_address) != ''
+        ");
+        $r->execute([$invoiceId]);
+        $recipients = array_map(static function ($x) { return ['name' => (string)$x['name'], 'email' => trim((string)$x['email_address'])]; }, $r->fetchAll(PDO::FETCH_ASSOC));
+        if (!$recipients && trim((string)$inv['contact_email']) !== '') {
+            $recipients = [['name' => (string)$inv['client'], 'email' => trim((string)$inv['contact_email'])]];
+        }
+
+        return [
+            'invoice_id' => (int)$inv['id'], 'number' => (string)$inv['invoice_number'], 'client' => (string)$inv['client'],
+            'address' => trim((string)$inv['service_address'] . ((string)$inv['service_city'] !== '' ? ', ' . $inv['service_city'] : '')),
+            'lines' => $lines, 'subtotal' => (float)$inv['subtotal'], 'tax_rate' => (float)$inv['tax_rate'], 'tax_amount' => (float)$inv['tax_amount'],
+            'total' => (float)$inv['total_amount'], 'due_date' => (string)$inv['due_date'], 'notes' => (string)($inv['notes'] ?? ''),
+            'recipients' => $recipients, 'can_send' => count($recipients) > 0,
+        ];
+    }
+
     public const MAX_LINES = 50;
 
     /**

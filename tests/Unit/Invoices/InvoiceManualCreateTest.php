@@ -132,4 +132,35 @@ class InvoiceManualCreateTest extends TestCase
         $this->assertCount(1, $d);
         $this->assertSame('INV-2026-0001', $d[0]['number']);
     }
+
+    public function test_the_review_shows_lines_totals_due_date_and_who_it_goes_to(): void
+    {
+        $this->svc()->createManual(['property_id' => 9, 'lines' => [$this->line('Mow', 2, 50), $this->line('Edge', 1, 10)], 'notes' => 'Thanks'], 3);
+        $d = $this->svc()->draftDetail(1, 3);
+        $this->assertSame('INV-2026-0001', $d['number']);
+        $this->assertSame('Ann Lee', $d['client']);
+        $this->assertSame(['Mow', 'Edge'], array_column($d['lines'], 'description'));
+        $this->assertSame(110.0, $d['subtotal']); $this->assertSame(115.5, $d['total']);
+        $this->assertSame([['name' => 'Ann Lee', 'email' => 'ann@example.com']], $d['recipients']);
+        $this->assertTrue($d['can_send']);
+        $this->assertSame(date('Y-m-d', strtotime('+30 days')), $d['due_date']);
+    }
+
+    public function test_no_recipient_email_blocks_send(): void
+    {
+        $this->db->exec("UPDATE contacts SET email = ''");
+        $this->svc()->createManual(['property_id' => 9, 'lines' => [$this->line('Mow', 1, 50)]], 3);
+        $d = $this->svc()->draftDetail(1, 3);
+        $this->assertSame([], $d['recipients']); $this->assertFalse($d['can_send']);
+    }
+
+    public function test_only_your_own_phone_drafts_can_be_reviewed(): void
+    {
+        $this->svc()->createManual(['property_id' => 9, 'lines' => [$this->line('Mow', 1, 50)]], 3);
+        $this->assertNull($this->svc()->draftDetail(1, 8));
+        $this->db->exec("INSERT INTO invoices (invoice_number, status, created_by, total_amount) VALUES ('INV-DESK', 'draft', 3, 10)");
+        $this->assertNull($this->svc()->draftDetail(2, 3));
+        $this->db->exec("UPDATE invoices SET status = 'sent' WHERE id = 1");
+        $this->assertNull($this->svc()->draftDetail(1, 3));
+    }
 }
