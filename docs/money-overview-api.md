@@ -14,6 +14,7 @@
 - **Closed books.** `books_closed_before` is the business's own closed date (`ClosedBooks::before()`); no period starts before it. A period that was cut says `clamped_to_closed_books: true` and its `from` is the cut date. *Money owed* is not a period (what customers owe now), so it is not cut.
 - **Expenses** come from the books (the journal's expense accounts, before tax). A business with no ledger yet gets approved receipts instead (`basis` says which).
 - **GST** is a report: collected, paid on expenses (after the meals limit, same as the GST return), and the difference. No advice wording.
+- **What switches a section on:** a sent invoice (not draft/cancelled/void) for sales/owed/invoices; an approved or posted receipt, or any ledger entry, for expenses. A receipt still *waiting for approval* switches nothing on; the app shows `empty_state.message` ("2 receipts are waiting for your approval. Figures appear here once a receipt is approved or an invoice is sent.") instead of a claim about "invoices or receipts".
 - **Only features that are on are returned.** A section whose feature is off is absent from the response and `features.<name>` is `false`; a business with nothing set up gets only `as_of`, `books_closed_before`, `features`.
 
 ## Response
@@ -23,6 +24,8 @@
   "as_of": "2026-11-28",
   "books_closed_before": "2026-01-01",          // null = nothing closed
   "features": { "sales": true, "owed": true, "invoices": true, "expenses": true, "gst": true, "export": true },
+  "receipts_waiting": 2,                        // receipts handed in, not yet approved: in no figure yet
+  "empty_state": null,                          // set only when NO figure section is on: { "reason": "receipts_waiting" | "nothing_yet", "receipts_waiting": 2, "message": "…" } — show message as is
 
   "sales": {
     "this_month":    { "label": "This month",   "from": "2026-11-01", "to": "2026-11-28", "clamped_to_closed_books": false,

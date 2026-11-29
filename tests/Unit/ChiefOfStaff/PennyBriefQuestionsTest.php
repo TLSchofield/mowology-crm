@@ -23,6 +23,17 @@ class PennyBriefQuestionsTest extends TestCase
         $this->assertStringContainsString('How do you pay for things?', $items[0]['text']);
     }
 
+    public function test_an_optional_set_up_question_is_listed_but_not_counted_as_needing_you(): void
+    {
+        $items = PennyBriefAdapter::questionItems([
+            ['key' => 'payment_methods', 'title' => 'How do you pay?', 'optional' => true],
+            ['key' => 'company_details', 'title' => 'Check your company details', 'optional' => false],
+        ]);
+        $this->assertSame([false, true], array_column($items, 'yes'));
+        $this->assertSame([3, 1], array_column($items, 'priority'));
+        $this->assertCount(2, $items, 'still in the brief, so Penny never says all clear while one is open');
+    }
+
     public function test_no_questions_or_blank_ones_add_nothing(): void
     {
         $this->assertSame([], PennyBriefAdapter::questionItems([]));

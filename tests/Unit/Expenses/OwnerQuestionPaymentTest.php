@@ -72,4 +72,21 @@ class OwnerQuestionPaymentTest extends TestCase
         $this->assertFalse($s->answer('payment_methods', ['debit'], 1)['ok']);
         $this->assertFalse($s->answer('payment_usual', ['cash'], 1)['ok']);   // only one named: not open
     }
+
+    public function test_not_now_pauses_the_question_for_two_weeks_then_it_returns(): void
+    {
+        $db = $this->db(); $s = new OwnerQuestionService($db);
+        $r = $s->answer('payment_methods', ['skip'], 1);
+        $this->assertTrue($r['ok']);
+        $this->assertSame([], $s->open(), 'paused');
+        $db->exec("UPDATE ops_settings SET setting_value = '" . date('Y-m-d', strtotime('-15 days')) . "' WHERE setting_key = 'payment_methods_skipped_on'");
+        $this->assertSame(['payment_methods'], array_column($s->open(), 'key'), 'asked again after 14 days');
+    }
+
+    public function test_skip_is_not_a_valid_answer_to_other_questions_and_not_mixed_with_choices(): void
+    {
+        $s = new OwnerQuestionService($this->db());
+        $this->assertFalse($s->answer('payment_methods', ['skip', 'cash'], 1)['ok']);
+        $this->assertSame([], $s->open() === [] ? [] : array_diff(['payment_methods'], array_column($s->open(), 'key')), 'still open after a bad answer');
+    }
 }

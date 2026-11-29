@@ -119,7 +119,10 @@ class PennyBriefAdapter
             $key = (string)($q['key'] ?? '');
             $title = trim((string)($q['title'] ?? ''));
             if ($key === '' || $title === '') continue;
-            $items[] = ['key' => 'penny:question:' . $key, 'kind' => 'penny:owner_question', 'priority' => 1, 'yes' => true,
+            // An optional set-up question is still listed (Penny must not say "all clear"), but it is not urgent:
+            // yes=false keeps it out of the needs-you count (HeadStateService::counts) and priority 3 ranks it last.
+            $optional = !empty($q['optional']);
+            $items[] = ['key' => 'penny:question:' . $key, 'kind' => 'penny:owner_question', 'priority' => $optional ? 3 : 1, 'yes' => !$optional,
                         'text' => 'Penny has a question for you: ' . $title, 'url' => '/crm/expenses_appstack.php',
                         'value' => null];
         }

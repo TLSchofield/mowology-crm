@@ -233,13 +233,18 @@ class MoneyOverviewService
 
     // ── Reads ─────────────────────────────────────────────────────────────────
 
-    /** Which sections this business has switched on. */
+    /**
+     * Which sections this business has switched on. A section is on only when something that FEEDS it exists:
+     * an invoice that was sent (not a draft, cancelled or void one), an approved or posted receipt, a ledger entry.
+     * A receipt still waiting for approval feeds nothing yet, so it does not switch Expenses on (see emptyState()).
+     */
     public function features(array $permissions): array
     {
-        $hasInvoices = $this->exists('SELECT 1 FROM invoices LIMIT 1');
-        $hasExpenses = $this->exists('SELECT 1 FROM expenses LIMIT 1');
-        $registered = TaxEngine::gstRegistered($this->db);
+        $hasInvoices = $this->exists("SELECT 1 FROM invoices WHERE status NOT IN ('draft','cancelled','void') LIMIT 1");
         $hasLedger = $this->exists('SELECT 1 FROM journal_entries LIMIT 1');
+        $in = "'" . implode("','", self::EXPENSE_STATUSES) . "'";
+        $hasExpenses = $hasLedger || $this->exists("SELECT 1 FROM expenses WHERE status IN ($in) LIMIT 1");
+        $registered = TaxEngine::gstRegistered($this->db);
         return [
             'sales'    => $hasInvoices,
             'owed'     => $hasInvoices,
@@ -248,6 +253,34 @@ class MoneyOverviewService
             'gst'      => $registered && ($hasInvoices || $hasExpenses),
             'export'   => $hasLedger && (in_array('*', $permissions, true) || in_array('ledger.view', $permissions, true)),
         ];
+    }
+
+    /** Receipts handed in and waiting for approval: they are not in any figure yet. */
+    public function receiptsWaiting(): int
+    {
+        try {
+            return (int)$this->db->query("SELECT COUNT(*) FROM expenses WHERE status = 'pending_approval'")->fetchColumn();
+        } catch (Throwable $e) {
+            return 0;
+        }
+    }
+
+    /**
+     * What to tell an owner who has no figures yet, worded truthfully (finding 46): null when any figure section is on.
+     * Pure. @return array{reason:string,message:string,receipts_waiting:int}|null
+     */
+    public static function emptyState(array $features, int $receiptsWaiting): ?array
+    {
+        foreach (['sales', 'owed', 'invoices', 'expenses', 'gst'] as $k) {
+            if (!empty($features[$k])) return null;
+        }
+        if ($receiptsWaiting > 0) {
+            return ['reason' => 'receipts_waiting', 'receipts_waiting' => $receiptsWaiting,
+                    'message' => ($receiptsWaiting === 1 ? '1 receipt is' : $receiptsWaiting . ' receipts are')
+                               . ' waiting for your approval. Figures appear here once a receipt is approved or an invoice is sent.'];
+        }
+        return ['reason' => 'nothing_yet', 'receipts_waiting' => 0,
+                'message' => 'Figures appear here once you send an invoice or approve a receipt.'];
     }
 
     /**
@@ -264,6 +297,8 @@ class MoneyOverviewService
             'as_of'               => $this->today,
             'books_closed_before' => $closed,
             'features'            => $features,
+            'receipts_waiting'    => $this->receiptsWaiting(),
+            'empty_state'         => self::emptyState($features, $this->receiptsWaiting()),
         ];
         foreach (self::sectionsFor($mode) as $section) {
             if (empty($features[$section])) continue;

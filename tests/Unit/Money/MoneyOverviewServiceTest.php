@@ -162,4 +162,19 @@ class MoneyOverviewServiceTest extends TestCase
         $this->assertStringNotContainsString('created_by', $code);
         $this->assertStringNotContainsString('assigned', $code);
     }
+
+    public function test_empty_state_is_truthful_about_receipts_waiting_for_approval(): void
+    {
+        $off = ['sales' => false, 'owed' => false, 'invoices' => false, 'expenses' => false, 'gst' => false, 'export' => false];
+        $e = MoneyOverviewService::emptyState($off, 2);
+        $this->assertSame('receipts_waiting', $e['reason']);
+        $this->assertSame(2, $e['receipts_waiting']);
+        $this->assertStringContainsString('2 receipts are waiting for your approval', $e['message']);
+        $this->assertStringContainsString('1 receipt is waiting', MoneyOverviewService::emptyState($off, 1)['message']);
+        $n = MoneyOverviewService::emptyState($off, 0);
+        $this->assertSame('nothing_yet', $n['reason']);
+        $this->assertStringNotContainsString('waiting', $n['message']);
+        $this->assertNull(MoneyOverviewService::emptyState(['expenses' => true] + $off, 3), 'any figure on: no empty state');
+        $this->assertStringNotContainsString('once you have invoices or receipts', $n['message'] . $e['message']);
+    }
 }

@@ -24,6 +24,13 @@ class OwnerQuestionService
     public const KINDS = [self::ACCOUNTING_SOFTWARE, self::PAYMENT_METHODS, self::PAYMENT_USUAL, self::CARD_DIGITS, self::COMPANY_DETAILS];
     private const CARD_ROWS = 3;
     private const CARDS_DONE = 'payment_cards_done';
+    /** Set-up questions that can wait: never counted as "needs you" (HeadStateService counts items with yes=true). */
+    public const OPTIONAL_KINDS = [self::ACCOUNTING_SOFTWARE, self::PAYMENT_METHODS, self::PAYMENT_USUAL, self::CARD_DIGITS];
+    private const SKIPPED_ON = 'payment_methods_skipped_on';
+    /** "Not now" on how-you-pay: ask again after this many days. */
+    private const SKIP_DAYS = 14;
+    /** Shown first; the rest sit under "More". */
+    private const COMMON_METHODS = ['credit_card', 'debit', 'cash'];
 
     /**
      * The choices for "how do you pay", in the order shown (codes from EXPENSE_PAYMENT_METHODS).
@@ -55,8 +62,15 @@ class OwnerQuestionService
         return $out;
     }
 
-    /** Pure: the question as the apps draw it. */
+    /** Pure: the question as the apps draw it. `optional` = can wait; it is never part of the urgent needs-you count. */
     public static function shape(string $key, array $ctx = []): array
+    {
+        $q = self::shapeRaw($key, $ctx);
+        if ($q) $q['optional'] = in_array($key, self::OPTIONAL_KINDS, true);
+        return $q;
+    }
+
+    private static function shapeRaw(string $key, array $ctx = []): array
     {
         if ($key === self::COMPANY_DETAILS) {
             // Form-style kind: no choices; the app draws form.rows (value, source, edit) and form.fields, and sends
@@ -92,13 +106,18 @@ class OwnerQuestionService
         }
         if ($key === self::PAYMENT_METHODS) {
             $choices = [];
-            foreach (self::PAYMENT_LABELS as $k => $label) $choices[] = ['key' => $k, 'label' => $label];
+            foreach (self::PAYMENT_LABELS as $k => $label) {
+                $choices[] = ['key' => $k, 'label' => $label, 'common' => in_array($k, self::COMMON_METHODS, true)];
+            }
             return [
                 'key' => $key,
                 'title' => 'How do you pay for the business?',
-                'body' => 'Pick every way you pay. Penny uses this to fill in how a receipt was paid and to ask fewer questions.',
+                'body' => 'Tell Penny once and she fills this in on every receipt. Pick every way you pay.',
                 'multi' => true,
+                'optional' => true,
                 'choices' => $choices,
+                'more_label' => 'More',
+                'skip' => ['key' => 'skip', 'label' => 'Not now'],
                 'answer' => ['mode' => 'question_answer', 'key' => $key],
             ];
         }
@@ -138,7 +157,7 @@ class OwnerQuestionService
     public function due(string $key): bool
     {
         if ($key === self::PAYMENT_METHODS) {
-            return $this->paymentHabits()['used'] === [] && $this->hasFiledReceipt();
+            return $this->paymentHabits()['used'] === [] && $this->hasFiledReceipt() && !$this->skippedRecently();
         }
         if ($key === self::PAYMENT_USUAL) {
             $h = $this->paymentHabits();
@@ -167,6 +186,10 @@ class OwnerQuestionService
             return (new CompanyDetailsService($this->db))->confirm($values, $userId);
         }
         if ($key === self::CARD_DIGITS) return $this->answerCards($choices, $userId, $values);
+        if ($key === self::PAYMENT_METHODS && $choices === ['skip']) {
+            $this->save(self::SKIPPED_ON, date('Y-m-d'), 'Owner pressed Not now on how-you-pay (OwnerQuestionService); asked again after ' . self::SKIP_DAYS . ' days');
+            return ['ok' => true, 'message' => 'No problem. Penny will ask again later.'];
+        }
         $shape = self::shape($key, $this->context());
         $valid = array_column($shape['choices'], 'key');
         $picked = array_values(array_unique(array_map('strval', $choices)));
@@ -254,6 +277,20 @@ class OwnerQuestionService
     {
         require_once __DIR__ . '/ReceiptPaymentHabits.php';
         return ReceiptPaymentHabits::load($this->db);
+    }
+
+    /** True when the owner pressed "Not now" on how-you-pay within the last SKIP_DAYS days. */
+    private function skippedRecently(): bool
+    {
+        try {
+            $st = $this->db->prepare('SELECT setting_value FROM ops_settings WHERE setting_key = ?');
+            $st->execute([self::SKIPPED_ON]);
+            $v = (string)$st->fetchColumn();
+        } catch (Throwable $e) {
+            return false;
+        }
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) return false;
+        return strtotime($v . ' +' . self::SKIP_DAYS . ' days') > strtotime(date('Y-m-d'));
     }
 
     /** "Filed" = handed in by the owner: waiting for approval, approved or forwarded. */
