@@ -9,7 +9,7 @@ declare(strict_types=1);
  *                                 is used up (the answer never shows which). The reset email's link opens the web page
  *                                 where the new password is set.
  *   400 { "error": "..." }        no email, or one that is not an email address
- *   405 not POST · 500 the server could not look (database down)
+ *   405 not POST. The reply goes out first and the work follows, so timing and status never show whether a login exists.
  * Behind the ittai.ca directory the request carries X-Reset-Forward: "<unix time>.<hmac>" and X-Reset-Client-Ip, so the
  * hour's limits count the phone's address, not the directory server's (PasswordResetRequest::forwardIsValid).
  * No CORS (phones only). Never logs the email address.
@@ -45,6 +45,16 @@ if (!PasswordResetRequest::validEmail($email)) {
     exit;
 }
 
+/** Say "ok" now and do the rest after the reply, so how long it took never shows whether an email has a login. */
+function resetReplyThenContinue(): void
+{
+    ignore_user_abort(true);
+    echo json_encode(['ok' => true]);
+    header('Content-Length: ' . ob_get_length());
+    if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
+    else { while (ob_get_level() > 0) { @ob_end_flush(); } flush(); }
+}
+
 $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 $fwd = (string)($_SERVER['HTTP_X_RESET_FORWARD'] ?? '');
 $clientIp = (string)($_SERVER['HTTP_X_RESET_CLIENT_IP'] ?? '');
@@ -53,18 +63,20 @@ if ($fwd !== '' && $clientIp !== '' && filter_var($clientIp, FILTER_VALIDATE_IP)
     $ip = $clientIp;
 }
 
+ob_start();
+resetReplyThenContinue();
 try {
     $db = getDB();
 } catch (Throwable $e) {
     error_log('Phone password reset: no database');
-    http_response_code(500);
-    echo json_encode(['error' => 'Something went wrong. Please try again.']);
     exit;
 }
 
 // The address a link may point to is the business's REGISTERED one (never the request's Host header).
 $siteUrl = Tenant::isDefault() ? (defined('SITE_URL') ? rtrim((string)SITE_URL, '/') : 'https://mowology.ca') : Tenant::appUrl();
 $bizName = ((string)(BusinessIdentity::get()['name'] ?? '') ?: 'Ittai');
-PasswordResetRequest::request($db, $email, $ip, $siteUrl, $bizName);
-
-echo json_encode(['ok' => true]);
+try {
+    PasswordResetRequest::request($db, $email, $ip, $siteUrl, $bizName);
+} catch (Throwable $e) {
+    error_log('Phone password reset failed: ' . get_class($e));
+}

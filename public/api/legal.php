@@ -35,6 +35,6 @@ $html = (string)ob_get_clean();
 echo json_encode(LegalDoc::fromHtml(
     $html,
     $doc === 'terms' ? 'Terms of Service' : 'Privacy Policy',
-    $doc === 'terms' ? TERMS_VERSION : TERMS_VERSION,
+    $doc === 'terms' ? TERMS_VERSION : '',   // the privacy text is dated, not versioned
     html_entity_decode($doc === 'terms' ? TERMS_EFFECTIVE : ITTAI_PRIVACY_EFFECTIVE, ENT_QUOTES, 'UTF-8')
 ), JSON_UNESCAPED_UNICODE);

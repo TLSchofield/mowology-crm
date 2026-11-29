@@ -42,12 +42,24 @@ if (!PasswordResetRequest::validEmail($email)) {
     exit;
 }
 
+/** Say "ok" now and do the rest after the reply, so how long it took never shows whether an email has a login. */
+function resetReplyThenContinue(): void
+{
+    ignore_user_abort(true);
+    echo json_encode(['ok' => true]);
+    header('Content-Length: ' . ob_get_length());
+    if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
+    else { while (ob_get_level() > 0) { @ob_end_flush(); } flush(); }
+}
+
 $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+ob_start();
+resetReplyThenContinue();
 $master = defined('BLUEMOON_JWT_SECRET') ? (string)BLUEMOON_JWT_SECRET : '';
 if (strlen($master) >= 32 && function_exists('curl_init')) {
     foreach (Tenant::businesses() as $b) {
         $url = (string)$b['app_url'];
-        if ($url === '') continue;
+        if (!preg_match('#^https://[a-z0-9.-]+$#i', $url)) continue;   // https only, a plain host: the registry's own rule
         $ts = time();
         $sig = PasswordResetRequest::forwardSignature(PhoneSignIn::secretFor((string)$b['key'], $master), $ts, $ip, $email);
         $ch = curl_init($url . '/api/auth/forgot.php');
@@ -61,4 +73,3 @@ if (strlen($master) >= 32 && function_exists('curl_init')) {
         curl_close($ch);
     }
 }
-echo json_encode(['ok' => true]);
