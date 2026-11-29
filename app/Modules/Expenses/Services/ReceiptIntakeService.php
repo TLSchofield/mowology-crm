@@ -87,7 +87,7 @@ class ReceiptIntakeService
     private function taxMentions(string $ocrText, array $r): array
     {
         $m = [];
-        foreach (['gst' => '/\bGST\b[^\n]{0,40}\d/i', 'pst' => '/\bPST\b[^\n]{0,40}\d/i'] as $f => $re) {
+        foreach (['gst' => '/\bGST\b(?!\s*(?:\/HST)?\s*(?:#|no\b|reg))[^\n]{0,40}\d+\.\d{2}\b/i', 'pst' => '/\bPST\b(?!\s*(?:#|no\b|reg))[^\n]{0,40}\d+\.\d{2}\b/i'] as $f => $re) {
             if ($ocrText !== '' && preg_match($re, $ocrText)) { $m[] = $f; continue; }
             foreach ((array)($r['both_reads'] ?? []) as $read) if ((float)($read[$f] ?? 0) > 0) { $m[] = $f; break; }
         }

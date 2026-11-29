@@ -619,4 +619,14 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('ok', ReceiptReadCrossCheck::check($right, $rules)['arith']);
         $this->assertSame([], ReceiptReadCrossCheck::notes($right, $rules, ReceiptReadCrossCheck::check($right, $rules)));
     }
+
+    public function testTaxMentionsNeedAnAmountNotARegistrationNumber(): void
+    {
+        require_once dirname(__DIR__, 3) . '/app/Modules/Expenses/Services/ReceiptIntakeService.php';
+        $svc = (new ReflectionClass('ReceiptIntakeService'))->newInstanceWithoutConstructor();
+        $m = new ReflectionMethod($svc, 'taxMentions'); $m->setAccessible(true);
+        $this->assertSame(['gst'], $m->invoke($svc, "Fuel includes GST 5.0% $5.71\nTOTAL 120.00", []));
+        $this->assertSame([], $m->invoke($svc, "GST# 123456789 RT0001\nGST/HST Reg 12345 6789", []), 'a registration number is not a tax amount');
+        $this->assertSame(['pst'], $m->invoke($svc, "x", ['both_reads' => ['first' => ['pst' => 3.08], 'second' => ['pst' => null]]]), 'another read found an amount');
+    }
 }
