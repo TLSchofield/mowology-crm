@@ -136,7 +136,7 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertContains('taxes_not_read', $c['flags']);
         $this->assertContains('subtotal_not_read', $c['flags']);
         $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($only, $c));
-        $this->assertContains('Check the taxes: they were not read from the photo.', ReceiptReadCrossCheck::notes($only, ['total' => '49.25', 'date' => $only['date']], $c));
+        $this->assertContains('The taxes could not be read from the photo. Check the receipt.', ReceiptReadCrossCheck::notes($only, ['total' => '49.25', 'date' => $only['date']], $c));
         $o = ReceiptPhotoReader::overlay(['total' => '49.25', 'gst' => '0.00', 'pst' => '0.00', 'subtotal' => null, 'line_items' => []], ReceiptPhotoReader::clean($only), 'claude-sonnet-5-5');
         $this->assertNull($o['gst'], "the old reader's zero is a guess: unread stays null");
         $this->assertNull($o['pst']);
@@ -244,7 +244,9 @@ final class ReceiptPhotoReaderTest extends TestCase
         $notes = ReceiptReadCrossCheck::notes($f, ['total' => '3.40', 'date' => date('Y-m-d')], $c);
         $this->assertStringContainsString('$76.16', $notes[0]);
         $this->assertStringContainsString('$3.40', $notes[0]);
-        $this->assertStringContainsString('2025-04-09', $notes[1]);
+        $this->assertStringContainsString('9 Apr 2025', $notes[1]);
+        foreach ($notes as $note) $this->assertDoesNotMatchRegularExpression('/reader|rules|model/i', $note, 'owners never see engine names');
+        $this->assertSame('Penny read $76.16 from the photo. A second check read $3.40. Which is right?', $notes[0]);
         $this->assertFalse(ReceiptReadCrossCheck::shouldEscalate($f, $c), 'sums add up: the model read stands, the owner is told');
     }
 
