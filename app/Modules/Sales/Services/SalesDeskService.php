@@ -1077,7 +1077,7 @@ class SalesDeskService
                 'phone'     => $phone,
                 'email'     => (string)($r['email'] ?? ''),
                 'source'    => (string)($r['source'] ?? ''),
-                'description' => mb_substr(trim((string)($r['project_description'] ?? '')), 0, 600),   // their own words, for the phone's Lead sheet
+                'description' => mb_substr(trim((string)preg_replace('/\[Classification:[^\]]*\]/', '', (string)($r['project_description'] ?? ''))), 0, 600),   // their own words, for the phone's Lead sheet
                 'tier'      => $tier,
                 'urgency'   => (string)$r['urgency'],
                 'age_days'  => (int)floor($ageDays),
