@@ -85,7 +85,7 @@ function tmDropReady(PDO $db, string $key): void
     }
 }
 
-function tmOttoDesk(PDO $db, array $jwtUser, int $limit = 12, bool $withAddress = false): ?array
+function tmOttoDesk(PDO $db, array $jwtUser, int $limit = 12, bool $withAddress = true): ?array
 {
     if (!jwtUserHasPermission($jwtUser, 'jobs.edit')) return null;
     try {
