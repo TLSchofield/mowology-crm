@@ -16,7 +16,7 @@ final class ResetForwarder
     /** True when the attempt is worth repeating: it never connected, or the business had a server error. */
     public static function shouldRetry(int $curlErrno, int $httpCode): bool
     {
-        return $curlErrno !== 0 || $httpCode >= 500;
+        return $curlErrno !== 0 || $httpCode < 100 || $httpCode >= 500;
     }
 
     public static function run(array $jobs): int
@@ -32,7 +32,7 @@ final class ResetForwarder
                 $ch = curl_init($jobs[$i]['url'] . '/api/auth/forgot.php');
                 curl_setopt_array($ch, [
                     CURLOPT_POST => true, CURLOPT_POSTFIELDS => $jobs[$i]['body'], CURLOPT_HTTPHEADER => $jobs[$i]['headers'],
-                    CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => self::TIMEOUT, CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT,
+                    CURLOPT_RETURNTRANSFER => false, CURLOPT_WRITEFUNCTION => static fn($c, $d) => strlen($d) > 2048 ? 0 : strlen($d), CURLOPT_TIMEOUT => self::TIMEOUT, CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT,
                     CURLOPT_FOLLOWLOCATION => false,
                 ]);
                 curl_multi_add_handle($mh, $ch);
@@ -40,7 +40,7 @@ final class ResetForwarder
             }
             do {
                 $status = curl_multi_exec($mh, $running);
-                if ($running) curl_multi_select($mh, 1.0);
+                if ($running && curl_multi_select($mh, 1.0) === -1) usleep(20000);
             } while ($running && $status === CURLM_OK);
             foreach ($handles as $i => $ch) {
                 $errno = curl_errno($ch);

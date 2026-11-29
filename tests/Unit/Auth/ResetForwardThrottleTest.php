@@ -50,6 +50,7 @@ final class ResetForwardThrottleTest extends TestCase
         $this->assertTrue(ResetForwarder::shouldRetry(28, 0), 'timeout');
         $this->assertTrue(ResetForwarder::shouldRetry(0, 503));
         $this->assertFalse(ResetForwarder::shouldRetry(0, 200));
+        $this->assertTrue(ResetForwarder::shouldRetry(0, 0), 'never finished');
         $this->assertFalse(ResetForwarder::shouldRetry(0, 400), 'a 4xx is an answer, not a fault');
     }
 
