@@ -69,22 +69,37 @@ try {
     }
     if ($action === 'create_manual') {
         $idempKey = trim((string)($input['client_request_id'] ?? ''));
-        if ($idempKey !== '') {
-            $cached = idempotencyCheck($db, $idempKey, $userId);
-            if ($cached !== null) { echo $cached; exit; }
+        // One request id at a time: a double tap or an offline replay racing itself waits here, then reads the stored answer.
+        $lockName = $idempKey !== '' ? 'mw_inv_manual_' . substr(sha1($userId . '|' . $idempKey), 0, 32) : '';
+        $locked = false;
+        if ($lockName !== '') {
+            $locked = (int)$db->query("SELECT GET_LOCK(" . $db->quote($lockName) . ", 10)")->fetchColumn() === 1;
+            if (!$locked) {
+                http_response_code(409);
+                echo json_encode(['success' => false, 'error' => 'This invoice is being saved right now. Try again.']);
+                exit;
+            }
         }
-        $result = (new InvoiceFromPhoneService($db))->createManual($input, $userId);
-        $json = json_encode($result);
-        if (empty($result['success'])) {
-            http_response_code((int)($result['status'] ?? 422));
+        try {
+            if ($idempKey !== '') {
+                $cached = idempotencyCheck($db, $idempKey, $userId);
+                if ($cached !== null) { echo $cached; exit; }
+            }
+            $result = (new InvoiceFromPhoneService($db))->createManual($input, $userId);
+            $json = json_encode($result);
+            if (empty($result['success'])) {
+                http_response_code((int)($result['status'] ?? 422));
+                echo $json;
+                exit;
+            }
+            if ($idempKey !== '') {
+                idempotencyStore($db, $idempKey, $userId, 'invoices-mobile', 'create_manual', $json, 720);
+            }
             echo $json;
             exit;
+        } finally {
+            if ($locked) { try { $db->query("SELECT RELEASE_LOCK(" . $db->quote($lockName) . ")"); } catch (Throwable $e) { /* ends with the connection */ } }
         }
-        if ($idempKey !== '') {
-            idempotencyStore($db, $idempKey, $userId, 'invoices-mobile', 'create_manual', $json, 720);
-        }
-        echo $json;
-        exit;
     }
     if ($action !== 'create') {
         http_response_code(400);

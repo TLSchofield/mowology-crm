@@ -69,7 +69,7 @@ class InvoiceFromPhoneService
         $s = $this->db->prepare("
             SELECT i.id, i.invoice_number, i.total_amount, TRIM(CONCAT_WS(' ', c.first_name, c.last_name)) AS client
             FROM invoices i LEFT JOIN contacts c ON c.id = i.contact_id
-            WHERE i.status = 'draft' AND (i.visit_id IS NOT NULL OR (i.contract_id IS NULL AND i.plan_id IS NULL)) AND i.created_by = ?
+            WHERE i.status = 'draft' AND i.created_by = ? AND i.contract_id IS NULL AND (i.visit_id IS NOT NULL OR i.plan_id IS NULL)
             ORDER BY i.created_at DESC
             LIMIT 50
         ");

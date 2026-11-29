@@ -108,6 +108,7 @@ class InvoiceManualCreateTest extends TestCase
         $this->svc()->createManual(['property_id' => 9, 'lines' => [$this->line('Mow', 1, 50)]], 3);
         $this->db->exec("INSERT INTO invoices (invoice_number, status, created_by, contract_id, total_amount) VALUES ('INV-C', 'draft', 3, 5, 10)");
         $this->db->exec("INSERT INTO invoices (invoice_number, status, created_by, total_amount) VALUES ('INV-OTHER', 'draft', 8, 10)");
+        $this->db->exec("INSERT INTO invoices (invoice_number, status, created_by, contract_id, visit_id, total_amount) VALUES ('INV-CV', 'draft', 3, 5, 77, 10)");   // a contract draft tied to a visit
         $d = $this->svc()->drafts(3);
         $this->assertCount(1, $d);
         $this->assertSame('INV-2026-0001', $d[0]['number']);
