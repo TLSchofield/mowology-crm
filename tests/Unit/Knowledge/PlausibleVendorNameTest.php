@@ -35,7 +35,7 @@ final class PlausibleVendorNameTest extends TestCase
     public static function names(): array
     {
         return [['Home Depot'], ['7-ELEVEN'], ['CITY OF VANCOUVER'], ['VANCOUVER'], ['Invoice Cabinets Ltd'], ['Customs Brokers'],
-            ['Studio 54'], ['Transaction Services Inc.'], ['Staples: The Business Depot'], ['Motel 6'], ['Forever 21'], ['Bed Bath & Beyond'], ['A&W']];
+            ['3M'], ['Studio 54'], ['Transaction Services Inc.'], ['Staples: The Business Depot'], ['Motel 6'], ['Forever 21'], ['Bed Bath & Beyond'], ['A&W']];
     }
 
     public function testTheHeaderScanSkipsJunkAndTakesTheNextPlausibleLine(): void
@@ -155,5 +155,14 @@ final class PlausibleVendorNameTest extends TestCase
         $db = $this->db();
         $db->exec("INSERT INTO vendors (id,name,gst_number) VALUES (1,'Pacific Fuel','123456789RT0001')");
         $this->assertSame(1, (int)matchVendorByGstNumber('gst # 123-456-789 rt0001', $db)['id']);
+    }
+
+    public function testABareSeparatedBusinessNumberIsRead(): void
+    {
+        $this->assertSame('123456789', VendorIdentity::gstNumber('gst # 123-456-789'));
+        $this->assertSame(['123456789'], VendorIdentity::gstNumbers('GST # 123 456 789'));
+        $db = $this->db();
+        $db->exec("INSERT INTO vendors (id,name,gst_number) VALUES (1,'Pacific Fuel','123456789')");
+        $this->assertSame(1, (int)matchVendorByGstNumber('gst # 123-456-789', $db)['id']);
     }
 }

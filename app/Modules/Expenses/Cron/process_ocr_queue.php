@@ -508,7 +508,7 @@ function processOcrJob(int $mediaId, int $userId, string $webPath, string $mimeT
     ];
 
     return [
-        'vendor_name' => isset($suggestions['vendor_name']) ? (string)$suggestions['vendor_name'] : (isset($parsed['vendor_hint']) ? (string)$parsed['vendor_hint'] : null),
+        'vendor_name' => isset($suggestions['vendor_name']) ? (string)$suggestions['vendor_name'] : (isset($parsed['vendor_hint']) && class_exists('VendorIdentity') && VendorIdentity::plausibleName((string)$parsed['vendor_hint']) ? (string)$parsed['vendor_hint'] : null),
         'total'       => isset($parsed['total']) ? (string)$parsed['total'] : null,
         'date'        => isset($parsed['date']) ? formatParsedDate((string)$parsed['date']) : null,
         'ocr_text'    => $ocrText,

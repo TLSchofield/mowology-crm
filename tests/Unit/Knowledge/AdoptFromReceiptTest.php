@@ -111,4 +111,20 @@ final class AdoptFromReceiptTest extends TestCase
         $this->assertSame(1, (int)$db->query('SELECT COUNT(*) FROM vendors')->fetchColumn());
         $this->assertSame(6, (int)$db->query('SELECT kb_vendor_id FROM vendors WHERE id = 1')->fetchColumn());
     }
+
+    /** Samtest, 2026-11-28: a long thin Southlands Supply slip, header split so the logo read as "LANDS", GST and phone printed. */
+    private const SOUTHLANDS_THIN = "LANDS\nSUPPLY DEPOT\n6710 Southlands Rd\nVancouver BC\nTel 604 561 8708\nGST REG 104943949 RT0001\n3 SHRUB 45.00\nSUBTOTAL 45.00\nGST 2.25\nTOTAL 47.25";
+
+    public function testSouthlandsThinSlipIsKnownToAnEmptyBusiness(): void
+    {
+        [$svc, $db] = $this->service(self::kb());
+        $this->assertSame('LANDS', extractVendorHint(explode("\n", self::SOUTHLANDS_THIN)), 'the header read stays junk-ish: the identifiers must carry it');
+        // What the branch did before Step D: the commons name for creation, found by the printed GST number.
+        $old = kbCommonsVendorForCreation(self::SOUTHLANDS_THIN, $db, $svc);
+        $this->assertSame('SOUTHLANDS SUPPLY DEPOT', $old['name']);
+        // Step D: the vendor is made from the commons whatever the header read.
+        $s = kbAdoptVendorIntoSuggestions(self::SOUTHLANDS_THIN, $db, [], $svc);
+        $this->assertSame('SOUTHLANDS SUPPLY DEPOT', $s['vendor_name']);
+        $this->assertSame(6, (int)$db->query('SELECT kb_vendor_id FROM vendors WHERE id = ' . $s['vendor_id'])->fetchColumn());
+    }
 }

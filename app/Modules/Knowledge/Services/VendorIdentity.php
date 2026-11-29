@@ -83,8 +83,9 @@ final class VendorIdentity
      */
     public static function plausibleName(?string $line): bool
     {
-        $s = mb_strtolower(trim((string)$line));
-        $s = preg_replace('/^[^\p{L}]+/u', '', $s);
+        $raw = mb_strtolower(trim((string)$line));
+        if (preg_match('/^\d{1,2}[\p{L}]{1,2}$/u', $raw)) return true;   // "3M"
+        $s = preg_replace('/^[^\p{L}]+/u', '', $raw);
         if ($s === '') return false;
         // An intersection address ("16&MACDONLD TWN PNTY") or a "label: value" line ("Paypoint: 01K") is not a name.
         if (preg_match('/^\d+\s*&/u', trim((string)$line)) || preg_match('/:\s*(?:\S{1,5}|\S*\d\S*)\s*$/u', $s)
@@ -220,8 +221,8 @@ final class VendorIdentity
             return $m[1] . $m[2] . $m[3] . 'RT' . $m[5];
         }
         // An optional "R" is the old GST registration prefix ("GST:" / "R743318321", label and number on separate lines).
-        if (preg_match('/\b(?:gst|hst|gst\/hst|tps|tvh|bn|business\s*(?:no|number|#))\s*(?:reg(?:istration)?|no|number|#|:)*\s*[:#]?\s*R?\s?(\d{9})\b/i', $text, $m)) {
-            return $m[1];
+        if (preg_match('/\b(?:gst|hst|gst\/hst|tps|tvh|bn|business\s*(?:no|number|#))\s*(?:reg(?:istration)?|no|number|#|:)*\s*[:#]?\s*R?\s?(\d{3})[\s-]?(\d{3})[\s-]?(\d{3})\b/i', $text, $m)) {
+            return $m[1] . $m[2] . $m[3];
         }
         return null;
     }
@@ -238,8 +239,8 @@ final class VendorIdentity
         if (preg_match_all('/\b(\d{3})[\s-]?(\d{3})[\s-]?(\d{3})\s?-?\s?rt\s?\d{4}\b/i', $text, $m, PREG_SET_ORDER)) {
             foreach ($m as $x) $found[] = $x[1] . $x[2] . $x[3];
         }
-        if (preg_match_all('/\b(?:gst|hst|gst\/hst|tps|tvh|bn|business\s*(?:no|number|#))\s*(?:reg(?:istration)?|no|number|#|:)*\s*[:#]?\s*r?\s?(\d{9})\b/i', $text, $m)) {
-            foreach ($m[1] as $d) $found[] = $d;
+        if (preg_match_all('/\b(?:gst|hst|gst\/hst|tps|tvh|bn|business\s*(?:no|number|#))\s*(?:reg(?:istration)?|no|number|#|:)*\s*[:#]?\s*r?\s?(\d{3})[\s-]?(\d{3})[\s-]?(\d{3})\b/i', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) $found[] = $x[1] . $x[2] . $x[3];
         }
         return array_values(array_unique($found));
     }
