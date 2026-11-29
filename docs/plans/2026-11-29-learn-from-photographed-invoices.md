@@ -37,3 +37,13 @@ Needs signal (the reader is server-side). The photos queue on the device and sen
 ## Decisions for Tim
 1. First test set: Mowology's own old invoices (reference only, nothing written), plus any paper invoice from a switching business.
 2. Whether the proposals screen ships on iPhone first (recommended) or both phones together.
+
+## Addition (Tim, 2026-11-29): email them to us as well, and use Mowology's old PDF invoices to test
+**Decision 1 answered:** the first test set is Mowology's own old PDF invoices (Jobber-era ones before 2026-02-25 and 2026 ones the CRM rendered), reference only, nothing written. One real sample is on this Mac (`~/Downloads/Jobber-Invoice-January 07, 2026.pdf`); the rest are pulled read-only on the server.
+
+**Email route (as well as camera and file upload).** An owner forwards or sends old invoices as PDF or image attachments and they land on the same "From your invoices" review screen, never applied automatically.
+- Exists today: `ReceiptInboxService` and the `receipt_inbox_poll` cron already take emailed receipts and PDFs (a PDF that cannot be rasterised is never "clean"). The poller is read-only on the mailbox (Yui rule).
+- Unknown to settle: that path has no tenant routing (no tenant code in the service), so it is Mowology-only today. Settle by reading the poller and `ImapReader`, then choose: one address per business (plus-addressing, `invoices+<business key>@`) or a shared address that matches the SENDER to a business's owner and staff emails. Recommend the sender match, with the per-business address as the fallback. Unmatched senders go to a held list, never guessed.
+- Reply: one plain acknowledgement to the sender through `sendCrmEmail` ("We read 3 invoices. Review what we found in the app"), no attachments, no links to client data, never to any other address.
+- Safety: attachments are virus-checked by type and size like receipts; only PDF and common image types; same caps; one pending-proposal row per message; the original is stored under the business's own uploads folder only.
+- Offline: not applicable (email); the review screen needs signal.
