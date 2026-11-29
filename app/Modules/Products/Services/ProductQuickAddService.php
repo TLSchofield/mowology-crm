@@ -34,17 +34,32 @@ class ProductQuickAddService
     public function create(array $in, ?int $userId = null): array
     {
         try {
+            // kind 'service' (default, the invoice screen's quick add) or 'product' (the phone's typed-in product:
+            // price may be blank, an optional cost is kept). Both land in the one catalogue table.
+            $kind = (($in['kind'] ?? 'service') === 'product') ? 'product' : 'service';
+            $noun = $kind === 'product' ? 'product' : 'service';
             $name = preg_replace('/\s+/u', ' ', trim((string)($in['name'] ?? '')));
             if ($name === '') {
-                return ['ok' => false, 'message' => 'A service needs a name.'];
+                return ['ok' => false, 'message' => 'A ' . $noun . ' needs a name.'];
             }
             $name = mb_substr($name, 0, 255);
 
             $priceInput = $in['price'] ?? null;
+            if ($kind === 'product' && ($priceInput === null || trim((string)$priceInput) === '')) {
+                $priceInput = 0;   // a product you only use has no selling price yet
+            }
             if ($priceInput === null || $priceInput === '' || !is_numeric($priceInput) || (float)$priceInput < 0) {
                 return ['ok' => false, 'message' => 'Enter a price of 0 or more.'];
             }
             $price = round((float)$priceInput, 2);
+            $cost = null;
+            $costInput = $in['cost'] ?? null;
+            if ($kind === 'product' && $costInput !== null && trim((string)$costInput) !== '') {
+                if (!is_numeric($costInput) || (float)$costInput < 0) {
+                    return ['ok' => false, 'message' => 'Enter a cost of 0 or more.'];
+                }
+                $cost = round((float)$costInput, 2);
+            }
             $categoryId = $this->optionalId($in['category_id'] ?? null);
             $unitTypeId = $this->optionalId($in['unit_type_id'] ?? null);
 
@@ -73,7 +88,7 @@ class ProductQuickAddService
                     'ok' => false,
                     'duplicate' => true,
                     'item' => $this->catalogRow((int)$existingId),
-                    'message' => '"' . $name . '" is already a service.',
+                    'message' => '"' . $name . '" is already in your catalogue.',
                 ];
             }
 
@@ -89,6 +104,10 @@ class ProductQuickAddService
                 $columns[] = 'taxable';
                 $values[] = 1;
             }
+            if ($cost !== null && $this->hasColumn('base_cost')) {
+                $columns[] = 'base_cost';
+                $values[] = $cost;
+            }
             if ($userId !== null && $userId > 0 && $this->hasColumn('created_by')) {
                 $columns[] = 'created_by';
                 $values[] = $userId;
@@ -101,7 +120,7 @@ class ProductQuickAddService
             return [
                 'ok' => true,
                 'item' => $this->catalogRow($id),
-                'message' => 'Added "' . $name . '" to services.',
+                'message' => 'Added "' . $name . '" to ' . $noun . 's.',
             ];
         } catch (Throwable $e) {
             error_log('ProductQuickAddService::create failed: ' . $e->getMessage());
