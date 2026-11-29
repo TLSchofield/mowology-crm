@@ -383,8 +383,10 @@ class ReceiptCatalogService
     }
 
     /** Past receipts: match every undecided line of eligible receipts since $since. */
-    public function sweep(string $since = '2026-01-01', int $limit = 500): array
+    public function sweep(?string $since = null, int $limit = 500): array
     {
+        require_once __DIR__ . '/ClosedBooks.php';
+        $since = $since ?? ClosedBooks::floor($this->db);   // the books that count: this business's closed date, none = all
         $tot = ['receipts' => 0, 'linked' => 0, 'suggested' => 0, 'open' => 0];
         if (!$this->ready()) return $tot;
         $cats = array_keys(self::CATEGORY_FAMILIES);

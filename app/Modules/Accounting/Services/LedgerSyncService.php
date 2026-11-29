@@ -549,7 +549,7 @@ class LedgerSyncService
     }
 
     /**
-     * A record the nightly sync could not post. A closed-year refusal (dated before FY_START) is an
+     * A record the nightly sync could not post. A closed-year refusal (dated before the business's closed date) is an
      * expected skip; anything else (unmapped account, locked month, bad entry, a code error) is a
      * failure: logged with its source and returned so the cron reports it. Until 2026-10-13 every
      * one was counted as "skipped" and the cron said success — the same silent-catch family as the

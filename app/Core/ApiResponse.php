@@ -49,6 +49,22 @@ final class ApiResponse
         return true;
     }
 
+    /**
+     * A machine-readable reason next to the message, or null. 'closed_period' = the receipt is dated in a period this
+     * business has closed (ClosedPeriodException), so a phone may offer "File for the record" (and no other refusal does).
+     */
+    public static function errorCode(Throwable $e): ?string
+    {
+        return method_exists($e, 'errorCode') ? (string)$e->errorCode() : null;
+    }
+
+    /** ['code' => ...] to add to an error body when the exception has one, else []. */
+    public static function codeField(Throwable $e): array
+    {
+        $c = self::errorCode($e);
+        return $c === null ? [] : ['code' => $c];
+    }
+
     public static function message(Throwable $e, string $context = 'api'): string
     {
         if (self::isSafe($e)) return $e->getMessage();

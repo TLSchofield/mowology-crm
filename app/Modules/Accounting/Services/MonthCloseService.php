@@ -24,11 +24,12 @@ require_once __DIR__ . '/BankLineReceipts.php';
 require_once __DIR__ . '/SettlementStatusService.php';   // Stripe payout states on the close (2026-11-03)
 require_once __DIR__ . '/BankBalanceCheckService.php';
 require_once __DIR__ . '/LedgerService.php';
+require_once dirname(__DIR__, 2) . '/Expenses/Services/ClosedBooks.php';
 
 class MonthCloseService
 {
     public const CENT = 0.005;
-    public const FIRST = '2026-01';
+    // The first month is the business's own (ClosedBooks::firstMonth): its closed date, else its first journal entry, else this month.
     /** Days after a month ends before it can be ready: statements, card closings and late crew receipts (Tim, 2026-10-14). */
     public const GRACE_DAYS = 15;
     public const SETTLEMENT_MONTHS = 3;   // how many recent months get the Stripe settlement check (SettlementStatusService)
@@ -36,6 +37,12 @@ class MonthCloseService
     public const IN_TRANSIT_DAYS = 3;
 
     private PDO $db;
+
+    /** 'YYYY-MM': where this business's month close starts (ClosedBooks::firstMonth). */
+    public function firstMonth(): string
+    {
+        return ClosedBooks::firstMonth($this->db);
+    }
 
     public function __construct(PDO $db)
     {
@@ -102,7 +109,7 @@ class MonthCloseService
         $bankAge = $this->bankAgeByMonth($current, $locked, $today);
 
         $out = [];
-        for ($m = self::FIRST; $m < $current; $m = date('Y-m', strtotime($m . '-01 +1 month'))) {
+        for ($m = $this->firstMonth(); $m < $current; $m = date('Y-m', strtotime($m . '-01 +1 month'))) {
             $row = [
                 'month' => $m, 'locked' => in_array($m, $locked, true), 'statements_ok' => isset($statementOk[$m]),
                 'drift' => $drift[$m] ?? [], 'receipts' => $receipts[$m][0] ?? 0, 'receipts_amount' => $receipts[$m][1] ?? 0.0,
@@ -161,7 +168,7 @@ class MonthCloseService
                 JOIN (SELECT entry_id, account_id, SUM(credit) - SUM(debit) AS net_credit FROM journal_lines GROUP BY entry_id, account_id) jl
                      ON jl.entry_id = je.id AND jl.account_id = t.bank_account_id
                 LEFT JOIN vendors v ON v.id = e.vendor_id
-                WHERE e.status IN ('approved', 'forwarded') AND e.expense_date >= '" . self::FIRST . "-01'
+                WHERE e.status IN ('approved', 'forwarded') AND e.expense_date >= " . $this->db->quote($this->firstMonth() . '-01') . "
                   AND t.amount > 0 AND ABS(t.amount - e.total) < 0.005 AND ABS(jl.net_credit - t.amount) < 0.005
                   AND DATE(t.transaction_date) > LAST_DAY(e.expense_date)
                   AND DATE(t.transaction_date) <= DATE_ADD(LAST_DAY(e.expense_date), INTERVAL " . self::IN_TRANSIT_DAYS . " DAY)
@@ -226,7 +233,7 @@ class MonthCloseService
             $checked = 0;
             for ($i = 1; $checked < self::SETTLEMENT_MONTHS && $i <= 24; $i++) {
                 $ym = date('Y-m', strtotime($current . '-01 -' . $i . ' month'));
-                if ($ym < self::FIRST) break;
+                if ($ym < $this->firstMonth()) break;
                 if (in_array($ym, $locked, true)) continue;
                 $out[$ym] = $desk->ageSummary($ym, $today);
                 $checked++;
@@ -245,7 +252,7 @@ class MonthCloseService
             $checked = 0;
             for ($i = 1; $checked < self::SETTLEMENT_MONTHS && $i <= 24; $i++) {
                 $ym = date('Y-m', strtotime($current . '-01 -' . $i . ' month'));
-                if ($ym < self::FIRST) break;
+                if ($ym < $this->firstMonth()) break;
                 if (in_array($ym, $locked, true)) continue;      // a locked month is done; the slot goes to the next open one
                 $out[$ym] = $svc->report($ym, false, $today);
                 $checked++;

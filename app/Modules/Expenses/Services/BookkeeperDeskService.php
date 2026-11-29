@@ -752,6 +752,15 @@ class BookkeeperDeskService
             throw $e;
         }
 
+        if ($approve && ClosedBooks::dateIsClosed($this->db, $before['expense_date'] ?? '')
+            && in_array((string)($before['status'] ?? ''), ['draft', 'pending_approval'], true)) {
+            // A receipt in a closed period is not approved from the card (it would be filed, not booked): no lessons are
+            // taught from an approval that did not happen; the edits stay as a saved draft and the app is told why.
+            $this->db->prepare("UPDATE expense_suggestions SET status = 'pending', decided_by = NULL, decided_at = NULL, outcome_json = ? WHERE id = ?")
+               ->execute([json_encode(['draft' => $f, 'saved_by' => (int)$user['id'], 'saved_at' => date('c')]), $suggestionId]);
+            return ['ok' => true, 'approved' => false, 'saved_draft' => true, 'blocked' => true, 'code' => ClosedBooks::REFUSAL_CODE,
+                    'message' => ClosedBooks::fileQuestion() . ' Your edits are saved.'];
+        }
         if ($approve) {
             $this->recordLessons((int)$row['expense_id'], $resolved['outcome'], (int)$user['id']);
         }

@@ -10,7 +10,7 @@ class TwinCheckService
     public const KIND_TWIN = 'possible_twin';
     public const KIND_BAD_LINK = 'bad_link';
     public const KIND_REPEAT = 'repeat_amount';   // same vendor + total 4–90 days apart (RepeatAmountFinder, 2026-11-03)
-    public const SINCE = '2026-01-01';
+    // Receipts and bank lines before the business's closed date are not twin-checked (ClosedBooks::floor): none closed = all.
     public const CACHE_KEY = 'penny_twin_check_last';
 
     private PDO $db;
@@ -83,6 +83,12 @@ class TwinCheckService
         return ['ran' => true] + $result;
     }
 
+    private function since(): string
+    {
+        require_once __DIR__ . '/ClosedBooks.php';
+        return ClosedBooks::floor($this->db);
+    }
+
     private function receipts(): array
     {
         $s = $this->db->prepare("SELECT e.id, e.expense_date, e.status, e.total, COALESCE(v.name, e.vendor_name_raw) AS vendor,
@@ -90,7 +96,7 @@ class TwinCheckService
                  AND (t.status IS NULL OR t.status <> 'void') LIMIT 1) AS line_id
             FROM expenses e LEFT JOIN vendors v ON v.id = e.vendor_id
             WHERE e.expense_date >= ? AND e.status IN ('approved','forwarded','rejected')");
-        $s->execute([self::SINCE]);
+        $s->execute([$this->since()]);
         return $s->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -109,7 +115,7 @@ class TwinCheckService
         $s = $this->db->prepare("SELECT id, transaction_date, amount, matched_expense_id FROM accounting_transactions
             WHERE reference_type='bank_import' AND transaction_date >= DATE_SUB(?, INTERVAL 12 DAY)
               AND (status IS NULL OR status <> 'void')");
-        $s->execute([self::SINCE]);
+        $s->execute([$this->since()]);
         $rows = $s->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as &$row) {
             $row['id'] = (int)$row['id'];

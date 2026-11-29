@@ -25,6 +25,7 @@
  * No namespace / no autoloader in production: require_once and `new`.
  */
 require_once __DIR__ . '/LedgerService.php';
+require_once dirname(__DIR__, 2) . '/Expenses/Services/ClosedBooks.php';
 require_once __DIR__ . '/LedgerSyncService.php';
 require_once __DIR__ . '/BankLineReceipts.php';
 
@@ -97,7 +98,7 @@ class ReceiptBankCheck
         $rows = $this->db->query("
             SELECT e.id FROM expenses e
             WHERE e.status = 'approved' AND COALESCE(e.forwarded_to_accounting, 0) = 0 AND e.total > 0
-              AND e.expense_date >= '" . LedgerService::FY_START . "'
+              AND e.expense_date >= " . $this->db->quote(ClosedBooks::floor($this->db)) . "
               AND NOT " . BankLineReceipts::linkedSql($this->db, 'e.id') . "   -- one of several on a line counts (migration 1372)
             ORDER BY e.expense_date, e.id")->fetchAll(PDO::FETCH_COLUMN);
         $counts = [];
@@ -119,7 +120,7 @@ class ReceiptBankCheck
                                  FROM expenses WHERE id = ?");
         $s->execute([$expenseId]);
         $e = $s->fetch(PDO::FETCH_ASSOC);
-        if (!$e || $e['status'] !== 'approved' || (int)$e['fwd'] === 1 || (string)$e['expense_date'] < LedgerService::FY_START) return null;
+        if (!$e || $e['status'] !== 'approved' || (int)$e['fwd'] === 1 || ClosedBooks::isClosed(ClosedBooks::before($this->db), $e['expense_date'])) return null;
         $code = self::statementCodeFor($e['payment_method'] ?? null);
         if ($code === null) return null;
         if ((new BankLineReceipts($this->db))->lineFor($expenseId) !== null) return null;   // linked, alone or with others

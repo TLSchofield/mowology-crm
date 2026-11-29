@@ -15,20 +15,21 @@
  */
 declare(strict_types=1);
 
+require_once dirname(__DIR__, 2) . '/Expenses/Services/ClosedBooks.php';
+
 class LedgerService
 {
     private PDO $db;
 
     /** Balancing tolerance — entries must balance to within half a cent. */
     private const BALANCE_TOLERANCE = 0.005;
-    /** First day of the open books (FY2025 filed and closed). */
-    public const FY_START = '2026-01-01';
+    // First day of the open books is per business: ClosedBooks::before($db) (was the constant FY_START, Mowology's own date).
     /** Postings the nightly sync and the services make on their own. */
     public const AUTO_SOURCES = ['invoice', 'payment', 'payment_allocation', 'stripe_payment', 'expense', 'bank_import', 'client_credit'];
 
     private bool $closedYearAllowed = false;
 
-    /** Tests that build 2025 history (and nothing else): allow postings dated before FY_START. */
+    /** Tests that build history in a closed period (and nothing else): allow postings dated before the closed date. */
     public function allowingClosedYear(): self { $this->closedYearAllowed = true; return $this; }
 
     /** Canonical account codes used by posting recipes. */
@@ -88,6 +89,12 @@ class LedgerService
     public function __construct(PDO $db)
     {
         $this->db = $db;
+    }
+
+    /** The date before which this business's books are closed (null = nothing closed). */
+    public function closedBefore(): ?string
+    {
+        return ClosedBooks::before($this->db);
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -194,12 +201,16 @@ class LedgerService
             }
         }
 
-        // FY2025 is filed and closed, and 2026 opens from the filed statements (Fy2026OpeningService).
-        // A 2025 record reaching the journal now would be re-dated into 2026 below and land on top of
-        // the opening balances (review 2026-10-12) — so automatic postings dated before 2026 are
-        // refused. Reversals ('adjusting'), the opening itself and manual entries are not affected.
-        if (!$this->closedYearAllowed && in_array($sourceType, self::AUTO_SOURCES, true) && $entryDate < self::FY_START) {
-            throw new RuntimeException("Closed year: {$sourceType} #{$sourceId} is dated {$entryDate}, before " . self::FY_START . ' — not posted');
+        // A closed period (ClosedBooks::before: the business's closed date, or a fully locked year) is filed, and the next
+        // one opens from the filed statements (Fy2026OpeningService for Mowology). A record from a closed period reaching
+        // the journal now would be re-dated below and land on top of the opening balances (review 2026-10-12) — so
+        // automatic postings dated before it are refused. Reversals ('adjusting'), the opening itself and manual entries
+        // are not affected. A business with NO closed date refuses nothing (a late filer books any year).
+        if (!$this->closedYearAllowed && in_array($sourceType, self::AUTO_SOURCES, true)) {
+            $closedBefore = $this->closedBefore();
+            if (ClosedBooks::isClosed($closedBefore, $entryDate)) {
+                throw new RuntimeException("Closed year: {$sourceType} #{$sourceId} is dated {$entryDate}, before {$closedBefore} — not posted");
+            }
         }
 
         // Period lock: an automatic posting (invoice, receipt, bank line, reversal) for a
@@ -645,7 +656,7 @@ class LedgerService
         try {
             $t = $this->db->prepare("SELECT id, bank_account_id, amount FROM accounting_transactions
                                      WHERE matched_expense_id = ? AND reference_type = 'bank_import' AND transaction_date >= ?");
-            $t->execute([$main, self::FY_START]);   // a filed, closed year is never touched
+            $t->execute([$main, ClosedBooks::floor($this->db)]);   // a filed, closed period is never touched
         } catch (PDOException $e) {
             // Only a schema without the receipt↔bank-line link columns is quiet; any other failure rolls the receipt back.
             if ($e->getCode() === '42S22' || stripos($e->getMessage(), 'no such column') !== false) return 0;
@@ -701,7 +712,7 @@ class LedgerService
             // line (nightly sweep + an approval) run one after the other, never both posting a remainder.
             $s = $this->db->prepare("SELECT id, transaction_date, amount, description, account_id, bank_account_id, matched_expense_id
                                      FROM accounting_transactions WHERE id = ? AND reference_type = 'bank_import' AND transaction_date >= ?" . $lock);
-            $s->execute([$lineId, self::FY_START]);
+            $s->execute([$lineId, ClosedBooks::floor($this->db)]);
             $line = $s->fetch(PDO::FETCH_ASSOC);
             $n = ($line && !empty($line['matched_expense_id'])) ? $this->settleLockedLine($line, $userId, $lock) : 0;
             if ($own) $this->db->commit();

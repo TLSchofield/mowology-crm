@@ -35,13 +35,16 @@ class LedgerServiceTest extends TestCase
 
         $pdo = $this->createMock(PDO::class);
         $pdo->method('prepare')->willReturn($stmt);
+        ClosedBooks::pretend($pdo, '2026-01-01');   // the closed date comes from ClosedBooks, not from this mock's one answer
 
         return new LedgerService($pdo);
     }
 
     private function bareService(): LedgerService
     {
-        return new LedgerService($this->createMock(PDO::class));
+        $pdo = $this->createMock(PDO::class);
+        ClosedBooks::pretend($pdo, '2026-01-01');
+        return new LedgerService($pdo);
     }
 
     // ── validateEntry: the balancing invariant ─────────────────────────────────

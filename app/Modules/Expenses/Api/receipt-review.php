@@ -72,7 +72,7 @@ try {
                 $done[] = $id;
                 try { $desk->decideOffCard($id, (int)$user['id']); } catch (Throwable $e) { error_log('Review: Penny decision #' . $id . ': ' . $e->getMessage()); }
             } catch (Throwable $e) {
-                $failed[] = ['id' => $id, 'error' => ApiResponse::message($e, 'receipt review approve')];
+                $failed[] = ['id' => $id, 'error' => ApiResponse::message($e, 'receipt review approve')] + ApiResponse::codeField($e);
             }
         }
         echo json_encode(['ok' => true, 'approved' => $done, 'failed' => $failed]);

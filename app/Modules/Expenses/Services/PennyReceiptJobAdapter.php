@@ -54,9 +54,10 @@ class PennyReceiptJobAdapter
             } catch (Throwable $e) { /* her record is a bonus: without it every vendor reads as first time */ }
 
             $ready = [];
+            $closedBefore = ClosedBooks::before($db);
             foreach ($rows as $r) {
                 $vid = (int)($r['vendor_id'] ?? 0);
-                if (!self::proposes($r, $defaults[$vid] ?? '')) continue;
+                if (!self::proposes($r, $defaults[$vid] ?? '', $closedBefore)) continue;
                 $rec = $strength[strtolower(trim((string)($r['vendor_name'] ?? '')))] ?? ['seen' => 0, 'run' => 0];
                 $ready[] = ['row' => $r, 'default' => $defaults[$vid] ?? '', 'record' => $rec];
             }
@@ -80,14 +81,14 @@ class PennyReceiptJobAdapter
      * Pure: may the strip offer Approve for this listPending() row? $vendorCategory is the vendor's default category.
      * Mirrors what the endpoint accepts, plus the filed-year rule (those are traced, not approved).
      */
-    public static function proposes(array $row, string $vendorCategory = ''): bool
+    public static function proposes(array $row, string $vendorCategory, ?string $closedBefore): bool
     {
         if ((int)($row['vendor_id'] ?? 0) <= 0) return false;
         if (empty($row['receipt_media_id'])) return false;
         $total = round((float)($row['total'] ?? 0), 2);
         if ($total <= 0) return false;
         if (!ReceiptInboxService::isValidDate($row['expense_date'] ?? null)) return false;
-        if (substr((string)$row['expense_date'], 0, 10) < ExpenseGate::CLOSED_BEFORE) return false;
+        if (ClosedBooks::isClosed($closedBefore, $row['expense_date'])) return false;
         $gst = (float)($row['gst_amount'] ?? 0); $pst = (float)($row['pst_amount'] ?? 0);
         if (ReceiptAmountRules::approvalError($total - $gst - $pst, $gst, $pst, $total) !== null) return false;
         return trim((string)($row['accounting_category'] ?? '')) !== '' || trim($vendorCategory) !== '';

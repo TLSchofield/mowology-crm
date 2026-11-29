@@ -83,6 +83,7 @@ class ExpenseApprovalServiceTest extends TestCase
         $updateStmt = $this->makeStmt();
 
         $db = $this->createMock(PDO::class);
+        ClosedBooks::pretend($db, null);   // nothing closed: these cases are about who approves, not the date
         $db->method('prepare')->willReturnOnConsecutiveCalls($checkStmt, $updateStmt);
 
         $gate = new ExpenseGateSpy();
@@ -118,7 +119,82 @@ class ExpenseApprovalServiceTest extends TestCase
     {
         $db = $this->createMock(PDO::class);
         $db->method('prepare')->willReturn($this->makeStmt($row));
+        ClosedBooks::pretend($db, '2026-01-01');   // Mowology's closed date
         return $db;
+    }
+
+    // ── approve in a closed period: ask, then file (Tim, 2026-11-28) ─────────
+
+    private function approveDb(string $date, ?string $closed): PDO
+    {
+        $db = $this->createMock(PDO::class);
+        $db->method('prepare')->willReturn($this->makeStmt(['id' => 7, 'status' => 'draft', 'expense_date' => $date, 'created_by' => 5]));
+        ClosedBooks::pretend($db, $closed);
+        return $db;
+    }
+
+    public function test_approve_in_a_closed_period_asks_first_and_changes_nothing(): void
+    {
+        $gate = new ExpenseGateSpy();
+        try {
+            (new ExpenseApprovalService($this->approveDb('2025-04-07', '2026-01-01'), $gate))->approve(7, ['id' => 9]);
+            $this->fail('should ask');
+        } catch (ClosedPeriodException $e) {
+            $this->assertSame('That year is already filed. File it without booking it again?', $e->getMessage());
+            $this->assertSame('closed_period', $e->errorCode());
+        }
+        $this->assertSame([], $gate->calls, 'nothing approved, nothing posted');
+    }
+
+    public function test_approve_once_confirmed_files_it_and_posts_nothing(): void
+    {
+        $gate = new ExpenseGateSpy();
+        $r = (new ExpenseApprovalService($this->approveDb('2025-04-07', '2026-01-01'), $gate))->approve(7, ['id' => 9], ['file_if_closed' => true]);
+        $this->assertTrue($r['success']);
+        $this->assertTrue($r['filed']);
+        $this->assertCount(1, $gate->calls);
+        $this->assertSame('rejected', $gate->calls[0]['changes']['status'], 'set aside, never approved');
+        $this->assertSame('file_booked', $gate->calls[0]['source']);
+    }
+
+    public function test_approve_with_no_closed_year_books_an_old_receipt_normally(): void
+    {
+        $gate = new ExpenseGateSpy();
+        $r = (new ExpenseApprovalService($this->approveDb('2025-04-07', null), $gate))->approve(7, ['id' => 9], ['file_if_closed' => true]);
+        $this->assertTrue($r['success']);
+        $this->assertArrayNotHasKey('filed', $r);
+        $this->assertSame('approved', $gate->calls[0]['changes']['status']);
+    }
+
+    public function test_approve_in_the_open_period_is_unchanged_for_a_business_with_a_closed_year(): void
+    {
+        $gate = new ExpenseGateSpy();
+        $r = (new ExpenseApprovalService($this->approveDb('2026-03-10', '2026-01-01'), $gate))->approve(7, ['id' => 9]);
+        $this->assertTrue($r['success']);
+        $this->assertSame('approved', $gate->calls[0]['changes']['status']);
+    }
+
+    public function test_batch_files_only_the_ids_the_person_confirmed(): void
+    {
+        $gate = new ExpenseGateSpy();
+        $svc = new ExpenseApprovalService($this->approveDb('2025-04-07', '2026-01-01'), $gate);
+        $r = $svc->approveBatch([7], ['id' => 9], ['file_ids' => []]);
+        $this->assertSame([], $r['approved']);
+        $this->assertSame('closed_period', $r['failed'][0]['code']);
+        $this->assertSame([], $gate->calls, 'not confirmed: asked, not filed');
+        $r = $svc->approveBatch([7], ['id' => 9], ['file_ids' => ['7']]);
+        $this->assertSame([7], $r['approved']);
+        $this->assertSame('rejected', $gate->calls[0]['changes']['status']);
+    }
+
+    public function test_an_already_approved_closed_period_receipt_is_not_asked_again(): void
+    {
+        $db = $this->createMock(PDO::class);
+        $db->method('prepare')->willReturn($this->makeStmt(['id' => 7, 'status' => 'approved', 'expense_date' => '2025-04-07', 'created_by' => 5]));
+        ClosedBooks::pretend($db, '2026-01-01');
+        $gate = new ExpenseGateSpy();
+        (new ExpenseApprovalService($db, $gate))->approve(7, ['id' => 9]);
+        $this->assertSame('approved', $gate->calls[0]['changes']['status'], 'as before: no question that could never succeed');
     }
 
     public function test_file_as_booked_sets_it_aside_through_the_gate_and_posts_nothing(): void
@@ -130,12 +206,12 @@ class ExpenseApprovalServiceTest extends TestCase
         $this->assertSame('rejected', $gate->calls[0]['changes']['status']);
         $this->assertSame('reject', $gate->calls[0]['opts']['transition']);
         $this->assertSame('file_booked', $gate->calls[0]['source']);
-        $this->assertStringContainsString('2025', $gate->calls[0]['changes']['rejection_reason']);
+        $this->assertSame(ClosedBooks::filedReason(false), $gate->calls[0]['changes']['rejection_reason'], 'no bank line traced: it does not claim the books already hold it');
     }
 
     public function test_file_as_booked_refuses_a_receipt_from_the_open_year_or_one_already_decided(): void
     {
-        foreach ([['draft', '2026-03-01', 'only for a receipt dated in a year'], ['approved', '2025-05-12', 'still open'], ['rejected', '2025-05-12', 'still open']] as [$st, $d, $msg]) {
+        foreach ([['draft', '2026-03-01', 'only for a receipt dated in a period that is closed'], ['approved', '2025-05-12', 'still open'], ['rejected', '2025-05-12', 'still open']] as [$st, $d, $msg]) {
             $gate = new ExpenseGateSpy();
             try {
                 (new ExpenseApprovalService($this->fileDb(['id' => 7, 'status' => $st, 'expense_date' => $d, 'created_by' => 5]), $gate))->fileAsBooked(7, ['id' => 9]);
@@ -168,6 +244,7 @@ class ExpenseApprovalServiceTest extends TestCase
         $updateStmt = $this->makeStmt();
 
         $db = $this->createMock(PDO::class);
+        ClosedBooks::pretend($db, null);   // nothing closed: these cases are about who approves, not the date
         $db->method('prepare')->willReturnOnConsecutiveCalls($checkStmt, $flagStmt, $updateStmt);
 
         $svc = new ExpenseApprovalService($db, new ExpenseGateSpy());
@@ -294,6 +371,7 @@ class ExpenseApprovalServiceTest extends TestCase
         $flag43   = $this->makeColumnStmt(0);
 
         $db = $this->createMock(PDO::class);
+        ClosedBooks::pretend($db, null);   // nothing closed: these cases are about who approves, not the date
         $db->method('prepare')->willReturnOnConsecutiveCalls($check42, $check43, $flag43);
 
         $svc = new ExpenseApprovalService($db, new ExpenseGateSpy());
@@ -312,6 +390,7 @@ class ExpenseApprovalServiceTest extends TestCase
         $update42 = $this->makeStmt();
 
         $db = $this->createMock(PDO::class);
+        ClosedBooks::pretend($db, null);   // nothing closed: these cases are about who approves, not the date
         // Duplicate 42s and a zero/negative id collapse to a single real lookup pair.
         $db->method('prepare')->willReturnOnConsecutiveCalls($check42, $update42);
 
