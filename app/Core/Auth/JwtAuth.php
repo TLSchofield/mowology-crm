@@ -109,10 +109,23 @@ function jwtUserFromPayload(array $payload, array $row): array
     ];
 }
 
-/** True when the person signed out of this exact token (api/auth/logout.php). Never throws; false when it cannot be asked. */
+/** True when the person signed out of this exact token (api/auth/logout.php). Throws on a database fault: callers answer 503. */
 function jwtTokenRevoked(string $token): bool
 {
     return function_exists('getDB') && TokenRevocation::isRevoked(getDB(), $token);
+}
+
+/** jwtTokenRevoked() for the two entry points: a database fault answers 503 "try again", never 401 (a 401 signs the phone out). */
+function jwtRevokedOr503(string $token): bool
+{
+    try {
+        return jwtTokenRevoked($token);
+    } catch (Throwable $e) {
+        error_log('JwtAuth: revocation check failed: ' . get_class($e));
+        http_response_code(503);
+        echo json_encode(['error' => 'Try again in a moment', 'code' => 'user_check_failed']);
+        exit;
+    }
 }
 
 // ── Core validation ──────────────────────────────────────────────────────────
@@ -213,7 +226,7 @@ function getJwtUser(): ?array
     }
 
     $payload = validateJwtToken($token);
-    if ($payload === null || jwtTokenRevoked($token)) {
+    if ($payload === null || jwtRevokedOr503($token)) {
         return null;
     }
 
@@ -246,7 +259,7 @@ function requireJwt(): array
 
     $payload = validateJwtToken($token);
 
-    if ($payload === null || jwtTokenRevoked($token)) {
+    if ($payload === null || jwtRevokedOr503($token)) {
         http_response_code(401);
         echo json_encode(['error' => 'Invalid or expired token', 'code' => 'invalid_token']);
         exit;

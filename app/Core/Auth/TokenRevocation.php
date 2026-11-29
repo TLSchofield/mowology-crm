@@ -7,8 +7,8 @@ declare(strict_types=1);
  * Mobile tokens live 30 days and carry no server-side state, so "sign out" only forgot the token on the phone.
  * POST /api/auth/logout.php now records the token's SHA-256 here, and requireJwt/getJwtUser refuse it from then on.
  * Only THAT token ends: the person's other phones, and their next sign-in, are untouched.
- * Fails open on a database fault or a missing table (the migration may not have run yet): a 503 or 401 here would
- * sign everyone out, which is worse than a revoke that is late.
+ * Fails open only for a missing table (the migration may not have run yet). Any other database fault is thrown so the
+ * caller answers 503 (never 401, which would sign the phone out).
  */
 final class TokenRevocation
 {
@@ -23,9 +23,11 @@ final class TokenRevocation
             $st = $db->prepare('SELECT 1 FROM jwt_revoked_tokens WHERE token_hash = ? LIMIT 1');
             $st->execute([self::hashOf($token)]);
             return $st->fetchColumn() !== false;
-        } catch (Throwable $e) {
-            error_log('TokenRevocation::isRevoked: ' . get_class($e));
-            return false;
+        } catch (PDOException $e) {
+            // Only a missing table (migration not run yet) counts as "none revoked". Any other fault is thrown, so the
+            // caller answers 503 (try again) instead of letting a signed-out token through while the database struggles.
+            if (($e->errorInfo[0] ?? '') === '42S02' || stripos($e->getMessage(), 'no such table') !== false) return false;
+            throw $e;
         }
     }
 
