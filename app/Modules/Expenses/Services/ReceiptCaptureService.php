@@ -118,6 +118,13 @@ class ReceiptCaptureService
             if ($sub <= 0 && $total > 0) $sub = round(max(0.0, $total - $gst - $pst), 2);
         }
 
+        // The photo reader's unread amounts are NOT zero and a subtotal is never worked out from nothing: an unread tax is saved as
+        // NULL (the column allows it), and with no subtotal read the amount is the whole total (no "total minus taxes" guess).
+        $photo = ($p['reader'] ?? '') === 'photo_model' && !$typedDiffers;
+        $gstOut = $photo && ($p['gst'] ?? null) === null ? null : number_format($gst, 2, '.', '');
+        $pstOut = $photo && ($p['pst'] ?? null) === null ? null : number_format($pst, 2, '.', '');
+        if ($photo && ($p['subtotal'] ?? null) === null) $sub = $total;
+
         $date = (string)($p['date'] ?? '');
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || $date > date('Y-m-d', strtotime($today . ' +1 day'))) $date = $today;
 
@@ -152,8 +159,8 @@ class ReceiptCaptureService
             'vendor_name_raw'     => (string)($s['vendor_name'] ?? $p['vendor_hint'] ?? ''),
             'payment_method'      => $payment,
             'amount'              => number_format($sub, 2, '.', ''),
-            'gst_amount'          => number_format($gst, 2, '.', ''),
-            'pst_amount'          => number_format($pst, 2, '.', ''),
+            'gst_amount'          => $gstOut,
+            'pst_amount'          => $pstOut,
             'total'               => $total,
             'accounting_category' => (string)($s['accounting_category'] ?? ''),
             'job_id'              => $visit && !empty($visit['plan_id']) ? (int)$visit['plan_id'] : ($auto ? (int)$auto['plan_id'] : null),
@@ -251,7 +258,13 @@ class ReceiptCaptureService
 
             $this->db->prepare("UPDATE receipt_capture_keys SET expense_id = ? WHERE id = ?")->execute([$expenseId, $keyId]);
 
-            return ['http' => 200, 'body' => ['success' => true, 'duplicate' => false] + $this->summary($expenseId)];
+            // The expense table stores an unread tax as 0.00 (ExpenseGate normalises money columns), so the phone is told which
+            // fields were NOT read: field_flags (true = needs the owner's eye) and the plain-words notes. Same as parsed.flags / parsed.reader_notes.
+            $pp = is_array($res['parsed'] ?? null) ? $res['parsed'] : [];
+            return ['http' => 200, 'body' => ['success' => true, 'duplicate' => false,
+                'field_flags' => (object)(is_array($pp['flags'] ?? null) ? $pp['flags'] : []),
+                'notes' => array_values((array)($pp['reader_notes'] ?? [])),
+                'taxes_unread' => !empty($pp['taxes_unread'])] + $this->summary($expenseId)];
         } finally {
             $this->unlock($lock);
         }

@@ -497,4 +497,17 @@ final class ReceiptPhotoReaderTest extends TestCase
         $g = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 49.32, 'items' => []]);   // 4 cents off
         $this->assertSame('fail', ReceiptReadCrossCheck::check($g, [])['arith']);
     }
+
+    public function testCapturePathKeepsUnreadTaxesNullAndNeverDerivesTheSubtotal(): void
+    {
+        $in = ReceiptCaptureService::buildInput(['parsed' => ['reader' => 'photo_model', 'total' => '49.25', 'gst' => '2.20', 'pst' => null, 'subtotal' => null, 'date' => '2025-04-13'],
+            'suggestions' => [], 'media_id' => 1], ReceiptCaptureService::crewFields([]), null, '2026-11-28');
+        $this->assertSame('2.20', $in['gst_amount']);
+        $this->assertNull($in['pst_amount'], 'unread PST is NULL, not 0.00');
+        $this->assertSame('49.25', $in['amount'], 'no subtotal read: not "49.25 minus GST"');
+        // an old-style parse (no photo reader) keeps its behaviour
+        $old = ReceiptCaptureService::buildInput(['parsed' => ['total' => '49.25', 'gst' => '2.20', 'pst' => null, 'subtotal' => null], 'suggestions' => [], 'media_id' => 1], ReceiptCaptureService::crewFields([]), null, '2026-11-28');
+        $this->assertSame('0.00', $old['pst_amount']);
+        $this->assertSame('47.05', $old['amount']);
+    }
 }
