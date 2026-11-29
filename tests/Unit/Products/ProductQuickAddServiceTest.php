@@ -117,4 +117,35 @@ class ProductQuickAddServiceTest extends TestCase
         $missing->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $this->assertSame(['categories' => [], 'units' => []], (new ProductQuickAddService($missing))->formOptions());
     }
+
+    public function test_a_typed_in_product_may_have_no_price_and_keeps_its_cost(): void
+    {
+        $db = $this->db();
+        $db->exec('ALTER TABLE products ADD COLUMN base_cost NUMERIC');
+        $result = (new ProductQuickAddService($db))->create(['kind' => 'product', 'name' => 'Bark mulch', 'price' => '', 'cost' => '12.345']);
+        $this->assertTrue($result['ok']);
+        $this->assertSame('Added "Bark mulch" to products.', $result['message']);
+        $row = $db->query('SELECT base_price, base_cost FROM products')->fetch();
+        $this->assertEquals(0, $row['base_price']);
+        $this->assertEquals(12.35, $row['base_cost']);
+    }
+
+    public function test_a_service_still_needs_a_price_and_ignores_cost(): void
+    {
+        $db = $this->db();
+        $db->exec('ALTER TABLE products ADD COLUMN base_cost NUMERIC');
+        $service = new ProductQuickAddService($db);
+        $this->assertSame('Enter a price of 0 or more.', $service->create(['name' => 'Visit', 'price' => ''])['message']);
+        $this->assertTrue($service->create(['name' => 'Visit', 'price' => 30, 'cost' => 5])['ok']);
+        $this->assertNull($db->query('SELECT base_cost FROM products')->fetchColumn());
+    }
+
+    public function test_product_rejects_a_bad_cost_and_names_itself_in_the_name_error(): void
+    {
+        $db = $this->db();
+        $service = new ProductQuickAddService($db);
+        $this->assertSame('A product needs a name.', $service->create(['kind' => 'product', 'name' => ' '])['message']);
+        $this->assertSame('Enter a cost of 0 or more.', $service->create(['kind' => 'product', 'name' => 'Soil', 'cost' => '-2'])['message']);
+        $this->assertSame(0, (int)$db->query('SELECT COUNT(*) FROM products')->fetchColumn());
+    }
 }
