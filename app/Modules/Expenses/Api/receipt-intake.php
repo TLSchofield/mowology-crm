@@ -261,7 +261,8 @@ try {
     $jobId = isset($_POST['job_id']) && $_POST['job_id'] !== '' ? (int)$_POST['job_id'] : null;
 
     $intakeService = new ReceiptIntakeService(getDB());
-    $result = $intakeService->intake((int)$user['id'], $_FILES['receipt_photo'] ?? [], $lat, $lng, $jobId);
+    $result = $intakeService->intake((int)$user['id'], $_FILES['receipt_photo'] ?? [], $lat, $lng, $jobId, null,
+        isset($_POST['captured_at']) && $_POST['captured_at'] !== '' ? (string)$_POST['captured_at'] : null);
 
     if (!empty($result['http_code']) && $result['http_code'] !== 200) {
         http_response_code($result['http_code']);

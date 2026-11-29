@@ -35,9 +35,9 @@ class ReceiptCaptureService
                                 ?callable $mayUseVisit = null)
     {
         $this->db = $db;
-        $this->intake = $intake ?? function (int $userId, array $file, ?float $lat, ?float $lng, ?array $deviceOcr = null): array {
+        $this->intake = $intake ?? function (int $userId, array $file, ?float $lat, ?float $lng, ?array $deviceOcr = null, ?string $capturedAt = null): array {
             require_once APP_ROOT . '/Modules/Expenses/Services/ReceiptIntakeService.php';
-            return (new ReceiptIntakeService($this->db))->intake($userId, $file, $lat, $lng, null, $deviceOcr);
+            return (new ReceiptIntakeService($this->db))->intake($userId, $file, $lat, $lng, null, $deviceOcr, $capturedAt);
         };
         $this->gate = $gate;
         $this->anomaly = $anomaly ?? function (array $data): array {
@@ -78,6 +78,8 @@ class ReceiptCaptureService
             'lat'      => $lat,
             'lng'      => $lng,
         ];
+        // When the phone took the photo (its own clock), for the at-purchase GPS test; absent for older app versions.
+        if (!empty($post['captured_at'])) $fields['captured_at'] = (string)$post['captured_at'];
         // The phone's own text read, when it sent one (DeviceOcrCompare.php); absent for older app versions.
         if (!empty($post['client_ocr_text'])) {
             require_once APP_ROOT . '/Services/Receipts/DeviceOcrCompare.php';
@@ -194,7 +196,7 @@ class ReceiptCaptureService
                 }
             }
 
-            $res = ($this->intake)($userId, $file, $crew['lat'], $crew['lng'], $crew['device_ocr'] ?? null);
+            $res = ($this->intake)($userId, $file, $crew['lat'], $crew['lng'], $crew['device_ocr'] ?? null, $crew['captured_at'] ?? null);
             if (empty($res['success'])) {
                 $code = (int)($res['http_code'] ?? 500);
                 return ['http' => $code >= 400 ? $code : 500, 'body' => ['success' => false, 'error' => (string)($res['error'] ?? 'Upload failed')]];

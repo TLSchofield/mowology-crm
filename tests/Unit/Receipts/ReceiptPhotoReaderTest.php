@@ -1,0 +1,184 @@
+<?php
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+require_once dirname(__DIR__, 3) . '/app/Services/Receipts/ReceiptReadCrossCheck.php';
+require_once dirname(__DIR__, 3) . '/app/Services/Receipts/ReceiptIntakeRules.php';
+require_once dirname(__DIR__, 3) . '/app/Modules/Expenses/Services/ReceiptParserScoreService.php';
+require_once dirname(__DIR__, 3) . '/app/Modules/ChiefOfStaff/Services/PennyBriefAdapter.php';
+
+/** The photo reader: request, cleaning, overlay, free checks, escalation, and the scorecard's live-reader line. */
+final class ReceiptPhotoReaderTest extends TestCase
+{
+    private const BLOCK = ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => 'AAAA']];
+
+    private function reply(array $fields, int $in = 1500, int $out = 700): array
+    {
+        return ['code' => 200, 'body' => json_encode([
+            'stop_reason' => 'end_turn', 'usage' => ['input_tokens' => $in, 'output_tokens' => $out],
+            'content' => [['type' => 'text', 'text' => json_encode($fields)]],
+        ])];
+    }
+
+    private function good(array $over = []): array
+    {
+        return $over + ['vendor' => 'Acme Supply', 'vendor_gst_number' => '123456789RT0001', 'vendor_phone' => '604-555-0100',
+            'date' => date('Y-m-d'), 'subtotal' => 100.0, 'gst' => 5.0, 'pst' => 7.0, 'total' => 112.0, 'payment_method' => 'debit',
+            'card_last4' => '1234', 'items' => [['name' => 'Widget', 'quantity' => 2, 'line_total' => 100.0]]];
+    }
+
+    public function testReadsPhotoAndSendsOnlyTheImage(): void
+    {
+        $seen = null;
+        $r = ReceiptPhotoReader::read('', null, ['block' => self::BLOCK, 'transport' => function (array $body) use (&$seen) {
+            $seen = $body;
+            return $this->reply($this->good());
+        }]);
+        $this->assertTrue($r['ok']);
+        $this->assertSame('claude-haiku-5-5', $seen['model']);
+        $this->assertSame('image', $seen['messages'][0]['content'][0]['type']);
+        $this->assertSame(112.0, $r['fields']['total']);
+        $this->assertGreaterThan(0.0, $r['cost_usd']);
+        $this->assertStringNotContainsString('lat', json_encode($seen['messages']));
+    }
+
+    public function testNoImageBlockAndDailyCapFailSoftly(): void
+    {
+        $r = ReceiptPhotoReader::read('/nope.jpg', null, ['transport' => fn() => $this->reply($this->good())]);
+        $this->assertFalse($r['ok']);
+        $this->assertSame('no_image_block', $r['error']);
+        $r = ReceiptPhotoReader::read('', null, ['block' => self::BLOCK, 'capTaker' => fn() => false, 'transport' => fn() => $this->reply($this->good())]);
+        $this->assertSame('daily_cap', $r['error']);
+        $r = ReceiptPhotoReader::read('', null, ['block' => self::BLOCK, 'transport' => fn() => ['code' => 500, 'body' => '']]);
+        $this->assertSame('api_error_500', $r['error']);
+    }
+
+    public function testCleanDropsImpossibleValues(): void
+    {
+        $c = ReceiptPhotoReader::clean($this->good(['date' => '2026-13-45', 'card_last4' => '12', 'payment_method' => 'cheque', 'total' => 'abc',
+            'items' => [['name' => 'ok', 'quantity' => 0, 'line_total' => 5], ['name' => '', 'quantity' => 1, 'line_total' => 5], ['name' => 'huge', 'quantity' => 1, 'line_total' => 9999999]]]));
+        $this->assertNull($c['date']);
+        $this->assertNull($c['card_last4']);
+        $this->assertNull($c['payment_method']);
+        $this->assertNull($c['total']);
+        $this->assertCount(1, $c['items']);
+        $this->assertSame(1.0, $c['items'][0]['quantity']);
+        $this->assertNull(ReceiptPhotoReader::clean($this->good(['date' => '2099-01-01']))['date']);
+    }
+
+    public function testOverlayModelWinsAndEmptyFieldKeepsRulesValue(): void
+    {
+        $rules = ['total' => '99.00', 'subtotal' => null, 'gst' => '1.00', 'pst' => null, 'date' => '2026-01-02', 'vendor_hint' => 'ACM', 'payment_method' => 'cash', 'card_last4' => null, 'line_items' => []];
+        $f = ReceiptPhotoReader::clean($this->good(['date' => null, 'pst' => null]));
+        $o = ReceiptPhotoReader::overlay($rules, $f, 'claude-haiku-5-5');
+        $this->assertSame('112.00', $o['total']);
+        $this->assertSame('100.00', $o['subtotal']);
+        $this->assertSame('2026-01-02', $o['date'], 'the model left the date empty: the rules date stays');
+        $this->assertSame('Acme Supply', $o['vendor_hint']);
+        $this->assertSame('99.00', $o['rules_read']['total']);
+        $this->assertSame('photo_model', $o['reader']);
+        $this->assertSame('100.00', $o['line_items'][0]['line_total']);
+        $this->assertStringContainsString('GST 123456789RT0001', ReceiptPhotoReader::identityText($f));
+    }
+
+    public function testSumsPassNoSecondRead(): void
+    {
+        $calls = [];
+        $r = ReceiptReadCrossCheck::readChecked('', null, ['total' => '112.00'], ['block' => self::BLOCK, 'transport' => function (array $b) use (&$calls) {
+            $calls[] = $b['model'];
+            return $this->reply($this->good());
+        }]);
+        $this->assertSame(['claude-haiku-5-5'], $calls);
+        $this->assertSame('ok', $r['check']['arith']);
+        $this->assertSame('agree', $r['check']['rules_total']);
+        $this->assertFalse($r['escalated']);
+    }
+
+    public function testSumsFailEscalateToOpusAndPassingReadWins(): void
+    {
+        $calls = [];
+        $r = ReceiptReadCrossCheck::readChecked('', null, ['total' => '112.00'], ['block' => self::BLOCK, 'transport' => function (array $b) use (&$calls) {
+            $calls[] = $b['model'];
+            return $this->reply($b['model'] === 'claude-opus-5-5' ? $this->good() : $this->good(['total' => 12.0]));
+        }]);
+        $this->assertSame(['claude-haiku-5-5', 'claude-opus-5-5'], $calls);
+        $this->assertTrue($r['escalated']);
+        $this->assertSame(112.0, $r['fields']['total']);
+        $this->assertSame(12.0, $r['first']['total']);
+        $this->assertSame('claude-opus-5-5', $r['model']);
+    }
+
+    public function testStillFailingSumsKeepFirstReadAndFlagIt(): void
+    {
+        $r = ReceiptReadCrossCheck::readChecked('', null, [], ['block' => self::BLOCK, 'transport' => fn() => $this->reply($this->good(['total' => 12.0]))]);
+        $this->assertTrue($r['escalated']);
+        $this->assertContains('sums_do_not_add_up', $r['check']['flags']);
+        $this->assertSame('claude-haiku-5-5', $r['model']);
+    }
+
+    public function testUntestableSumsEscalateOnlyWhenRulesDisagree(): void
+    {
+        $f = $this->good(['subtotal' => null]);
+        $this->assertFalse(ReceiptReadCrossCheck::shouldEscalate($f, ReceiptReadCrossCheck::check($f, ['total' => '112.00'])));
+        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($f, ReceiptReadCrossCheck::check($f, ['total' => '40.00'])));
+        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($this->good(['total' => null]), ['arith' => 'untestable', 'rules_total' => 'none']));
+    }
+
+    public function testSlowFirstReadGetsNoSecondRead(): void
+    {
+        $n = 0;
+        $r = ReceiptReadCrossCheck::readChecked('', null, [], ['block' => self::BLOCK, 'escalate_max_ms' => -1, 'transport' => function () use (&$n) {
+            $n++;
+            return $this->reply($this->good(['total' => 12.0]));
+        }]);
+        $this->assertSame(1, $n);
+        $this->assertContains('escalation_skipped_slow', $r['flags_extra']);
+    }
+
+    public function testCapturedAtNormalisation(): void
+    {
+        $now = strtotime('2026-11-28 12:00:00');
+        $this->assertSame(date('Y-m-d H:i:s', $now - 60), ReceiptIntakeRules::normalizeCapturedAt((string)($now - 60), $now));
+        $this->assertSame(date('Y-m-d H:i:s', $now - 60), ReceiptIntakeRules::normalizeCapturedAt((string)(($now - 60) * 1000), $now));
+        $this->assertNotNull(ReceiptIntakeRules::normalizeCapturedAt(gmdate('c', $now - 3600), $now));
+        $this->assertNull(ReceiptIntakeRules::normalizeCapturedAt((string)($now + 7200), $now), 'future = wrong clock');
+        $this->assertNull(ReceiptIntakeRules::normalizeCapturedAt((string)($now - 90 * 86400), $now));
+        $this->assertNull(ReceiptIntakeRules::normalizeCapturedAt('garbage', $now));
+        $this->assertNull(ReceiptIntakeRules::normalizeCapturedAt(null, $now));
+    }
+
+    public function testVendorNameMatchAndLiveScore(): void
+    {
+        $this->assertTrue(ReceiptParserScoreService::vendorNameMatches('HOME DEPOT #7012', 'Home Depot'));
+        $this->assertTrue(ReceiptParserScoreService::vendorNameMatches('Dollarama', 'Dollarama Inc', ''));
+        $this->assertTrue(ReceiptParserScoreService::vendorNameMatches('WorkSafe BC Claims', 'Compensation Board', 'worksafe bc, wcb'));
+        $this->assertFalse(ReceiptParserScoreService::vendorNameMatches('WCB', 'Worksafe', 'worksafe bc, wcb'), 'a read under 4 letters never matches');
+    }
+
+    public function testLiveScoreCountsOnlyReadReceipts(): void
+    {
+        $rows = [
+            ['total' => '112.00', 'amount' => '100.00', 'gst_amount' => '5.00', 'pst_amount' => '7.00', 'expense_date' => date('Y-m-d'), 'vendor_name' => 'Acme Supply',
+             'live_read' => $this->good(), 'live_escalated' => 1, 'live_cost_usd' => 0.02],
+            ['total' => '50.00', 'amount' => '50.00', 'gst_amount' => '0.00', 'pst_amount' => '0.00', 'expense_date' => '2026-01-01', 'vendor_name' => 'Other', 'live_read' => null, 'live_cost_usd' => 0],
+            ['total' => '9.00', 'amount' => '9.00', 'expense_date' => '2026-01-01'],   // never read by the model: not counted
+        ];
+        $s = ReceiptParserScoreService::scoreLive($rows);
+        $this->assertSame(2, $s['receipts']);
+        $this->assertSame(1, $s['failed']);
+        $this->assertSame(1, $s['escalated']);
+        $this->assertSame(['right' => 1, 'of' => 2], $s['total']);
+        $this->assertSame(['right' => 1, 'of' => 2], $s['vendor']);
+    }
+
+    public function testBriefLineWaitsForTenReadsThenShowsTheBaseline(): void
+    {
+        $this->assertSame('', PennyBriefAdapter::liveReaderLine(['live_receipts' => 9, 'live_total_of' => 9, 'live_total_right' => 9]));
+        $line = PennyBriefAdapter::liveReaderLine(['live_receipts' => 20, 'live_total_of' => 20, 'live_total_right' => 19, 'live_vendor_of' => 20, 'live_vendor_right' => 18, 'live_failed' => 1]);
+        $this->assertStringContainsString('95.0%', $line);
+        $this->assertStringContainsString('old reader 74.1%', $line);
+        $this->assertStringContainsString('90.0%', $line);
+        $this->assertStringContainsString('1 reads failed', $line);
+    }
+}

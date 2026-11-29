@@ -38,7 +38,9 @@ class LlmFenceAndCatalogTest extends TestCase
     {
         $this->assertSame('claude-sonnet-5-5', ModelCatalog::id('sonnet'));
         $this->assertSame('claude-some-new-model', ModelCatalog::id('claude-some-new-model'));
-        $this->assertEqualsWithDelta(0.006, ModelCatalog::cost('claude-sonnet-5-5', 1000, 200), 1e-9);
+        $this->assertEqualsWithDelta(0.004, ModelCatalog::cost('claude-sonnet-5-5', 1000, 200), 1e-9);
+        $this->assertSame('claude-haiku-5-5', ModelCatalog::id('haiku'));
+        $this->assertEqualsWithDelta(0.0002, ModelCatalog::cost('claude-haiku-5-5', 1000, 200), 1e-9);
         $this->assertEqualsWithDelta(0.004 + 0.004, ModelCatalog::cost('claude-opus-5-5', 1000, 200), 1e-9);
         $this->assertNull(ModelCatalog::cost('claude-unknown', 1, 1));
     }
