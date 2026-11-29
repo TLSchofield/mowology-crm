@@ -10,7 +10,7 @@ Walked so far: splash, create login, password, email code, terms/quiet hours, co
 4. Quiet hours: good (four plain choices, one suggested). The step list makes it feel long (six steps plus Review); good as a goal-gradient, keep it.
 5. Company, Books, Accountant: clear, one decision each. Books step only introduces Penny (fine). Accountant "Not now" shows a dash, good.
 6. Setup finish: the checklist ends with no moment of arrival (Peak-End). Add one warm line and go straight to the next step, not a blank list plus a hint.
-7. Kaname hint bubble: its tail and pulse rings sit on the Kaname icon and the icon turns gold with a dark glyph (Tim, 2026-11-28). Place the bubble clear of the icon; keep the icon legible.
+7. Kaname hint label: it covers part of the Kaname icon (Tim, 2026-11-28). Place the label clear of the icon. (Claude's own observation, not Tim's: the tail and pulse rings also sit on the icon, and the icon turned gold with a dark glyph.)
 8. "You're set up, Sam" card: copy says "photograph a receipt. Tap Receipts", main button says "Add my first job", and there is no bubble on Receipts, only a faint ring (Tim, 2026-11-28). One goal per screen (Hick): main button "Photograph a receipt" going to Receipts, "Later" stays; same bubble style on Receipts, clear of the icon.
 9. "You leave every yard spotless." is landscaping wording on a business that never said its trade (house rule: no trade words). Use neutral copy or ask the trade at sign-up.
 10. Receipts first use: Penny intro is strong (says what she will ask after receipt 1 and 3). The empty state repeats it; trim one of the two lines.
