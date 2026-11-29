@@ -245,14 +245,14 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertNull(ReceiptPhotoReader::cleanBlock('/no/such/file.jpg'));
     }
 
-    public function testEngineIsOffUnlessTheSettingSaysModel(): void
+    public function testEngineIsOnUnlessTheSettingSaysRules(): void
     {
-        $this->assertSame('rules', ReceiptPhotoReader::engine(null));
+        $this->assertSame('model', ReceiptPhotoReader::engine(null));
         $db = new PDO('sqlite::memory:');
-        $this->assertSame('rules', ReceiptPhotoReader::engine($db), 'no ops_settings table: off');
+        $this->assertSame('model', ReceiptPhotoReader::engine($db), 'no ops_settings table: on');
         $db->exec("CREATE TABLE ops_settings (setting_key TEXT, setting_value TEXT)");
-        $this->assertSame('rules', ReceiptPhotoReader::engine($db), 'unset: off');
-        $db->exec("INSERT INTO ops_settings VALUES ('receipt_reader_engine', 'model')");
-        $this->assertSame('model', ReceiptPhotoReader::engine($db));
+        $this->assertSame('model', ReceiptPhotoReader::engine($db), 'unset: on');
+        $db->exec("INSERT INTO ops_settings VALUES ('receipt_reader_engine', 'rules')");
+        $this->assertSame('rules', ReceiptPhotoReader::engine($db), 'rules = the old reader only');
     }
 }
