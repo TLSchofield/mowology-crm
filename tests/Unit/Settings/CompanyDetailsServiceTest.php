@@ -129,7 +129,7 @@ class CompanyDetailsServiceTest extends TestCase
     public function test_the_open_shape_is_the_form_shape(): void
     {
         $q = array_column((new OwnerQuestionService($this->db()))->open(), null, 'key')['company_details'];
-        $this->assertSame(['key', 'title', 'body', 'multi', 'choices', 'form', 'confirm_label', 'answer'], array_keys($q));
+        $this->assertSame(['key', 'title', 'body', 'multi', 'choices', 'form', 'confirm_label', 'answer', 'optional'], array_keys($q));
         $this->assertSame([], $q['choices']);
         $this->assertSame('Looks right', $q['confirm_label']);
         $this->assertSame(['mode' => 'question_answer', 'key' => 'company_details', 'values' => true], $q['answer']);
