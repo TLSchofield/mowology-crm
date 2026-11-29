@@ -64,3 +64,13 @@ Why Money was missing: the app's crash-loop breaker had tripped (five force-stop
 31. A new business sees "GST summary, Q4 2026" with $0.00 rows and "Meals ITC limited to 50%: -$0.00". Show blocks only once they have figures (matches the plan's "prime items only"); hide the meals line at zero.
 32. First-use tip style: Money uses the dark bubble with "Tap to close", Schedule/Kaname/Receipts use white cards with Not now / Got it. Pick one.
 Not shown on a business with no invoices: sales, owed, invoices blocks (correct, as designed). Needs a business with invoices to walk them (Mowology is read-only for this; use samtest test data if wanted).
+
+## Round 4: Laws of UX on the Penny banner and page (live tablet, 2026-11-29). All to be fixed; none optional.
+33. Banner button says "Review", the same word as the receipt rows' "Check ›" screen; it opens a question. Say "Answer". (Jakob, Tesler)
+34. Banner "Penny has 1 question" sits above two receipt rows and reads as about them; it is about how you pay. Name the topic. (Postel)
+35. Banner × is 14 px wide (about 70 px from Review) and dismisses an unanswered question. Make it 44 px or remove it. (Fitts)
+36. Tapping Review on Receipts lands on the Kaname tab; Back goes to Kaname's search page, not Receipts. Back must return to where the owner came from. Seen once, repeat to confirm. (Jakob, mental model)
+37. Penny page names Penny twice (bar title and "Penny · Bookkeeper"). Keep one. (Occam)
+38. Intro card with Close pushes the question to mid-screen; collapse after first view. (Cognitive load, Hick)
+39. Six toggles run past the fold ("I paid it myself" cut off) and no Save is visible. Pin a Save button. (Zeigarnik, Goal-gradient)
+40. Six equal toggles: show the common three first, "More" for the rest. Question body leads with the benefit and has a Not now. Keep optional setup questions out of any urgent needs-you count. (Hick, Tesler)
