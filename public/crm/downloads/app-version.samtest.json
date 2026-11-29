@@ -33,9 +33,7 @@
     "native_quiet_choice": true,
     "native_time_carousel": true,
     "welcome_headline": "Hello {first}. Welcome to Ittai.",
-    "welcome_body": "Ittai leaves your books the same.
-
-Your first step: photograph a receipt. Tap Receipts.",
+    "welcome_body": "Ittai leaves your books the same.\n\nYour first step: photograph a receipt. Tap Receipts.",
     "receipt_steady": true,
     "receipt_auto_shoot": true,
     "receipt_doc_scanner": false
