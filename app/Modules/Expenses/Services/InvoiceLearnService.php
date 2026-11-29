@@ -51,7 +51,7 @@ class InvoiceLearnService
      */
     public function submit(int $userId, string $clientKey, array $files): array
     {
-        if (!$this->ready()) return ['success' => false, 'error' => 'Invoice reading needs migration 1464.', 'http_code' => 503];
+        if (!$this->ready()) return ['success' => false, 'error' => 'Invoice reading needs migration 1465.', 'http_code' => 503];
         // The key is the phone's own opaque id for this invoice: kept exactly or refused (never trimmed into another invoice's key).
         // No key = a one-off upload with a key of its own.
         if ($clientKey === '') $clientKey = 'srv-' . bin2hex(random_bytes(10));

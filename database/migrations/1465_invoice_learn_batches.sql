@@ -1,4 +1,4 @@
--- Migration 1464 (2026-11-29): "Snap an invoice" — Penny reads an invoice the owner already has (a supplier's or one they issued).
+-- Migration 1465 (2026-11-29): "Snap an invoice" — Penny reads an invoice the owner already has (a supplier's or one they issued).
 -- One row per photographed/uploaded invoice (1-6 pages). It is REFERENCE DATA ONLY: nothing here is an invoice, a payment or income,
 -- and it never touches the ledger. result_json holds what the reader found (services/products, identity, clients seen, taxes);
 -- kept_json holds what the owner kept when they confirmed. client_key makes a retried upload (no signal, then signal) one row.
