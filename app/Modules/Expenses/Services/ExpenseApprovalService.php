@@ -57,7 +57,7 @@ class ExpenseApprovalService
             throw new Exception('Expense ID required');
         }
 
-        $check = $this->db->prepare("SELECT id, status, created_by FROM expenses WHERE id = ?");
+        $check = $this->db->prepare("SELECT id, status, created_by, expense_date FROM expenses WHERE id = ?");
         $check->execute([$expenseId]);
         $expense = $check->fetch(PDO::FETCH_ASSOC);
         if (!$expense) {
@@ -84,6 +84,16 @@ class ExpenseApprovalService
         // in receipt-actions.php only ever carries ['id' => ...].
         if ($this->selfApprovalBlocked((int)$expense['created_by'], (int)$currentUser['id'])) {
             throw new Exception('Cannot approve your own expense');
+        }
+
+        // A receipt dated in a period this business has closed is never booked again (Tim, 2026-11-28): approving it asks first
+        // ("That year is already filed. File it without booking it again?"; code closed_period, nothing changed). Once the person
+        // says yes ($opts['file_if_closed'], the apps send confirm_file=1) the same approve routes to fileAsBooked: the data is
+        // stored and learned from exactly as an approval would, and NOTHING is posted.
+        if (in_array((string)($expense['status'] ?? ''), ['draft', 'pending_approval'], true)
+            && ClosedBooks::isClosed(ClosedBooks::before($this->db), $expense['expense_date'] ?? '')) {
+            if (empty($opts['file_if_closed'])) throw new ClosedPeriodException(ClosedBooks::fileQuestion());
+            return ['filed' => true] + $this->fileAsBooked($expenseId, $currentUser, ['learn_baseline' => $opts['learn_baseline'] ?? null]);
         }
 
         // Through the expense gate: the audited 'approve' transition. Approval is the moment
@@ -196,9 +206,12 @@ class ExpenseApprovalService
      * @param array $currentUser Must include 'id'.
      * @return array ['success' => true, 'approved' => int[], 'failed' => [['id' => int, 'error' => string], ...]]
      */
-    public function approveBatch(array $expenseIds, array $currentUser): array
+    public function approveBatch(array $expenseIds, array $currentUser, array $opts = []): array
     {
-        return $this->runBatch($expenseIds, fn(int $id) => $this->approve($id, $currentUser));
+        // $opts['file_ids'] = the ids the person confirmed "file it" for; any other closed-period id in the list is asked, not filed.
+        $confirmed = array_flip(array_map('intval', (array)($opts['file_ids'] ?? [])));
+        unset($opts['file_ids']);
+        return $this->runBatch($expenseIds, fn(int $id) => $this->approve($id, $currentUser, $opts + ['file_if_closed' => isset($confirmed[$id])]));
     }
 
     /**

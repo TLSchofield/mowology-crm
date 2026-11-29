@@ -90,6 +90,12 @@ final class ClosedBooks
         return 'This receipt is dated ' . $shown . ', in a period that is closed.';
     }
 
+    /** What approving a receipt in a closed period asks (the apps show it and, on yes, resend with confirm_file=1). Pure. */
+    public static function fileQuestion(): string
+    {
+        return 'That year is already filed. File it without booking it again?';
+    }
+
     /** What a refused save or approve tells the phones next to the message, so an app can offer "File for the record". */
     public const REFUSAL_CODE = 'closed_period';
 

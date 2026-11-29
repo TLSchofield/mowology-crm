@@ -61,7 +61,7 @@ try {
                 echo json_encode(['success' => false, 'error' => 'Permission denied: expenses.approve required']);
                 exit;
             }
-            $result = (new ExpenseApprovalService($db))->approve($expenseId, $currentUser, ['source' => 'ios_receipt_actions']);
+            $result = (new ExpenseApprovalService($db))->approve($expenseId, $currentUser, ['source' => 'ios_receipt_actions', 'file_if_closed' => !empty($input['confirm_file'])]);
             echo json_encode($result);
             break;
 
@@ -86,7 +86,7 @@ try {
                 echo json_encode(['success' => false, 'error' => 'Permission denied: expenses.approve required']);
                 exit;
             }
-            $result = (new ExpenseApprovalService($db))->approveBatch($input['expense_ids'] ?? [], $currentUser);
+            $result = (new ExpenseApprovalService($db))->approveBatch($input['expense_ids'] ?? [], $currentUser, ['file_ids' => (array)($input['confirm_file_ids'] ?? [])]);
             echo json_encode($result);
             break;
 

@@ -1350,7 +1350,7 @@ function handleApprove(PDO $db, ?array $input, array $user): void
 
     require_once APP_ROOT . '/Modules/Expenses/Services/ExpenseApprovalService.php';
     $id = (int)($input['id'] ?? 0);
-    $result = (new ExpenseApprovalService($db, expenseGate($db)))->approve($id, $user, ['source' => 'desktop_approval']);
+    $result = (new ExpenseApprovalService($db, expenseGate($db)))->approve($id, $user, ['source' => 'desktop_approval', 'file_if_closed' => !empty($input['confirm_file'])]);
     // Penny's waiting read of it is decided too (her track record counts it), and a corrected field
     // redoes the vendor's other waiting reads — as on her card, after the page has its answer.
     $redo = [];
@@ -1407,7 +1407,7 @@ function handleBatchApprove(PDO $db, ?array $input, array $user): void
     }
 
     require_once APP_ROOT . '/Modules/Expenses/Services/ExpenseApprovalService.php';
-    $result = (new ExpenseApprovalService($db))->approveBatch($input['expense_ids'] ?? [], $user);
+    $result = (new ExpenseApprovalService($db))->approveBatch($input['expense_ids'] ?? [], $user, ['file_ids' => (array)($input['confirm_file_ids'] ?? [])]);
     echo json_encode($result);
 }
 
