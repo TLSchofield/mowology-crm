@@ -620,7 +620,7 @@ class ReceiptIntakeService
         if (($parsed['reader'] ?? '') === 'photo_model' && !empty($suggestions['vendor_id']) && empty($suggestions['vendor_gst_exempt'])
             && empty($parsed['taxes_unread']) && (float)($parsed['gst'] ?? 0) <= 0 && (float)($parsed['pst'] ?? 0) <= 0
             && $this->vendorNormallyTaxed((int)$suggestions['vendor_id'])) {
-            $parsed['reader_notes'][] = 'Check the taxes: ' . (($suggestions['vendor_name'] ?? '') !== '' ? $suggestions['vendor_name'] : 'this vendor') . ' normally charges tax, but none was read.';
+            $parsed['reader_notes'][] = (($suggestions['vendor_name'] ?? '') !== '' ? $suggestions['vendor_name'] : 'This vendor') . ' normally charges tax, but none was read. Check the receipt.';
             $parsed['reader_flags'][] = 'vendor_tax_check';
         }
         $gstValidation = !empty($parsed) ? validateGstMath($parsed) : null;
@@ -629,11 +629,10 @@ class ReceiptIntakeService
         if (!empty($parsed['reader_notes'])) {
             $base = is_array($gstValidation) ? $gstValidation : ['expected_total' => '0.00', 'actual_total' => '0.00', 'diff' => '0.00'];
             $gstValidation = ['valid' => false, 'message' => trim((empty($base['valid']) ? (string)($base['message'] ?? '') . ' ' : '') . implode(' ', $parsed['reader_notes']))] + $base;
-            foreach (['total' => 'Check the total', 'date' => 'Check the date', 'gst' => 'Check the taxes'] as $fld => $needle) {
-                foreach ($parsed['reader_notes'] as $note) {
-                    if (strpos($note, $needle) === 0) $fieldConfidences[$fld] = 0.3;
-                }
-            }
+            // Which field's badge drops: by the reader's own flags (ReceiptCaptureService::readerFlagCodes), not by the wording of the text.
+            require_once __DIR__ . '/ReceiptCaptureService.php';
+            $byCode = ['TOTAL_CHECK' => 'total', 'DATE_CHECK' => 'date', 'TAXES_NOT_READ' => 'gst'];
+            foreach (ReceiptCaptureService::readerFlagCodes($parsed) as $code) $fieldConfidences[$byCode[$code]] = 0.3;
         }
 
         // The owner's usual way of paying fills a method the reader did not find (never overwrites one it read).

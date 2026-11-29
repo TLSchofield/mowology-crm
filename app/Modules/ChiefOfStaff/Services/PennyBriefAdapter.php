@@ -174,12 +174,12 @@ class PennyBriefAdapter
         $tOf = (int)($run['live_total_of'] ?? 0);
         if ($n < 10 || $tOf <= 0) return '';
         $t = 100 * (int)($run['live_total_right'] ?? 0) / $tOf;
-        $line = ' Photo reader: totals right on ' . number_format($t, 1) . '% of ' . $tOf . ' (old reader ' . number_format(self::OLD_READER_TOTAL_PCT, 1) . '%)';
+        $line = ' Reading from the photo, Penny gets the total right on ' . number_format($t, 1) . '% of ' . $tOf . ' receipts (was ' . number_format(self::OLD_READER_TOTAL_PCT, 1) . '% before)';
         $vOf = (int)($run['live_vendor_of'] ?? 0);
         if ($vOf > 0) {
-            $line .= ', vendor names ' . number_format(100 * (int)($run['live_vendor_right'] ?? 0) / $vOf, 1) . '% (old ' . number_format(self::OLD_READER_VENDOR_PCT, 1) . '%)';
+            $line .= ', vendor names ' . number_format(100 * (int)($run['live_vendor_right'] ?? 0) / $vOf, 1) . '% (was ' . number_format(self::OLD_READER_VENDOR_PCT, 1) . '%)';
         }
-        if ((int)($run['live_failed'] ?? 0) > 0) $line .= ', ' . (int)$run['live_failed'] . ' reads failed';
+        if ((int)($run['live_failed'] ?? 0) > 0) $line .= ', ' . (int)$run['live_failed'] . ' could not be read';
         return $line . '.';
     }
 
