@@ -51,6 +51,16 @@ try {
     if ($method === 'GET') {
         $gm = (string)($_GET['mode'] ?? '');
         if ($gm === 'list') { echo json_encode(['ok' => true, 'items' => $eq->phoneList()]); exit; }   // iPhone list/edit (2026-10-14)
+        if ($gm === 'detail') {   // the machine's care and cost, read-only: what the web page shows, trimmed for the phone
+            $d = $eq->detail((int)($_GET['id'] ?? 0));
+            if ($d === null) { http_response_code(404); echo json_encode(['ok' => false, 'error' => 'That machine is not in equipment.']); exit; }
+            $item = $d['item'];
+            echo json_encode(['ok' => true, 'id' => (int)$item['id'], 'name' => (string)($item['name'] ?? ''), 'hours' => $d['hours'], 'intervals' => $d['intervals'],
+                              'log' => array_map(fn($l) => ['task' => (string)($l['task'] ?? ''), 'done_on' => (string)($l['done_on'] ?? ''), 'note' => (string)($l['note'] ?? ''),
+                                                              'receipt_total' => isset($l['receipt_total']) ? (float)$l['receipt_total'] : null, 'vendor' => (string)($l['vendor_name_raw'] ?? '')], array_slice($d['log'], 0, 20)),
+                              'cost' => ['year' => $d['cost']['year'], 'own_total' => $d['cost']['own_total'], 'share' => $d['cost']['share'], 'total' => $d['cost']['total'], 'units' => $d['cost']['units'], 'tag' => $d['cost']['tag']]]);
+            exit;
+        }
         if ($gm !== 'options') { http_response_code(400); echo json_encode(['ok' => false, 'error' => 'Unknown mode']); exit; }
         echo json_encode(['ok' => true] + $eq->formOptions());
         exit;

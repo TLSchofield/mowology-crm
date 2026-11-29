@@ -11,6 +11,8 @@
  *                 otto {items[≤12]: {id, key, kind, priority, text, detail, url, subject_id, propose{}, pin?{lat,lng}},
  *                       total, autolog {line, n, minutes, rows[{id, day, kind, address, minutes, start, end, …}]}|null,
  *                       review_url} | null   (jobs.edit; the web card's otto.php?mode=suggestions — added 2026-10-08)
+ * GET  ?mode=otto_review                              Every open suggestion (≤200, same row shape as otto.items + address/city on pin and
+ *                                                       border kinds) — the phone's "everything Otto has noticed" (jobs.edit, read-only).
  * POST {mode: 'otto_decide', suggestion_id, choice, …}  Otto's buttons — OttoActionService::decide, exactly the web
  *                                                       card's otto.php {mode: decide} (jobs.edit).
  * POST {mode: 'otto_undo_auto', id}                     Undo a contract visit Otto logged by himself (jobs.edit).
@@ -83,7 +85,7 @@ function tmDropReady(PDO $db, string $key): void
     }
 }
 
-function tmOttoDesk(PDO $db, array $jwtUser): ?array
+function tmOttoDesk(PDO $db, array $jwtUser, int $limit = 12, bool $withAddress = false): ?array
 {
     if (!jwtUserHasPermission($jwtUser, 'jobs.edit')) return null;
     try {
@@ -93,7 +95,7 @@ function tmOttoDesk(PDO $db, array $jwtUser): ?array
         if (!$desk->ready()) return null;
         $items = array_values(array_filter($desk->current(true), fn($i) => ($i['sid'] ?? null) !== null));
         $total = count($items);
-        $items = array_slice($items, 0, 12);
+        $items = array_slice($items, 0, max(1, $limit));
 
         // "pin X m off": where the pin is now (the item carries where the crews work).
         $pinIds = [];
@@ -108,6 +110,19 @@ function tmOttoDesk(PDO $db, array $jwtUser): ?array
             }
         }
 
+        // The review list only: the address of a property-subject item, so the phone can look at it in Maps (read-only).
+        $props = [];
+        if ($withAddress) {
+            $propIds = [];
+            foreach ($items as $i) if (($i['subject_type'] ?? 'property') === 'property' && in_array($i['kind'] ?? '', ['no_pin', 'pin_off', 'default_border', 'border_overlap'], true)) $propIds[] = (int)($i['subject_id'] ?? 0);
+            $propIds = array_values(array_filter(array_unique($propIds)));
+            if ($propIds) {
+                $s = $db->prepare('SELECT id, address, city FROM properties WHERE id IN (' . implode(',', array_fill(0, count($propIds), '?')) . ')');
+                $s->execute($propIds);
+                foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $p) $props[(int)$p['id']] = ['address' => (string)$p['address'], 'city' => (string)($p['city'] ?? '')];
+            }
+        }
+
         $out = [];
         foreach ($items as $i) {
             $row = [
@@ -117,6 +132,7 @@ function tmOttoDesk(PDO $db, array $jwtUser): ?array
                 'propose' => (object)($i['propose'] ?? []),
             ];
             if (($i['kind'] ?? '') === 'pin_off' && isset($pins[(int)($i['subject_id'] ?? 0)])) $row['pin'] = $pins[(int)$i['subject_id']];
+            if ($withAddress && isset($props[(int)($i['subject_id'] ?? 0)])) $row += ['address' => $props[(int)$i['subject_id']]['address'], 'city' => $props[(int)$i['subject_id']]['city']];
             $out[] = $row;
         }
 
@@ -420,6 +436,21 @@ try {
                 ? $route->move($ref, (string)($input['to'] ?? ''), (int)$user['id'])
                 : $route->done($ref, (int)$user['id']));
             tmDropReady($db, $ref['key']);
+            break;
+        }
+
+        case 'otto_review': {
+            // Everything Otto has open, not just the card's top 12 — the native replacement for the web review page's list.
+            // Read-only; the buttons are the same otto_decide the card uses.
+            if ($method !== 'GET') throw new RuntimeException('GET required');
+            if (!jwtUserHasPermission($jwtUser, 'jobs.edit')) {
+                http_response_code(403);
+                echo json_encode(['ok' => false, 'message' => 'Otto is for people who run the schedule (jobs.edit).']);
+                break;
+            }
+            $desk = tmOttoDesk($db, $jwtUser, 200, true);
+            if ($desk === null) { echo json_encode(['ok' => true, 'items' => [], 'total' => 0]); break; }
+            echo json_encode(['ok' => true, 'items' => $desk['items'], 'total' => $desk['total'], 'shown' => count($desk['items'])]);
             break;
         }
 
