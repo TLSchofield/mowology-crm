@@ -373,7 +373,15 @@ final class ReceiptPhotoReader
     {
         $digits = (string)preg_replace('/\D+/', '', $ocrText);
         $lines = [];
-        if (!empty($fields['vendor'])) $lines[] = $fields['vendor'];
+        // The name is passed on only when a word of it (4+ letters) also appears in the independent text; with no text at all (a photo
+        // the text readers gave up on) there is nothing to check it against and it stands alone.
+        if (!empty($fields['vendor'])) {
+            $ok = $ocrText === '';
+            foreach (preg_split('/[^a-z0-9]+/i', strtolower((string)$fields['vendor'])) ?: [] as $w) {
+                if (strlen($w) >= 4 && stripos($ocrText, $w) !== false) { $ok = true; break; }
+            }
+            if ($ok) $lines[] = $fields['vendor'];
+        }
         $g = !empty($fields['vendor_gst_number']) ? substr((string)preg_replace('/\D+/', '', $fields['vendor_gst_number']), 0, 9) : '';
         if (strlen($g) === 9 && $digits !== '' && strpos($digits, $g) !== false) $lines[] = 'GST ' . $fields['vendor_gst_number'];
         $ph = !empty($fields['vendor_phone']) ? substr((string)preg_replace('/\D+/', '', $fields['vendor_phone']), -10) : '';

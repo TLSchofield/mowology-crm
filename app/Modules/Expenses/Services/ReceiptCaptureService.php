@@ -281,8 +281,9 @@ class ReceiptCaptureService
         $f = (array)($parsed['reader_flags'] ?? []);
         $codes = [];
         if (array_intersect(['taxes_not_read', 'gst_not_read', 'pst_not_read', 'vendor_tax_check'], $f)) $codes[] = 'TAXES_NOT_READ';
-        if (array_intersect(['sums_do_not_add_up', 'total_below_line', 'total_below_tax', 'total_is_tax_line', 'no_total', 'rules_total_differs', 'total_unverified'], $f)) $codes[] = 'TOTAL_CHECK';
-        if (array_intersect(['no_date', 'date_differs'], $f)) $codes[] = 'DATE_CHECK';
+        if (array_intersect(['sums_do_not_add_up', 'total_below_line', 'total_below_tax', 'total_is_tax_line', 'no_total', 'rules_total_differs', 'total_unverified', 'reads_differ:total'], $f)) $codes[] = 'TOTAL_CHECK';
+        if (array_intersect(['reads_differ:subtotal', 'reads_differ:gst', 'reads_differ:pst'], $f)) $codes[] = 'AMOUNTS_CHECK';
+        if (array_intersect(['no_date', 'date_differs', 'reads_differ:date'], $f)) $codes[] = 'DATE_CHECK';
         return $codes;
     }
 

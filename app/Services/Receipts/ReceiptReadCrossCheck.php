@@ -102,13 +102,62 @@ final class ReceiptReadCrossCheck
     public static function fieldFlags(array $parsed, array $flags): array
     {
         $total = (bool)array_intersect(array_merge(self::TOTAL_GUARDS, ['rules_total_differs', 'total_unverified']), $flags);
+        $d = static fn($f) => in_array('reads_differ:' . $f, $flags, true);
+        $total = $total || $d('total');
         return [
             'total'       => $total,
-            'subtotal'    => ($parsed['subtotal'] ?? null) === null && ($parsed['total'] ?? null) !== null,
-            'gst'         => ($parsed['total'] ?? null) !== null && (($parsed['gst'] ?? null) === null || in_array('vendor_tax_check', $flags, true)),
-            'pst'         => ($parsed['total'] ?? null) !== null && (($parsed['pst'] ?? null) === null || in_array('vendor_tax_check', $flags, true)),
-            'date'        => (bool)array_intersect(['no_date', 'date_differs'], $flags),
+            'subtotal'    => (($parsed['subtotal'] ?? null) === null && ($parsed['total'] ?? null) !== null) || $d('subtotal'),
+            'gst'         => (($parsed['total'] ?? null) !== null && (($parsed['gst'] ?? null) === null || in_array('vendor_tax_check', $flags, true))) || $d('gst'),
+            'pst'         => (($parsed['total'] ?? null) !== null && (($parsed['pst'] ?? null) === null || in_array('vendor_tax_check', $flags, true))) || $d('pst'),
+            'date'        => (bool)array_intersect(['no_date', 'date_differs', 'reads_differ:date'], $flags),
         ];
+    }
+
+    /**
+     * The fields on which two independent photo reads differ: total, subtotal, gst, pst (a cent apart or one unread), date, vendor
+     * (names compared on letters and digits, one containing the other counts as the same). Both unread = no difference. Pure.
+     *
+     * @return list<string>
+     */
+    public static function readsDiffer(array $a, array $b): array
+    {
+        $out = [];
+        foreach (['total', 'subtotal', 'gst', 'pst'] as $f) {
+            $x = $a[$f] ?? null; $y = $b[$f] ?? null;
+            if ($x === null && $y === null) continue;
+            if ($x === null || $y === null || round(abs((float)$x - (float)$y), 2) > 0.01) $out[] = $f;
+        }
+        $x = $a['date'] ?? null; $y = $b['date'] ?? null;
+        if (!($x === null && $y === null) && (string)$x !== (string)$y) $out[] = 'date';
+        $k = static fn($v) => (string)preg_replace('/[^a-z0-9]+/', '', strtolower((string)$v));
+        $va = $k($a['vendor'] ?? ''); $vb = $k($b['vendor'] ?? '');
+        if ($va !== '' && $vb !== '' && strpos($va, $vb) === false && strpos($vb, $va) === false) $out[] = 'vendor';
+        return $out;
+    }
+
+    /**
+     * Owner-facing lines for fields the two reads disagreed on: "Check the <field>. Penny read <value>." with the value on the form
+     * (the stronger read's). Vendor is only counted (the vendor goes through the matcher). A field now unread already has its own line.
+     *
+     * @param list<string> $differ  readsDiffer() result
+     * @param list<string> $already notes already built (a field already named is not repeated)
+     * @return list<string>
+     */
+    public static function differNotes(array $final, array $differ, array $already = []): array
+    {
+        $money = static fn($v) => '$' . number_format((float)$v, 2);
+        $names = ['total' => 'total', 'subtotal' => 'subtotal', 'gst' => 'GST', 'pst' => 'PST', 'date' => 'date'];
+        $n = [];
+        foreach ($differ as $f) {
+            if (!isset($names[$f]) || ($final[$f] ?? null) === null) continue;
+            $head = 'Check the ' . $names[$f] . '.';
+            $dup = false;
+            foreach ($already as $a) if (strpos((string)$a, $head) === 0) $dup = true;
+            if ($dup) continue;
+            $val = $f === 'date' ? (($t = strtotime((string)$final[$f])) ? date('j M Y', $t) : (string)$final[$f]) : $money($final[$f]);
+            $n[] = $head . ' Penny read ' . $val . '.';
+        }
+        return $n;
     }
 
     public static function shouldEscalate(array $fields, array $check, bool $thin = false): bool
@@ -181,7 +230,10 @@ final class ReceiptReadCrossCheck
         }
         $check = self::check($r['fields'], $rulesParsed);
         $r['check'] = $check;
-        if (!self::shouldEscalate($r['fields'], $check, $thin) || ($opts['no_escalate'] ?? false)) return $r;
+        // Self-consistency (Tim, 2026-11-28: the same faint photo read 2025 / 2025 / 2026 in three runs): every photo gets a second,
+        // stronger read, not only the doubtful ones. The reads run one after the other: the gateway call is synchronous, and a pair takes
+        // about 9 s against the iPhone's 45 s.
+        if (!(self::shouldEscalate($r['fields'], $check, $thin) || ($opts['always_second'] ?? true)) || ($opts['no_escalate'] ?? false)) return $r;
         // The upload is waiting (iPhone gives up at 45 s): a first read that already took long gets no second one.
         if ($r['ms'] > (int)($opts['escalate_max_ms'] ?? 15000)) {
             $r['flags_extra'] = ['escalation_skipped_slow'];
@@ -199,6 +251,9 @@ final class ReceiptReadCrossCheck
         $r['flags_extra'] = $second['ok'] ? [] : ['escalation_failed:' . $second['error']];
         if (!$second['ok']) return $r;
 
+        $firstFields = $r['fields'];
+        $r['reads_differ'] = self::readsDiffer($firstFields, $second['fields']);
+        $r['both_reads'] = ['first' => $firstFields, 'second' => $second['fields']];
         $check2 = self::check($second['fields'], $rulesParsed);
         $guards2 = (bool)array_intersect(self::TOTAL_GUARDS, $check2['flags']);
         $firstClean = $check['arith'] === 'ok' && !array_intersect(self::TOTAL_GUARDS, $check['flags']) && !in_array('receipt_small_in_photo', $check['flags'], true);
@@ -208,8 +263,10 @@ final class ReceiptReadCrossCheck
         // The second (stronger) read replaces the first when: its own sums add up and the first's did not (or the slip is thin and the old reader did not back the first read);
         // or the first had no total; or the totals agree and it read more of the subtotal / taxes. A worse or untestable
         // second read never displaces a first read whose sums passed.
-        $agreesBetter = !$guards2 && (($check2['rules_total'] === 'agree' && $check['rules_total'] === 'differ')
-            || (!in_array('date_differs', $check2['flags'], true) && in_array('date_differs', $check['flags'], true) && ($second['fields']['date'] ?? null) !== null));
+        // Agreement with the independent read, one point for the total and one for the date: the second read replaces the first on
+        // agreement only when it scores strictly higher (never trading a right total for a right date).
+        $agree = static fn(array $c, array $f): int => (int)($c['rules_total'] === 'agree') + (int)(($f['date'] ?? null) !== null && !in_array('date_differs', $c['flags'], true) && !in_array('no_date', $c['flags'], true));
+        $agreesBetter = !$guards2 && $agree($check2, $second['fields']) > $agree($check, $r['fields']);
         $useSecond = $agreesBetter || (!$guards2 && $check2['arith'] === 'ok' && (!$firstClean || ($thin && ($check['rules_total'] ?? '') !== 'agree')))
             || (($r['fields']['total'] ?? null) === null && ($second['fields']['total'] ?? null) !== null && !$guards2)
             || (!$guards2 && !$firstClean && $totalsAgree && $filled($second['fields']) > $filled($r['fields']));

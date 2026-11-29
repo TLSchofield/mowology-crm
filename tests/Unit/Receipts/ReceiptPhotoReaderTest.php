@@ -92,11 +92,11 @@ final class ReceiptPhotoReaderTest extends TestCase
     public function testSumsPassNoSecondRead(): void
     {
         $calls = [];
-        $r = ReceiptReadCrossCheck::readChecked('', null, ['total' => '112.00'], ['block' => self::BLOCK, 'transport' => function (array $b) use (&$calls) {
+        $r = ReceiptReadCrossCheck::readChecked('', null, ['total' => '112.00', 'date' => $this->good()['date']], ['always_second' => false, 'block' => self::BLOCK, 'transport' => function (array $b) use (&$calls) {
             $calls[] = $b['model'];
             return $this->reply($this->good());
         }]);
-        $this->assertSame(['claude-sonnet-5-5'], $calls);
+        $this->assertSame(['claude-sonnet-5-5'], $calls, 'with the always-second step off, clean agreeing reads need only one');
         $this->assertSame('ok', $r['check']['arith']);
         $this->assertSame('agree', $r['check']['rules_total']);
         $this->assertFalse($r['escalated']);
@@ -544,5 +544,50 @@ final class ReceiptPhotoReaderTest extends TestCase
         $old = ReceiptCaptureService::buildInput(['parsed' => ['total' => '49.25', 'gst' => '2.20', 'pst' => null, 'subtotal' => null], 'suggestions' => [], 'media_id' => 1], ReceiptCaptureService::crewFields([]), null, '2026-11-28');
         $this->assertSame('0.00', $old['pst_amount']);
         $this->assertSame('47.05', $old['amount']);
+    }
+
+    public function testEveryPhotoGetsTwoReadsAndDifferencesAreAmberPerField(): void
+    {
+        // media 23 vs 25: PST unread vs 3.08; 25 vs 26: the date flips 2025 / 2026.
+        $a = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => null, 'total' => 49.28, 'date' => '2025-04-15', 'items' => []]);
+        $b = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 49.28, 'date' => '2026-04-15', 'items' => []]);
+        $this->assertSame(['pst', 'date'], ReceiptReadCrossCheck::readsDiffer($a, $b));
+        $this->assertSame(['date'], ReceiptReadCrossCheck::readsDiffer($b, array_merge($b, ['date' => '2025-04-15'])));
+        $this->assertSame([], ReceiptReadCrossCheck::readsDiffer(['pst' => null, 'vendor' => 'Southlands Supply'], ['pst' => null, 'vendor' => 'SOUTHLANDS']), 'both unread: no difference; names compared loosely');
+        $this->assertSame(['vendor'], ReceiptReadCrossCheck::readsDiffer(['vendor' => 'Southlands'], ['vendor' => 'Acme Hardware']));
+        $notes = ReceiptReadCrossCheck::differNotes($b, ['pst', 'date']);
+        $this->assertSame(['Check the PST. Penny read $3.08.', 'Check the date. Penny read 15 Apr 2026.'], $notes);
+        $this->assertSame([], ReceiptReadCrossCheck::differNotes(array_merge($b, ['pst' => null]), ['pst']), 'a field left unread already has its own line');
+        $calls = [];
+        $r = ReceiptReadCrossCheck::readChecked('', null, [], ['block' => self::BLOCK, 'transport' => function (array $bb) use (&$calls, $a, $b) {
+            $calls[] = $bb['model'];
+            return $this->reply($bb['model'] === 'claude-opus-5-5' ? $b : $a);
+        }]);
+        $this->assertSame(['claude-sonnet-5-5', 'claude-opus-5-5'], $calls, 'a second, stronger read on every photo');
+        $this->assertSame(['pst', 'date'], $r['reads_differ']);
+        $this->assertSame(ReceiptPhotoReader::clean($a), $r['both_reads']['first']);
+        $this->assertSame(ReceiptPhotoReader::clean($b), $r['both_reads']['second']);
+        $this->assertSame(['TAXES_NOT_READ'] , array_values(array_intersect(['TAXES_NOT_READ'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['pst_not_read']]))));
+        $this->assertSame(['AMOUNTS_CHECK', 'DATE_CHECK'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['reads_differ:pst', 'reads_differ:date']]));
+        $live = ReceiptParserScoreService::scoreLive([['total' => '49.25', 'amount' => '44.00', 'expense_date' => '2025-04-15', 'live_read' => $b, 'live_flags' => 'reads_differ:pst,reads_differ:date']]);
+        $this->assertSame(['photo reads differ on pst' => 1, 'photo reads differ on date' => 1], $live['disagreements']);
+    }
+
+    public function testSwapNeverTradesARightTotalForARightDate(): void
+    {
+        // reviewer finding: first read has the right total and the wrong year; the stronger read has the right year and a wrong total.
+        $rules = ['total' => '49.25', 'date' => '2025-04-15'];
+        $first = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.05, 'total' => 49.25, 'date' => '2026-04-15', 'items' => []]);
+        $second = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 49.28, 'date' => '2025-04-15', 'items' => []]);
+        $r = ReceiptReadCrossCheck::readChecked('', null, $rules, ['block' => self::BLOCK, 'transport' => fn(array $b) => $this->reply($b['model'] === 'claude-opus-5-5' ? $second : $first)]);
+        $this->assertSame(49.25, $r['fields']['total'], 'one point each: no strict improvement, the first read stays');
+    }
+
+    public function testMisreadVendorNameIsNotPassedToTheMatcherWhenTheTextDoesNotShowIt(): void
+    {
+        $f = ['vendor' => 'Southlands Supply', 'vendor_phone' => null, 'vendor_gst_number' => null];
+        $this->assertStringContainsString('Southlands', ReceiptPhotoReader::identityText($f, "SOUTHLANDS SUPPLY LTD\n123 Main"));
+        $this->assertSame('', ReceiptPhotoReader::identityText($f, "ACME HARDWARE\n123 Main"), 'a name the independent text does not show is dropped');
+        $this->assertStringContainsString('Southlands', ReceiptPhotoReader::identityText($f, ''), 'no text to check against: the name stands alone');
     }
 }

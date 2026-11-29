@@ -114,10 +114,14 @@ class ReceiptIntakeService
             $parsed = ReceiptPhotoReader::overlay($rulesParsed, $r['fields'], $r['model']);
             // What the owner is told is judged on the amounts that ended up on the form (a value filled from the old parse counts as read).
             $eff = $r['fields'];
-            foreach (['subtotal', 'gst', 'pst', 'total'] as $k) $eff[$k] = ($parsed[$k] ?? null) === null ? null : (float)$parsed[$k];
+            foreach (['subtotal', 'gst', 'pst'] as $k) $eff[$k] = ($parsed[$k] ?? null) === null ? null : (float)$parsed[$k];
+            // the total is the photo's own (the overlay may hold the old parse's total when the photo found none: never compare that with itself)
+            $eff['total'] = $r['fields']['total'] ?? null;
             $chk = ReceiptReadCrossCheck::check($eff, $rulesParsed);
-            $parsed['reader_flags'] = $chk['flags'];
-            $parsed['reader_notes'] = ReceiptReadCrossCheck::notes($eff, $rulesParsed, $chk);
+            $differ = (array)($r['reads_differ'] ?? []);
+            $parsed['reader_flags'] = array_merge($chk['flags'], array_map(static fn($f) => 'reads_differ:' . $f, $differ));
+            $notes = ReceiptReadCrossCheck::notes($eff, $rulesParsed, $chk);
+            $parsed['reader_notes'] = array_merge($notes, ReceiptReadCrossCheck::differNotes($eff, $differ, $notes));
             $parsed['reader_escalated'] = $r['escalated'];
             return ['parsed' => $parsed, 'identity' => ReceiptPhotoReader::identityText($r['fields'], $ocrText)];
         } catch (Throwable $e) {

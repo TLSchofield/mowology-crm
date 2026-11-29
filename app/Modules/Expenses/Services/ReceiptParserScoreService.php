@@ -171,6 +171,9 @@ class ReceiptParserScoreService
             $sum['cost_usd'] += (float)($row['live_cost_usd'] ?? 0);
             if (!empty($row['live_escalated'])) $sum['escalated']++;
             // Where the old reader disagreed with the photo reader, by kind ("rules read a tax line as total"): aggregate counts only.
+            if (preg_match_all('/reads_differ:([a-z_]+)/', (string)($row['live_flags'] ?? ''), $dm)) {
+                foreach ($dm[1] as $df) { $k = 'photo reads differ on ' . $df; $sum['disagreements'][$k] = ($sum['disagreements'][$k] ?? 0) + 1; }
+            }
             if (preg_match('/rules_kind:([a-z_]+)/', (string)($row['live_flags'] ?? ''), $km)) {
                 $k = str_replace('_', ' ', $km[1]);
                 $sum['disagreements'][$k] = ($sum['disagreements'][$k] ?? 0) + 1;
