@@ -6,6 +6,9 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/InvoiceRouting.php';
+require_once dirname(__DIR__, 2) . '/Accounting/Services/TaxEngine.php';
+
 class InvoiceFromPhoneService
 {
     /** @var PDO */
@@ -57,8 +60,8 @@ class InvoiceFromPhoneService
     }
 
     /**
-     * Only drafts this person made from a visit: contract auto-drafts and invoices someone is holding on purpose must
-     * not be one tap from going out.
+     * Only drafts this person made: from a visit, or stand-alone (createManual: no visit, plan or contract). Contract
+     * auto-drafts and invoices someone is holding on purpose must not be one tap from going out.
      * @return array<int, array{invoice_id:int, number:string, client:string, total:float}>
      */
     public function drafts(int $userId): array
@@ -66,7 +69,7 @@ class InvoiceFromPhoneService
         $s = $this->db->prepare("
             SELECT i.id, i.invoice_number, i.total_amount, TRIM(CONCAT_WS(' ', c.first_name, c.last_name)) AS client
             FROM invoices i LEFT JOIN contacts c ON c.id = i.contact_id
-            WHERE i.status = 'draft' AND i.visit_id IS NOT NULL AND i.created_by = ?
+            WHERE i.status = 'draft' AND (i.visit_id IS NOT NULL OR (i.contract_id IS NULL AND i.plan_id IS NULL)) AND i.created_by = ?
             ORDER BY i.created_at DESC
             LIMIT 50
         ");
@@ -75,5 +78,153 @@ class InvoiceFromPhoneService
         return array_map(static function ($r) {
             return ['invoice_id' => (int)$r['id'], 'number' => (string)$r['invoice_number'], 'client' => (string)$r['client'], 'total' => (float)$r['total_amount']];
         }, $rows);
+    }
+
+    public const MAX_LINES = 50;
+
+    /**
+     * Stand-alone invoice lines from the phone's: totals are worked out here, never taken from the phone. Pure.
+     * @return array<int, array{description:string, quantity:float, unit_price:float, line_total:float}>|string the lines, or why they can't be used
+     */
+    public static function buildManualLines(array $lines)
+    {
+        if (!$lines) return 'An invoice needs at least one line.';
+        if (count($lines) > self::MAX_LINES) return 'An invoice can have ' . self::MAX_LINES . ' lines at most.';
+        $out = [];
+        foreach ($lines as $l) {
+            if (!is_array($l)) return 'Every line needs a description.';
+            $description = trim((string)($l['description'] ?? ''));
+            $quantity = (float)($l['quantity'] ?? 0);
+            $price = (float)($l['unit_price'] ?? -1);
+            if ($description === '') return 'Every line needs a description.';
+            if (mb_strlen($description) > 500) return 'A line description is too long (500 characters at most).';
+            if ($quantity <= 0 || $quantity > 100000) return 'Every line needs a quantity above zero.';
+            if ($price < 0) return 'A line can\'t have a negative price.';
+            if ($price > 1000000) return 'A line price is too large.';
+            $out[] = ['description' => $description, 'quantity' => $quantity, 'unit_price' => round($price, 2),
+                      'line_total' => round($quantity * round($price, 2), 2)];
+        }
+        return $out;
+    }
+
+    /**
+     * Totals at the business's own GST fraction (0 when not registered). Pure.
+     * @return array{subtotal:float, tax_amount:float, total:float}
+     */
+    public static function totals(array $lines, float $taxFraction): array
+    {
+        $subtotal = round(array_sum(array_column($lines, 'line_total')), 2);
+        $tax = round($subtotal * $taxFraction, 2);
+        return ['subtotal' => $subtotal, 'tax_amount' => $tax, 'total' => round($subtotal + $tax, 2)];
+    }
+
+    /**
+     * A draft invoice not tied to a visit: a property + lines the owner typed or picked from the price list. It shows
+     * under "Your drafts" and goes out through InvoiceFromVisitService::send like any other. Billed the same way a
+     * visit invoice is: GST at the business rate, a PM-managed building bills the management firm's accounts.
+     * @return array{success:bool, invoice_id?:int, invoice_number?:string, subtotal?:float, tax_amount?:float, total?:float, error?:string, status?:int}
+     */
+    public function createManual(array $input, int $userId): array
+    {
+        $propertyId = (int)($input['property_id'] ?? 0);
+        $s = $this->db->prepare("
+            SELECT p.id, p.address, p.city, p.province, p.postal_code, p.site_contact_id,
+                   con.email AS contact_email
+            FROM properties p LEFT JOIN contacts con ON con.id = p.site_contact_id
+            WHERE p.id = ?
+        ");
+        $s->execute([$propertyId]);
+        $prop = $s->fetch(PDO::FETCH_ASSOC);
+        if (!$prop) return ['success' => false, 'error' => 'That property could not be found.', 'status' => 422];
+
+        $lines = self::buildManualLines(is_array($input['lines'] ?? null) ? $input['lines'] : []);
+        if (is_string($lines)) return ['success' => false, 'error' => $lines, 'status' => 422];
+        $notes = trim((string)($input['notes'] ?? ''));
+        if (mb_strlen($notes) > 2000) return ['success' => false, 'error' => 'Those notes are too long (2000 characters at most).', 'status' => 422];
+
+        $taxFraction = TaxEngine::gstRate($this->db);
+        $t = self::totals($lines, $taxFraction);
+        if ($t['subtotal'] <= 0) return ['success' => false, 'error' => 'An invoice needs a total above zero.', 'status' => 422];
+
+        $contactId = (int)($prop['site_contact_id'] ?? 0) ?: null;
+        $companyId = $this->companyFor($contactId);
+        $today = date('Y-m-d');
+        $dueDate = date('Y-m-d', strtotime('+30 days'));
+
+        $this->db->beginTransaction();
+        try {
+            $number = $this->nextNumber();
+            $this->db->prepare("
+                INSERT INTO invoices (
+                    invoice_number, company_id, contact_id, property_id,
+                    invoice_date, issue_date, due_date,
+                    subtotal, tax_rate, tax_amount, gst_number,
+                    total_amount, total, balance_due,
+                    notes, access_token, token_expires_at,
+                    service_address, service_city, service_province, service_postal_code,
+                    bill_to_name, status, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'draft', ?)
+            ")->execute([
+                $number, $companyId, $contactId, $propertyId,
+                $today, $today, $dueDate,
+                $t['subtotal'], $taxFraction, $t['tax_amount'], $this->gstNumber() ?: null,
+                $t['total'], $t['total'], $t['total'],
+                $notes ?: null, $this->newToken(), date('Y-m-d H:i:s', strtotime('+90 days')),
+                (string)($prop['address'] ?? ''), (string)($prop['city'] ?? ''), (string)($prop['province'] ?? 'BC'), (string)($prop['postal_code'] ?? ''),
+                $userId,
+            ]);
+            $invoiceId = (int)$this->db->lastInsertId();
+            InvoiceRouting::stampClientId($this->db, $invoiceId);
+
+            $li = $this->db->prepare("
+                INSERT INTO invoice_line_items (invoice_id, description, quantity, unit_price, line_total, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?)
+            ");
+            foreach ($lines as $i => $l) {
+                $li->execute([$invoiceId, $l['description'], $l['quantity'], $l['unit_price'], $l['line_total'], $i]);
+            }
+
+            // Recipients, as the visit path does: a PM-managed building bills the firm's accounts, else the site contact.
+            $ic = $this->db->prepare("INSERT INTO invoice_contacts (invoice_id, contact_id, contact_role, email_address) VALUES (?, ?, ?, ?)");
+            $pm = $this->managementRecipients($propertyId);
+            if ($pm) {
+                foreach ($pm as $r) $ic->execute([$invoiceId, $r['contact_id'] ?: null, $r['contact_role'] ?: 'billing_contact', $r['email_address']]);
+            } elseif ($contactId && !empty($prop['contact_email'])) {
+                $ic->execute([$invoiceId, $contactId, 'primary_recipient', $prop['contact_email']]);
+            }
+            $this->db->commit();
+        } catch (Throwable $e) {
+            if ($this->db->inTransaction()) { try { $this->db->rollBack(); } catch (Throwable $re) {} }
+            throw $e;
+        }
+        return ['success' => true, 'invoice_id' => $invoiceId, 'invoice_number' => $number,
+                'subtotal' => $t['subtotal'], 'tax_amount' => $t['tax_amount'], 'total' => $t['total']];
+    }
+
+    // Overridable so the checks run without the MySQL-only helpers.
+    protected function nextNumber(): string { return generateInvoiceNumber(); }
+    protected function newToken(): string { return generateAccessToken(); }
+
+    protected function gstNumber(): string
+    {
+        try { return trim((string)$this->db->query("SELECT gst_registration FROM business_settings LIMIT 1")->fetchColumn()); }
+        catch (Throwable $e) { return ''; }
+    }
+
+    /** A PM person's invoice is billed to their COMPANY (INV-2026-0527): the contact's employer, as the desktop form does. */
+    protected function companyFor(?int $contactId): ?int
+    {
+        if (!$contactId) return null;
+        try {
+            $s = $this->db->prepare("SELECT COALESCE(employer_company_id, company_id) FROM contacts WHERE id = ?");
+            $s->execute([$contactId]);
+            return (int)($s->fetchColumn() ?: 0) ?: null;
+        } catch (Throwable $e) { return null; }
+    }
+
+    protected function managementRecipients(int $propertyId): array
+    {
+        try { return InvoiceRouting::managedFirmRecipients($propertyId, $this->db); }
+        catch (Throwable $e) { error_log('[InvoiceFromPhoneService] PM routing failed for property ' . $propertyId . ': ' . $e->getMessage()); return []; }
     }
 }

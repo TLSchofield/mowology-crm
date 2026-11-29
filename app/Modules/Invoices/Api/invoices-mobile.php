@@ -4,6 +4,8 @@
  *
  * GET                                                 → { success, unbilled: [...], drafts: [...] }  kept on the phone
  * POST { action: 'create', visit_id, notes?, client_request_id } → a draft invoice (InvoiceFromVisitService::createFromVisit)
+ * POST { action: 'create_manual', property_id, lines:[{description,quantity,unit_price}], notes?, client_request_id } → a stand-alone draft
+ *     (InvoiceFromPhoneService::createManual): no visit needed; shows under drafts and goes out through send
  * POST { action: 'send', invoice_id }                 → emails it with its PDF (InvoiceFromVisitService::send); online, one tap
  *
  * Authorization: Bearer <jwt>; admin/manager. Crew invoice their own visits from the visit screen, as before.
@@ -63,6 +65,25 @@ try {
 
     if ($action === 'send') {
         echo json_encode($service->send((int)($input['invoice_id'] ?? 0), $userId));
+        exit;
+    }
+    if ($action === 'create_manual') {
+        $idempKey = trim((string)($input['client_request_id'] ?? ''));
+        if ($idempKey !== '') {
+            $cached = idempotencyCheck($db, $idempKey, $userId);
+            if ($cached !== null) { echo $cached; exit; }
+        }
+        $result = (new InvoiceFromPhoneService($db))->createManual($input, $userId);
+        $json = json_encode($result);
+        if (empty($result['success'])) {
+            http_response_code((int)($result['status'] ?? 422));
+            echo $json;
+            exit;
+        }
+        if ($idempKey !== '') {
+            idempotencyStore($db, $idempKey, $userId, 'invoices-mobile', 'create_manual', $json, 720);
+        }
+        echo $json;
         exit;
     }
     if ($action !== 'create') {
