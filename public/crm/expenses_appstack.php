@@ -2392,7 +2392,15 @@ window.localDateYmd = function (date) {
             document.getElementById('rvGst').value = p.gst;
             setConfidence('confGst', visionConf('gst', 60));
         }
-        if (p.subtotal) {
+        if (p.taxes_unread) {
+            // The photo reader could not read the tax lines: show them blank as "Not read", never 0.00 or a subtotal worked out from nothing.
+            ['rvGst', 'rvPst', 'rvAmount'].forEach(function(id) {
+                var el = document.getElementById(id);
+                if (el) { el.value = ''; el.placeholder = 'Not read'; }
+            });
+            if (p.subtotal) document.getElementById('rvAmount').value = p.subtotal;
+            setConfidence('confGst', 0);
+        } else if (p.subtotal) {
             document.getElementById('rvAmount').value = p.subtotal;
         } else if (p.total) {
             var calcSub = parseFloat(p.total) - parseFloat(p.gst || 0) - parseFloat(p.pst || 0) - parseFloat(p.recycling_tax || 0);

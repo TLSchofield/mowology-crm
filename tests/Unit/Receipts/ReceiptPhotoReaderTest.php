@@ -5,6 +5,7 @@ use PHPUnit\Framework\TestCase;
 
 require_once dirname(__DIR__, 3) . '/app/Services/Receipts/ReceiptReadCrossCheck.php';
 require_once dirname(__DIR__, 3) . '/app/Services/Receipts/ReceiptIntakeRules.php';
+require_once dirname(__DIR__, 3) . '/app/Modules/Expenses/Services/ReceiptCaptureService.php';
 require_once dirname(__DIR__, 3) . '/app/Modules/Expenses/Services/ReceiptParserScoreService.php';
 require_once dirname(__DIR__, 3) . '/app/Modules/ChiefOfStaff/Services/PennyBriefAdapter.php';
 
@@ -117,12 +118,60 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('claude-sonnet-5-5', $r['model']);
     }
 
-    public function testUntestableSumsEscalateOnlyWhenRulesDisagree(): void
+    public function testUntestableSumsAlwaysEscalate(): void
     {
         $f = $this->good(['subtotal' => null]);
-        $this->assertFalse(ReceiptReadCrossCheck::shouldEscalate($f, ReceiptReadCrossCheck::check($f, ['total' => '112.00'])));
-        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($f, ReceiptReadCrossCheck::check($f, ['total' => '40.00'])));
-        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($this->good(['total' => null]), ['arith' => 'untestable', 'rules_total' => 'none']));
+        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($f, ReceiptReadCrossCheck::check($f, ['total' => '112.00'])), 'sums cannot be checked: look again');
+        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($this->good(['total' => null]), ['arith' => 'untestable', 'rules_total' => 'none', 'flags' => []]));
+        $ok = $this->good();
+        $this->assertFalse(ReceiptReadCrossCheck::shouldEscalate($ok, ReceiptReadCrossCheck::check($ok, ['total' => '112.00', 'date' => $ok['date']])));
+    }
+
+    public function testSouthlandsCaseTotalOnlyReadEscalatesAndNullsStayNull(): void
+    {
+        // 2026-11-28, samtest: the model read only vendor, date and total (49.25); taxes and subtotal came back null.
+        $only = $this->good(['subtotal' => null, 'gst' => null, 'pst' => null, 'total' => 49.25, 'items' => [], 'payment_method' => null,
+                              'vendor_gst_number' => null, 'vendor_phone' => null]);
+        $c = ReceiptReadCrossCheck::check($only, ['total' => '49.25', 'date' => $only['date'], 'gst' => '0.00', 'pst' => '0.00']);
+        $this->assertContains('taxes_not_read', $c['flags']);
+        $this->assertContains('subtotal_not_read', $c['flags']);
+        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($only, $c));
+        $this->assertContains('Check the taxes: they were not read from the photo.', ReceiptReadCrossCheck::notes($only, ['total' => '49.25', 'date' => $only['date']], $c));
+        $o = ReceiptPhotoReader::overlay(['total' => '49.25', 'gst' => '0.00', 'pst' => '0.00', 'subtotal' => null, 'line_items' => []], ReceiptPhotoReader::clean($only), 'claude-sonnet-5-5');
+        $this->assertNull($o['gst'], "the old reader's zero is a guess: unread stays null");
+        $this->assertNull($o['pst']);
+        $this->assertNull($o['subtotal']);
+        $this->assertTrue($o['taxes_unread']);
+        // an old-reader GST that is a real amount is kept
+        $o2 = ReceiptPhotoReader::overlay(['total' => '49.25', 'gst' => '2.35', 'pst' => '0.00', 'subtotal' => null, 'line_items' => []], ReceiptPhotoReader::clean($only), 'm');
+        $this->assertSame('2.35', $o2['gst']);
+        $this->assertFalse($o2['taxes_unread']);
+        $this->assertSame(['TAXES_NOT_READ'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['taxes_not_read']]));
+        $this->assertSame(['TOTAL_CHECK', 'DATE_CHECK'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['rules_total_differs', 'date_differs']]));
+        $this->assertSame([], ReceiptCaptureService::readerFlagCodes([]));
+    }
+
+    public function testSecondReadThatFillsTheTaxesReplacesAnUntestableFirst(): void
+    {
+        $r = ReceiptReadCrossCheck::readChecked('', null, ['total' => '76.16'], ['block' => self::BLOCK, 'transport' => function (array $b) {
+            return $b['model'] === 'claude-opus-5-5'
+                ? $this->reply($this->good(['subtotal' => 68.0, 'gst' => 3.40, 'pst' => 4.76, 'total' => 76.16, 'items' => []]))
+                : $this->reply($this->good(['subtotal' => null, 'gst' => null, 'pst' => null, 'total' => 76.16, 'items' => []]));
+        }]);
+        $this->assertTrue($r['escalated']);
+        $this->assertSame('claude-opus-5-5', $r['model']);
+        $this->assertSame(3.40, $r['fields']['gst']);
+        $this->assertSame('ok', $r['check']['arith']);
+    }
+
+    public function testSmallReceiptInThePhotoEscalates(): void
+    {
+        $f = $this->good(['receipt_width_share' => 0.3]);
+        $c = ReceiptReadCrossCheck::check($f, ['total' => '112.00', 'date' => $f['date']]);
+        $this->assertContains('receipt_small_in_photo', $c['flags']);
+        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($f, $c));
+        $this->assertNull(ReceiptPhotoReader::clean($this->good(['receipt_width_share' => 7]))['receipt_width_share']);
+        $this->assertSame(0.3, ReceiptPhotoReader::clean($f)['receipt_width_share']);
     }
 
     public function testSlowFirstReadGetsNoSecondRead(): void
@@ -312,7 +361,7 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('claude-opus-5-5', $seen[1][0], 'thin slip: Opus even though the sums were fine');
         $this->assertGreaterThanOrEqual(4, $seen[0][1], 'whole photo + at least two tiles + the instruction');
         $this->assertTrue($r['escalated']);
-        $this->assertSame('claude-opus-5-5', $r['model']);
+        $this->assertSame('claude-sonnet-5-5', $r['model'], 'Opus read it too, but both agree with the old reader, so the first read stands');
     }
 
     public function testTilesCoverAVeryLongSlipEndToEnd(): void
@@ -338,5 +387,26 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertTrue($r['escalated']);
         $this->assertSame(100.0, $r['fields']['total'], 'the untestable second read must not replace a validated first read');
         $this->assertSame('claude-sonnet-5-5', $r['model']);
+    }
+
+    public function testOneUnreadTaxMakesTheSumsUntestableAndEscalates(): void
+    {
+        $f = $this->good(['subtotal' => 100.0, 'gst' => 5.0, 'pst' => null, 'total' => 105.0, 'items' => []]);
+        $c = ReceiptReadCrossCheck::check($f, []);
+        $this->assertSame('untestable', $c['arith']);
+        $this->assertContains('taxes_not_read', $c['flags']);
+        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($f, $c));
+        $this->assertSame(['TAXES_NOT_READ'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => $c['flags']]));
+    }
+
+    public function testThinSlipKeepsAFirstReadTheOldReaderBacks(): void
+    {
+        $tall = $this->tallJpeg(700, 2600);
+        $first = $this->good(['subtotal' => 100.0, 'gst' => 5.0, 'pst' => 0.0, 'total' => 105.0, 'items' => []]);
+        $second = $this->good(['subtotal' => 200.0, 'gst' => 10.0, 'pst' => 0.0, 'total' => 210.0, 'items' => []]);
+        $r = ReceiptReadCrossCheck::readChecked($tall, null, ['total' => '105.00', 'date' => $first['date']], ['transport' => fn(array $b) => $this->reply($b['model'] === 'claude-opus-5-5' ? $second : $first)]);
+        unlink($tall);
+        $this->assertTrue($r['escalated']);
+        $this->assertSame(105.0, $r['fields']['total'], 'first read and old reader agree: a contradicting second read does not replace it');
     }
 }

@@ -223,6 +223,13 @@ class ReceiptCaptureService
                 error_log('ReceiptCaptureService anomaly: ' . $e->getMessage());
             }
 
+            // The photo reader's doubts become review flags (there is no review sheet on Android before the save).
+            $readerCodes = self::readerFlagCodes(is_array($res['parsed'] ?? null) ? $res['parsed'] : []);
+            if ($readerCodes) {
+                $flags = implode(',', array_values(array_unique(array_merge($flags !== '' ? explode(',', $flags) : [], $readerCodes))));
+                $score = max($score, 20);
+            }
+
             $ocrd = !empty($input['raw_ocr_json']) && !empty($input['ocr_parsed']);
             $gate = $this->gate ?? $this->defaultGate();
             $created = $gate->apply(null, ExpenseGate::rowFromInput($input, [
@@ -248,6 +255,22 @@ class ReceiptCaptureService
         } finally {
             $this->unlock($lock);
         }
+    }
+
+    /**
+     * Review-flag codes (RiskExplainer) for what the photo reader doubted: unread taxes or a vendor that normally charges tax,
+     * a total the amounts or the old reader contradict, a date it could not read or the old reader reads differently. Pure.
+     *
+     * @return list<string>
+     */
+    public static function readerFlagCodes(array $parsed): array
+    {
+        $f = (array)($parsed['reader_flags'] ?? []);
+        $codes = [];
+        if (array_intersect(['taxes_not_read', 'vendor_tax_check'], $f)) $codes[] = 'TAXES_NOT_READ';
+        if (array_intersect(['rules_total_differs', 'sums_do_not_add_up', 'total_below_line', 'total_below_tax', 'total_is_tax_line', 'no_total'], $f)) $codes[] = 'TOTAL_CHECK';
+        if (array_intersect(['no_date', 'date_differs'], $f)) $codes[] = 'DATE_CHECK';
+        return $codes;
     }
 
     /** What the phone shows on its Sent list. */
