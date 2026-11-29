@@ -64,6 +64,7 @@ $moduleMap = [
     'settings'  => 'Settings',
     'schedule'  => 'Schedule',    // Mobile iOS schedule API (JWT-authenticated)
     'expenses'  => 'Expenses',    // Mobile iOS receipts/expenses API (JWT-authenticated)
+    'money'     => 'Money',       // Phone Money tab (JWT or session, owner/manager permission keys)
     'device'    => 'Device',      // Mobile iOS push-notification device token registration (JWT-authenticated)
     'sales'     => 'Sales',       // Mobile iOS Sam (sales head) card: sales-head-mobile (JWT-authenticated)
     'tasks'     => 'Tasks',       // Mobile iOS Add → Task: tasks-mobile (JWT-authenticated)
