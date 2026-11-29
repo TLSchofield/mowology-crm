@@ -84,7 +84,7 @@ final class VendorIdentity
     public static function plausibleName(?string $line): bool
     {
         $raw = mb_strtolower(trim((string)$line));
-        if (preg_match('/^\d{1,2}[\p{L}]{1,2}$/u', $raw)) return true;   // "3M"
+        if (preg_match('/^\d{1,2}\p{L}$/u', $raw)) return true;   // "3M"
         $s = preg_replace('/^[^\p{L}]+/u', '', $raw);
         if ($s === '') return false;
         // An intersection address ("16&MACDONLD TWN PNTY") or a "label: value" line ("Paypoint: 01K") is not a name.
