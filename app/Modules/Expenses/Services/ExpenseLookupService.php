@@ -88,7 +88,7 @@ class ExpenseLookupService
             $name = trim((string)($c['display_name'] ?? ''));
             if ($kbId <= 0 || $name === '' || isset($linked[$kbId]) || isset($names[mb_strtolower($name)])) continue;
             $local[] = ['id' => null, 'name' => $name, 'aliases' => null, 'default_accounting_category' => null,
-                        'default_gbp_category' => null, 'source' => 'commons', 'kb_vendor_id' => $kbId];
+                        'default_gbp_category' => null, 'detail' => $c['detail'] ?? null, 'source' => 'commons', 'kb_vendor_id' => $kbId];
         }
         return $local;
     }
@@ -97,18 +97,53 @@ class ExpenseLookupService
      * Vendor type-ahead. With $withCommons (the client opted in with commons=1) a business that has not met a vendor
      * yet still finds it: shared/curated commons vendors follow its own matches. Commons rows have id null.
      */
+    /** Pure: the aliases a row should show: those that are not just the vendor's own name in other letters. */
+    public static function usefulAliases(string $name, ?string $aliases): string
+    {
+        $keep = [];
+        foreach (explode(',', (string)$aliases) as $a) {
+            $a = trim($a);
+            if ($a !== '' && mb_strtolower($a) !== mb_strtolower(trim($name))) $keep[] = $a;
+        }
+        return implode(',', $keep);
+    }
+
+    /**
+     * Vendor type-ahead. Every row carries `detail`: the usual category (what Penny learned for this vendor, else its
+     * default, else the commons' category for a vendor not yet local), so the second line says something the name does not.
+     */
     public function searchVendors(?string $q, bool $withCommons = false): array
     {
-        $rows = $this->searchLocalVendors($q);
+        $rows = $this->decorateVendorRows($this->searchLocalVendors($q));
         if (!$withCommons || self::normalizeQuery($q) === null || count($rows) >= 20) return $rows;
         try {
             if (!class_exists('VendorKnowledgeService')) require_once dirname(__DIR__, 2) . '/Modules/Knowledge/Services/VendorKnowledgeService.php';
             $found = (new VendorKnowledgeService($this->db))->search((string)$q, 8);
             if (!$found) return $rows;
+            $tax = class_exists('CategoryTaxonomy') ? new CategoryTaxonomy($this->db) : null;
+            foreach ($found as &$f) $f['detail'] = $tax ? $tax->toLocal($f['category_code'] ?? null) : null;
+            unset($f);
             return self::mergeCommonsVendors($this->withKbLinks($rows), $found);
         } catch (Throwable $e) {
             return $rows;   // the commons is a bonus; the typeahead must never fail because of it
         }
+    }
+
+    /** Adds `detail` and drops aliases that only repeat the name. */
+    private function decorateVendorRows(array $rows): array
+    {
+        if (!$rows) return $rows;
+        $learned = [];
+        try {
+            $ids = implode(',', array_map('intval', array_column($rows, 'id')));
+            $learned = $this->db->query("SELECT vendor_id, learned_accounting_category FROM vendor_parse_profiles WHERE vendor_id IN ($ids) AND learned_accounting_category IS NOT NULL AND learned_accounting_category <> ''")->fetchAll(PDO::FETCH_KEY_PAIR);
+        } catch (Throwable $e) { /* no profiles table: default category only */ }
+        foreach ($rows as &$r) {
+            $r['detail'] = ($learned[$r['id']] ?? '') !== '' ? $learned[$r['id']] : (($r['default_accounting_category'] ?? '') !== '' ? $r['default_accounting_category'] : null);
+            if (!empty($r['aliases'])) $r['aliases'] = self::usefulAliases((string)$r['name'], (string)$r['aliases']);
+        }
+        unset($r);
+        return $rows;
     }
 
     /** Local rows carrying their kb_vendor_id (when the column exists), for the merge's dedupe. */

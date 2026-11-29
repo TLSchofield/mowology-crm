@@ -181,6 +181,8 @@ try {
                     error_log('Vendor location back-fill failed: ' . $le->getMessage());
                 }
             }
+            // Nothing local matched: the shared vendor list may know it (by GST number, phone, web address or a header name).
+            if (empty($suggestions['vendor_id'])) $suggestions = kbAdoptVendorIntoSuggestions($ocrText, getDB(), $suggestions);
             // Gated vendor auto-creation (same logic as main upload path)
             if (empty($suggestions['vendor_id']) && !empty($parsed['vendor_hint'])) {
                 $rescanKb = kbCommonsVendorForCreation($ocrText, getDB());
@@ -200,7 +202,7 @@ try {
                             $suggestions['vendor_needs_review'] = true;
                         } elseif ($rescanGateResult['action'] === 'create') {
                             $chk = $rescanDb->prepare("SELECT id FROM vendors WHERE UPPER(name) = ? LIMIT 1");
-                            $chk->execute([$rescanVendorName]);
+                            $chk->execute([strtoupper($rescanVendorName)]);
                             $existingVendorId = $chk->fetchColumn();
                             if ($existingVendorId) {
                                 $suggestions['vendor_id']        = (int)$existingVendorId;

@@ -427,6 +427,8 @@ function processOcrJob(int $mediaId, int $userId, string $webPath, string $mimeT
             $gstValidation = validateGstMath($parsed);
         }
 
+        // Nothing local matched: the shared vendor list may know it (by GST number, phone, web address or a header name).
+        if (empty($suggestions['vendor_id'])) $suggestions = kbAdoptVendorIntoSuggestions($ocrText, $db, $suggestions);
         // Auto-create vendor from OCR hint when no match
         if (empty($suggestions['vendor_id']) && !empty($parsed['vendor_hint'])) {
             $kb = kbCommonsVendorForCreation($ocrText, $db);
@@ -445,7 +447,7 @@ function processOcrJob(int $mediaId, int $userId, string $webPath, string $mimeT
                         $suggestions['vendor_needs_review'] = true;
                     } elseif ($gateResult['action'] === 'create') {
                         $chk2 = $db->prepare("SELECT id FROM vendors WHERE UPPER(name) = ? LIMIT 1");
-                        $chk2->execute([$vendorName]);
+                        $chk2->execute([strtoupper($vendorName)]);
                         $existingId = $chk2->fetchColumn();
                         if ($existingId) {
                             $suggestions['vendor_id']         = (int)$existingId;
@@ -506,7 +508,7 @@ function processOcrJob(int $mediaId, int $userId, string $webPath, string $mimeT
     ];
 
     return [
-        'vendor_name' => isset($suggestions['vendor_name']) ? (string)$suggestions['vendor_name'] : (isset($parsed['vendor_hint']) ? (string)$parsed['vendor_hint'] : null),
+        'vendor_name' => isset($suggestions['vendor_name']) ? (string)$suggestions['vendor_name'] : (isset($parsed['vendor_hint']) && class_exists('VendorIdentity') && VendorIdentity::plausibleName((string)$parsed['vendor_hint']) ? (string)$parsed['vendor_hint'] : null),
         'total'       => isset($parsed['total']) ? (string)$parsed['total'] : null,
         'date'        => isset($parsed['date']) ? formatParsedDate((string)$parsed['date']) : null,
         'ocr_text'    => $ocrText,

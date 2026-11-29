@@ -90,9 +90,16 @@ final class PennyKnowledgeService
     /** Contract items, in permanent vendor-id discovery order (slot is zero based). */
     public function vendors(): array
     {
-        $vendors = $this->rows("SELECT v.id, v.name, MIN(e.created_at) AS discovered_at
-                                FROM expenses e JOIN vendors v ON v.id = e.vendor_id
-                                WHERE e.vendor_id IS NOT NULL GROUP BY v.id, v.name ORDER BY v.id", []);
+        // Vendors she has receipts for, plus (migration 1330) vendors already known from the shared list before any receipt.
+        $kb = $this->vendorKbColumn();
+        $vendors = $kb
+            ? $this->rows("SELECT v.id, v.name, MIN(e.created_at) AS discovered_at, MAX(v.kb_vendor_id) AS kb_vendor_id
+                           FROM vendors v LEFT JOIN expenses e ON e.vendor_id = v.id
+                           WHERE e.id IS NOT NULL OR (v.kb_vendor_id IS NOT NULL AND v.is_active = 1)
+                           GROUP BY v.id, v.name ORDER BY v.id", [])
+            : $this->rows("SELECT v.id, v.name, MIN(e.created_at) AS discovered_at, NULL AS kb_vendor_id
+                           FROM expenses e JOIN vendors v ON v.id = e.vendor_id
+                           WHERE e.vendor_id IS NOT NULL GROUP BY v.id, v.name ORDER BY v.id", []);
         if (!$vendors) return [];
         $out = [];
         foreach ($vendors as $slot => $v) {
@@ -100,6 +107,9 @@ final class PennyKnowledgeService
             $out[$id] = [
                 'key' => 'vendor:' . $id, 'slot' => $slot, 'label' => (string)$v['name'],
                 'stage' => 'recognized', 'discovered_at' => $v['discovered_at'] ?: null,
+                // 'shared' = the vendor came from, or is linked to, the shared vendor list (known before her first receipt while
+                // evidence.receipts_approved is 0 and discovered_at is null); 'receipt' = she learned it from this business's own receipts.
+                'known_from' => !empty($v['kb_vendor_id']) ? 'shared' : 'receipt',
                 'evidence' => [
                     'receipts_approved' => 0, 'transactions_matched' => 0,
                     'items_recognized' => 0, 'items_new' => 0,
@@ -253,6 +263,12 @@ final class PennyKnowledgeService
             error_log('[PennyKnowledgeService] read skipped: ' . $e->getMessage());
             return [];
         }
+    }
+
+    private function vendorKbColumn(): bool
+    {
+        try { $this->db->query("SELECT kb_vendor_id FROM vendors WHERE 1 = 0"); return true; }
+        catch (Throwable $e) { return false; }
     }
 
     private function tableExists(string $table): bool

@@ -217,6 +217,22 @@ class ExpenseGateHooks
         }
     }
 
+    /**
+     * The owner moved a posted receipt to another vendor: the old vendor gives back what this receipt taught it
+     * (GST number, phone, website, a store seen once), and the new vendor learns from it.
+     */
+    public function vendorCorrected(int $expenseId, int $oldVendorId): void
+    {
+        try {
+            require_once __DIR__ . '/VendorDetailsService.php';
+            $svc = new VendorDetailsService($this->db);
+            $svc->unlearnFromReceipt($expenseId, $oldVendorId);
+            $svc->fillFromReceipt($expenseId);
+        } catch (Throwable $e) {
+            error_log('Gate vendor correction #' . $expenseId . ': ' . $e->getMessage());
+        }
+    }
+
     /** The owner's split, remembered per vendor line (expense_split_lessons). */
     public function learnSplit(int $expenseId, array $allocations): void
     {
