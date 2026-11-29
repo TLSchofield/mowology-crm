@@ -218,6 +218,8 @@ struct ScheduleView: View {
             case "Task":    addForm = .task;    return
             case "Quote":   addForm = .quote;   return
             case "Invoice": addForm = .invoice; return
+            case "Service": addForm = .service; return
+            case "Product": addForm = .product; return
             default: break
             }
             fieldJobStartsWithNewClient = note.userInfo?["startWithNewClient"] as? Bool ?? false
@@ -228,6 +230,8 @@ struct ScheduleView: View {
             case .task:    AddTaskView(authSession: authSession)
             case .quote:   AddQuoteView(authSession: authSession)
             case .invoice: AddInvoiceView(authSession: authSession)
+            case .service: ServiceFormView(authSession: authSession)
+            case .product: ProductFormView(authSession: authSession)
             }
         }
         .sheet(isPresented: $showingFieldJob) {
@@ -504,7 +508,7 @@ struct ScheduleView: View {
 
 /// The Add menu's forms that open over the schedule.
 private enum AddForm: String, Identifiable {
-    case task, quote, invoice
+    case task, quote, invoice, service, product
     var id: String { rawValue }
 }
 

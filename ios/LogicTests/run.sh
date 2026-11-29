@@ -180,3 +180,7 @@ run onboardingbar "$SRC/Features/Onboarding/OnboardingBarLogic.swift" "$OUT/main
 # Kaname's onboarding-spine brain: persisted done count, completion face, motion phases and screenshot demo states.
 cp "$ROOT/ios/LogicTests/BrainOnSpineTests.swift" "$OUT/main.swift"
 run brainonspine "$SRC/Features/Onboarding/BusinessOnboardingLogic.swift" "$OUT/main.swift"
+
+# Add → Service / Product (2026-11-29): price parsing, why Save is off, request fields, how the server's answer reads.
+cp "$ROOT/ios/LogicTests/CatalogueFormTests.swift" "$OUT/main.swift"
+run catalogueform "$SRC/Features/Catalogue/CatalogueFormLogic.swift" "$SRC/Core/Design/Ittai/FormReasonRules.swift" "$OUT/main.swift"

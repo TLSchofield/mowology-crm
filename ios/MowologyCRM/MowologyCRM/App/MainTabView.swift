@@ -405,14 +405,6 @@ struct MainTabView: View {
     /// bar switches there and asks it to open — no new root-level sheet (those blocked other sheets, 2026-10-08).
     private func add(_ item: AddDialItem) {
         addOpen = false
-        if item == .product {
-            // Products are added from a photo, and the photo machinery lives on Receipts: bring it forward, then ask.
-            selectedTab = .receipts
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                NotificationCenter.default.post(name: .mwAddProductOnReceipts, object: nil)
-            }
-            return
-        }
         selectedTab = .schedule
         // After the switch lands, so the sheet presents from a Schedule that is on screen.
         DispatchQueue.main.async {

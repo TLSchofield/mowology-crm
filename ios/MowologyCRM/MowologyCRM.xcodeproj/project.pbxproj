@@ -226,6 +226,9 @@
 		48049FE50AA268C538761277 /* VisitWorkQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DCEE7C71B3DF501A367E5D7 /* VisitWorkQueue.swift */; };
 		7DD7CCF0A06B1A13265786D8 /* VisitWorkQueueLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 241602C8236F958C5CC2C2D9 /* VisitWorkQueueLogic.swift */; };
 		9238406278961A4E85D11967 /* FormReasonRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01170C131BA2DB93D32EB79C /* FormReasonRules.swift */; };
+		86C40ECFB5867BF26A874EC9 /* CatalogueFormLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 391616D1765AFCD7CB1D4B08 /* CatalogueFormLogic.swift */; };
+		7341E1CC758CA54FBB080F8E /* CatalogueFormViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6669F31B9C7EC16A03A563A /* CatalogueFormViewModel.swift */; };
+		A240BA908BF96FEC1ACC79BF /* CatalogueFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8059ADF6F202034133F53055 /* CatalogueFormView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -450,6 +453,9 @@
 		1DCEE7C71B3DF501A367E5D7 /* VisitWorkQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitWorkQueue.swift; sourceTree = "<group>"; };
 		241602C8236F958C5CC2C2D9 /* VisitWorkQueueLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitWorkQueueLogic.swift; sourceTree = "<group>"; };
 		01170C131BA2DB93D32EB79C /* FormReasonRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormReasonRules.swift; sourceTree = "<group>"; };
+		391616D1765AFCD7CB1D4B08 /* CatalogueFormLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogueFormLogic.swift; sourceTree = "<group>"; };
+		A6669F31B9C7EC16A03A563A /* CatalogueFormViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogueFormViewModel.swift; sourceTree = "<group>"; };
+		8059ADF6F202034133F53055 /* CatalogueFormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogueFormView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -662,6 +668,7 @@
 				CC4D45C30CDF9C89F76E1D3E /* Splash */,
 				5ACFA0D8D54243C1A6BAF718 /* Tasks */,
 				4C18CBDF6886F031DD98218C /* Onboarding */,
+				B19609BD5E8908A4933C66D2 /* Catalogue */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -886,6 +893,16 @@
 				58374817D2C8AA812F4FFA3A /* OnboardingBarLogic.swift */,
 			);
 			path = Onboarding;
+			sourceTree = "<group>";
+		};
+		B19609BD5E8908A4933C66D2 /* Catalogue */ = {
+			isa = PBXGroup;
+			children = (
+				391616D1765AFCD7CB1D4B08 /* CatalogueFormLogic.swift */,
+				A6669F31B9C7EC16A03A563A /* CatalogueFormViewModel.swift */,
+				8059ADF6F202034133F53055 /* CatalogueFormView.swift */,
+			);
+			path = Catalogue;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1172,6 +1189,9 @@
 				48049FE50AA268C538761277 /* VisitWorkQueue.swift in Sources */,
 				7DD7CCF0A06B1A13265786D8 /* VisitWorkQueueLogic.swift in Sources */,
 				9238406278961A4E85D11967 /* FormReasonRules.swift in Sources */,
+				86C40ECFB5867BF26A874EC9 /* CatalogueFormLogic.swift in Sources */,
+				7341E1CC758CA54FBB080F8E /* CatalogueFormViewModel.swift in Sources */,
+				A240BA908BF96FEC1ACC79BF /* CatalogueFormView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

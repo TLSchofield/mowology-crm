@@ -12,7 +12,7 @@ import SwiftUI
 
 /// Identifies one creation action offered by the Add dial.
 enum AddDialItem: CaseIterable, Identifiable {
-    case job, client, task, quote, invoice, product
+    case job, client, task, quote, invoice, service, product
 
     var id: Self { self }
 
@@ -23,6 +23,7 @@ enum AddDialItem: CaseIterable, Identifiable {
         case .task:   return "Task"
         case .quote:  return "Quote"
         case .invoice: return "Invoice"
+        case .service: return "Service"
         case .product: return "Product"
         }
     }
@@ -34,6 +35,7 @@ enum AddDialItem: CaseIterable, Identifiable {
         case .task:   return "checklist"
         case .quote:  return "doc.text"
         case .invoice: return "dollarsign.circle"
+        case .service: return "briefcase"
         case .product: return "shippingbox"
         }
     }
@@ -41,7 +43,7 @@ enum AddDialItem: CaseIterable, Identifiable {
     /// Bottom of the column (nearest the thumb) first.
     /// Quote and Invoice are the office's; crew invoice their own visits from the visit.
     static func column(office: Bool) -> [AddDialItem] {
-        office ? [.job, .client, .task, .quote, .invoice, .product] : [.job, .client, .task]
+        office ? [.job, .client, .task, .quote, .invoice, .service, .product] : [.job, .client, .task]
     }
 }
 
