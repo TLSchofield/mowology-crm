@@ -315,16 +315,30 @@ final class ReceiptPhotoReader
         $rules = [];
         foreach (['total', 'subtotal', 'gst', 'pst', 'date', 'vendor_hint', 'payment_method', 'card_last4'] as $k) $rules[$k] = $parsed[$k] ?? null;
         $out = $parsed;
+        // Photo values first; a field the photo reader left empty is filled from the old parse only when the value is plausible
+        // (an unread amount is NOT zero, and a tax can never be most of the total: 2026-11-28, a PST of 49.28 on a 44.00 subtotal).
         foreach (['total', 'subtotal', 'gst', 'pst'] as $k) {
-            if ($fields[$k] !== null) {
-                $out[$k] = $money($fields[$k]);
-            } elseif ($k !== 'total') {
-                // NULL IS NOT ZERO: an amount the photo reader did not read stays unread (blank, "Not read"), not 0.00.
-                // The old reader's value is kept only when it is a real amount; its zeros are guesses.
-                $out[$k] = (isset($parsed[$k]) && is_numeric($parsed[$k]) && (float)$parsed[$k] > 0) ? $parsed[$k] : null;
+            if ($fields[$k] !== null) $out[$k] = $money($fields[$k]);
+            elseif ($k !== 'total') $out[$k] = null;
+        }
+        $totalF = $out['total'] !== null && is_numeric($out['total']) ? (float)$out['total'] : null;
+        $usable = static fn($v) => isset($v) && is_numeric($v) && (float)$v > 0 ? (float)$v : null;
+        $fromRules = [];
+        if ($out['subtotal'] === null && ($c = $usable($parsed['subtotal'] ?? null)) !== null && ($totalF === null || $c <= $totalF + 0.01)) {
+            $out['subtotal'] = $parsed['subtotal']; $fromRules[] = 'subtotal';
+        }
+        $ref = $out['subtotal'] !== null ? (float)$out['subtotal'] : $totalF;
+        foreach (['gst', 'pst'] as $k) {
+            if ($out[$k] === null && ($c = $usable($parsed[$k] ?? null)) !== null && $ref !== null && $ref > 0 && $c <= 0.15 * $ref) {
+                $out[$k] = $parsed[$k]; $fromRules[] = $k;
             }
         }
-        $out['taxes_unread'] = $fields['gst'] === null && $fields['pst'] === null && ($out['gst'] ?? null) === null && ($out['pst'] ?? null) === null;
+        // All three amounts present with a total: they must add up, or what came from the old parse is dropped.
+        if ($fromRules && $out['subtotal'] !== null && $out['gst'] !== null && $out['pst'] !== null && $totalF !== null
+            && abs((float)$out['subtotal'] + (float)$out['gst'] + (float)$out['pst'] - $totalF) > 0.03) {
+            foreach ($fromRules as $k) $out[$k] = null;
+        }
+        $out['taxes_unread'] = ($out['gst'] ?? null) === null && ($out['pst'] ?? null) === null;
         if ($fields['date'] !== null) $out['date'] = $fields['date'];
         if ($fields['vendor'] !== null) $out['vendor_hint'] = $fields['vendor'];
         if ($fields['payment_method'] !== null) $out['payment_method'] = $fields['payment_method'];

@@ -2392,14 +2392,15 @@ window.localDateYmd = function (date) {
             document.getElementById('rvGst').value = p.gst;
             setConfidence('confGst', visionConf('gst', 60));
         }
-        if (p.taxes_unread) {
-            // The photo reader could not read the tax lines: show them blank as "Not read", never 0.00 or a subtotal worked out from nothing.
-            ['rvGst', 'rvPst', 'rvAmount'].forEach(function(id) {
-                var el = document.getElementById(id);
-                if (el) { el.value = ''; el.placeholder = 'Not read'; }
+        if (p.reader === 'photo_model') {
+            // The photo reader's unread amounts show blank as "Not read", never 0.00 or a subtotal worked out from nothing;
+            // a derived PST is filled and marked (amber) by the notes. Only the unread fields are blanked.
+            [['rvGst', p.gst], ['rvPst', p.pst], ['rvAmount', p.subtotal]].forEach(function(pair) {
+                var el = document.getElementById(pair[0]);
+                if (el && (pair[1] === null || pair[1] === undefined || pair[1] === '')) { el.value = ''; el.placeholder = 'Not read'; }
             });
             if (p.subtotal) document.getElementById('rvAmount').value = p.subtotal;
-            setConfidence('confGst', 0);
+            if (p.flags && p.flags.gst) setConfidence('confGst', 0);
         } else if (p.subtotal) {
             document.getElementById('rvAmount').value = p.subtotal;
         } else if (p.total) {

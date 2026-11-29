@@ -83,6 +83,18 @@ class ReceiptIntakeService
         return $currentHourCount >= self::RATE_LIMIT_PER_HOUR;
     }
 
+    /** This business has been charged both GST and PST by this vendor before (an approved expense with both on it). */
+    private function vendorChargedBothTaxes(int $vendorId): bool
+    {
+        try {
+            $st = $this->db->prepare("SELECT COUNT(*) FROM expenses WHERE vendor_id = ? AND gst_amount > 0 AND pst_amount > 0 AND status IN ('approved','forwarded')");
+            $st->execute([$vendorId]);
+            return (int)$st->fetchColumn() >= 1;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     /** This business has been charged GST by this vendor before (an approved expense with GST on it). */
     private function vendorNormallyTaxed(int $vendorId): bool
     {
@@ -112,8 +124,12 @@ class ReceiptIntakeService
             ReceiptModelReadStore::save($this->db, $mediaId, $r, $rulesParsed);
             if (!$r['ok']) return null;
             $parsed = ReceiptPhotoReader::overlay($rulesParsed, $r['fields'], $r['model']);
-            $parsed['reader_flags'] = $r['check']['flags'];
-            $parsed['reader_notes'] = ReceiptReadCrossCheck::notes($r['fields'], $rulesParsed, $r['check']);
+            // What the owner is told is judged on the amounts that ended up on the form (a value filled from the old parse counts as read).
+            $eff = $r['fields'];
+            foreach (['subtotal', 'gst', 'pst', 'total'] as $k) $eff[$k] = ($parsed[$k] ?? null) === null ? null : (float)$parsed[$k];
+            $chk = ReceiptReadCrossCheck::check($eff, $rulesParsed);
+            $parsed['reader_flags'] = $chk['flags'];
+            $parsed['reader_notes'] = ReceiptReadCrossCheck::notes($eff, $rulesParsed, $chk);
             $parsed['reader_escalated'] = $r['escalated'];
             return ['parsed' => $parsed, 'identity' => ReceiptPhotoReader::identityText($r['fields'])];
         } catch (Throwable $e) {
@@ -616,6 +632,30 @@ class ReceiptIntakeService
                 error_log('Device total fill (non-fatal): ' . $e->getMessage());
             }
         }
+        // PST not read, but subtotal and GST were, GST is the business's GST rate on the subtotal, and this vendor has always charged
+        // both taxes: offer the PST worked out from the subtotal at the business's own PST rate (tax_rates, not a hard-coded province).
+        // Never silent: amber, marked derived. And the total is checked against it.
+        if (($parsed['reader'] ?? '') === 'photo_model' && !empty($suggestions['vendor_id']) && ($parsed['pst'] ?? null) === null
+            && ($parsed['gst'] ?? null) !== null && ($parsed['subtotal'] ?? null) !== null && (float)$parsed['subtotal'] > 0 && (float)$parsed['gst'] > 0) {
+            try {
+                require_once APP_ROOT . '/Modules/Accounting/Services/TaxEngine.php';
+                $rates = (new TaxEngine($this->db))->getRates();
+            } catch (Throwable $e) { $rates = []; }
+            $gstRate = (float)($rates['GST'] ?? 0); $pstRate = (float)($rates['PST'] ?? 0);
+            $dp = $this->vendorChargedBothTaxes((int)$suggestions['vendor_id']) ? ReceiptReadCrossCheck::derivePst($parsed, $gstRate, $pstRate) : null;
+            if ($dp !== null) {
+                $parsed['pst'] = $dp['pst'];
+                $parsed['pst_derived'] = true;
+                $parsed['taxes_unread'] = false;
+                $parsed['reader_flags'][] = 'pst_derived';
+                $parsed['reader_notes'] = array_values(array_filter((array)($parsed['reader_notes'] ?? []), static fn($n) => strpos((string)$n, 'Check the PST.') !== 0 && strpos((string)$n, 'Check the taxes.') !== 0));
+                $parsed['reader_notes'][] = 'Check the PST. Penny worked this out from the subtotal. Check the receipt.';
+                if ($dp['total_gap']) {
+                    $parsed['reader_flags'][] = 'derived_total_gap';
+                    $parsed['reader_notes'][] = 'Check the total. Penny read $' . number_format((float)$parsed['total'], 2) . '.';
+                }
+            }
+        }
         // A vendor this business has always been charged tax by, now with no tax read: the photo reader may have missed the tax lines.
         if (($parsed['reader'] ?? '') === 'photo_model' && !empty($suggestions['vendor_id']) && empty($suggestions['vendor_gst_exempt'])
             && empty($parsed['taxes_unread']) && (float)($parsed['gst'] ?? 0) <= 0 && (float)($parsed['pst'] ?? 0) <= 0
@@ -623,16 +663,17 @@ class ReceiptIntakeService
             $parsed['reader_notes'][] = (($suggestions['vendor_name'] ?? '') !== '' ? $suggestions['vendor_name'] : 'This vendor') . ' normally charges tax, but none was read. Check the receipt.';
             $parsed['reader_flags'][] = 'vendor_tax_check';
         }
+        if (($parsed['reader'] ?? '') === 'photo_model') {
+            $parsed['flags'] = ReceiptReadCrossCheck::fieldFlags($parsed, (array)($parsed['reader_flags'] ?? []));
+        }
         $gstValidation = !empty($parsed) ? validateGstMath($parsed) : null;
         // The photo reader found something the owner should look at (the total or date is doubtful, or the old reader read
         // another number): shown through the existing amber tax-math warning, and the field's confidence drops so its badge shows it.
         if (!empty($parsed['reader_notes'])) {
             $base = is_array($gstValidation) ? $gstValidation : ['expected_total' => '0.00', 'actual_total' => '0.00', 'diff' => '0.00'];
             $gstValidation = ['valid' => false, 'message' => trim((empty($base['valid']) ? (string)($base['message'] ?? '') . ' ' : '') . implode(' ', $parsed['reader_notes']))] + $base;
-            // Which field's badge drops: by the reader's own flags (ReceiptCaptureService::readerFlagCodes), not by the wording of the text.
-            require_once __DIR__ . '/ReceiptCaptureService.php';
-            $byCode = ['TOTAL_CHECK' => 'total', 'DATE_CHECK' => 'date', 'TAXES_NOT_READ' => 'gst'];
-            foreach (ReceiptCaptureService::readerFlagCodes($parsed) as $code) $fieldConfidences[$byCode[$code]] = 0.3;
+            // Which field's badge drops: by the per-field marks, not by the wording of the text.
+            foreach (['total', 'gst', 'pst', 'date'] as $mark) if (!empty($parsed['flags'][$mark])) $fieldConfidences[$mark] = 0.3;
         }
 
         // The owner's usual way of paying fills a method the reader did not find (never overwrites one it read).

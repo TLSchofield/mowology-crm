@@ -42,6 +42,8 @@ final class ReceiptReadCrossCheck
         if ($t === null) $flags[] = 'no_total';
         // Unread, not zero: the sums cannot be checked without them.
         if ($t !== null && $s === null) $flags[] = 'subtotal_not_read';
+        if ($t !== null && ($fields['gst'] ?? null) === null) $flags[] = 'gst_not_read';
+        if ($t !== null && ($fields['pst'] ?? null) === null) $flags[] = 'pst_not_read';
         if ($t !== null && (($fields['gst'] ?? null) === null || ($fields['pst'] ?? null) === null)) $flags[] = 'taxes_not_read';
         // The receipt is a small part of the photo (a thin slip lying in a wide shot): the header digits are few pixels.
         if (($fields['receipt_width_share'] ?? null) !== null && (float)$fields['receipt_width_share'] < 0.4) $flags[] = 'receipt_small_in_photo';
@@ -89,6 +91,43 @@ final class ReceiptReadCrossCheck
         return ['arith' => $arith, 'rules_total' => $rulesTotal, 'rules_kind' => $kind, 'gst_number_ok' => $gstOk, 'flags' => $flags];
     }
 
+    /**
+     * Per-field marks for the review screens (parsed.flags): true = that field needs the owner's eye. Pure.
+     * @param array $parsed final parsed amounts (null = unread)
+     * @param list<string> $flags check() flags, plus any added after (pst_derived, derived_total_gap, vendor_tax_check)
+     * @return array{total:bool,subtotal:bool,gst:bool,pst:bool,date:bool,pst_derived:bool}
+     */
+    public static function fieldFlags(array $parsed, array $flags): array
+    {
+        $total = (bool)array_intersect(array_merge(self::TOTAL_GUARDS, ['derived_total_gap']), $flags);
+        $derived = in_array('pst_derived', $flags, true);
+        return [
+            'total'       => $total,
+            'subtotal'    => ($parsed['subtotal'] ?? null) === null && ($parsed['total'] ?? null) !== null,
+            'gst'         => ($parsed['total'] ?? null) !== null && (($parsed['gst'] ?? null) === null || in_array('vendor_tax_check', $flags, true)),
+            'pst'         => ($parsed['total'] ?? null) !== null && (($parsed['pst'] ?? null) === null || $derived || in_array('vendor_tax_check', $flags, true)),
+            'date'        => in_array('no_date', $flags, true),
+            'pst_derived' => $derived,
+        ];
+    }
+
+    /**
+     * A PST worked out from the subtotal, only when the photo read subtotal and GST, GST is the business's GST rate on the subtotal
+     * (within 2 cents) and PST was not read. Rates come from the business's own tax_rates, never a hard-coded province. Pure.
+     *
+     * @return array{pst:string, total_gap:bool}|null total_gap: the read total differs from subtotal + GST + this PST by more than 1 cent
+     */
+    public static function derivePst(array $parsed, float $gstRate, float $pstRate): ?array
+    {
+        if (($parsed['pst'] ?? null) !== null || ($parsed['gst'] ?? null) === null || ($parsed['subtotal'] ?? null) === null) return null;
+        $sub = (float)$parsed['subtotal']; $gst = (float)$parsed['gst'];
+        if ($sub <= 0 || $gst <= 0 || $gstRate <= 0 || $pstRate <= 0) return null;
+        if (abs($gst - round($sub * $gstRate, 2)) > 0.02) return null;
+        $pst = round($sub * $pstRate, 2);
+        $gap = ($parsed['total'] ?? null) !== null && abs($sub + $gst + $pst - (float)$parsed['total']) > 0.01;
+        return ['pst' => number_format($pst, 2, '.', ''), 'total_gap' => $gap];
+    }
+
     public static function shouldEscalate(array $fields, array $check, bool $thin = false): bool
     {
         if ($thin) return true;   // a long, narrow slip always gets the strongest read (accuracy over cost, Tim 2026-11-28)
@@ -122,9 +161,11 @@ final class ReceiptReadCrossCheck
                 $n[] = 'Check the total. Penny read ' . $money($fields['total']) . ', but it does not fit the other amounts on the receipt.';
             }
         }
-        if (in_array('taxes_not_read', $flags, true)) {
-            $n[] = "Check the taxes. Penny couldn't read them from the photo.";
-        }
+        // Only what is unread is flagged: GST read means no mark on GST.
+        $g = in_array('gst_not_read', $flags, true); $ps = in_array('pst_not_read', $flags, true);
+        if ($g && $ps) $n[] = "Check the taxes. Penny couldn't read them from the photo.";
+        elseif ($g) $n[] = "Check the GST. Penny couldn't read it from the photo.";
+        elseif ($ps) $n[] = "Check the PST. Penny couldn't read it from the photo.";
         if (in_array('no_date', $flags, true)) {
             $n[] = "Check the date. Penny couldn't read the date.";
         }

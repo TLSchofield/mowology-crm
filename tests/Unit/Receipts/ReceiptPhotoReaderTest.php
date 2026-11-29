@@ -444,4 +444,49 @@ final class ReceiptPhotoReaderTest extends TestCase
         $cb = ReceiptReadCrossCheck::check($bad, $rules);
         $this->assertSame(['Check the total. Penny read $59.28, but it does not fit the other amounts on the receipt.'], ReceiptReadCrossCheck::notes($bad, $rules, $cb));
     }
+
+    public function testMedia23PstFromTheOldParseIsRejectedAndOnlyPstIsFlagged(): void
+    {
+        // samtest media 23: photo read subtotal 44, GST 2.20, PST unread, total 49.25; the old parse had PST "49.28" (the total's number).
+        $f = ReceiptPhotoReader::clean($this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => null, 'total' => 49.25, 'items' => []]));
+        $rules = ['total' => '49.28', 'subtotal' => null, 'gst' => '2.20', 'pst' => '49.28', 'line_items' => []];
+        $o = ReceiptPhotoReader::overlay($rules, $f, 'claude-opus-5-5');
+        $this->assertNull($o['pst'], 'a PST of 49.28 on a 44.00 subtotal is implausible: left unread');
+        $this->assertSame('2.20', $o['gst']);
+        $eff = $f; $eff['pst'] = null;
+        $c = ReceiptReadCrossCheck::check($eff, $rules);
+        $this->assertContains('pst_not_read', $c['flags']);
+        $this->assertNotContains('gst_not_read', $c['flags']);
+        $this->assertSame(["Check the PST. Penny couldn't read it from the photo."], ReceiptReadCrossCheck::notes($eff, $rules, $c));
+        $ff = ReceiptReadCrossCheck::fieldFlags(['total' => '49.25', 'subtotal' => '44.00', 'gst' => '2.20', 'pst' => null], $c['flags']);
+        $this->assertFalse($ff['gst']);
+        $this->assertTrue($ff['pst']);
+    }
+
+    public function testRulesFillMustBePlausibleAndAddUp(): void
+    {
+        $f = ReceiptPhotoReader::clean($this->good(['subtotal' => null, 'gst' => null, 'pst' => null, 'total' => 112.0, 'items' => []]));
+        $ok = ReceiptPhotoReader::overlay(['subtotal' => '100.00', 'gst' => '5.00', 'pst' => '7.00', 'line_items' => []], $f, 'm');
+        $this->assertSame(['100.00', '5.00', '7.00'], [$ok['subtotal'], $ok['gst'], $ok['pst']], 'plausible and adds up: filled');
+        $bad = ReceiptPhotoReader::overlay(['subtotal' => '100.00', 'gst' => '5.00', 'pst' => '9.00', 'line_items' => []], $f, 'm');
+        $this->assertNull($bad['gst'], 'does not add up to the total: nothing from the old parse is kept');
+        $this->assertNull($bad['pst']);
+        $big = ReceiptPhotoReader::overlay(['subtotal' => null, 'gst' => '90.00', 'pst' => null, 'line_items' => []], $f, 'm');
+        $this->assertNull($big['gst'], 'a tax over 15% of the total is never a tax');
+        $this->assertNull(ReceiptPhotoReader::overlay(['subtotal' => '500.00', 'line_items' => []], $f, 'm')['subtotal'], 'a subtotal above the total is rejected');
+    }
+
+    public function testDerivedPstIsOfferedAndTheTotalGapIsFlagged(): void
+    {
+        $parsed = ['subtotal' => '44.00', 'gst' => '2.20', 'pst' => null, 'total' => '49.25'];
+        $d = ReceiptReadCrossCheck::derivePst($parsed, 0.05, 0.07);
+        $this->assertSame('3.08', $d['pst']);
+        $this->assertTrue($d['total_gap'], '44.00 + 2.20 + 3.08 = 49.28, not 49.25');
+        $this->assertFalse(ReceiptReadCrossCheck::derivePst(['subtotal' => '44.00', 'gst' => '2.20', 'pst' => null, 'total' => '49.28'], 0.05, 0.07)['total_gap']);
+        $this->assertNull(ReceiptReadCrossCheck::derivePst(['subtotal' => '44.00', 'gst' => '5.00', 'pst' => null], 0.05, 0.07), 'GST is not 5% of the subtotal: not a BC-style slip');
+        $this->assertNull(ReceiptReadCrossCheck::derivePst($parsed, 0.05, 0.0), 'the business has no PST rate');
+        $this->assertNull(ReceiptReadCrossCheck::derivePst(array_merge($parsed, ['pst' => '3.08']), 0.05, 0.07), 'PST was read');
+        $this->assertSame(['TAXES_DERIVED', 'TOTAL_CHECK'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['pst_derived', 'derived_total_gap']]));
+        $this->assertSame('Check the PST. Penny worked this out from the subtotal. Check the receipt.', RiskExplainer::say('TAXES_DERIVED', ['total' => '49.25']));
+    }
 }
