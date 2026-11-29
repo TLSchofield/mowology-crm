@@ -57,3 +57,10 @@ Verified: after the first receipt a "Penny needs your attention / Review" banner
 28. The banner "Penny needs your attention" has no hint of what it is about; say "Penny has 1 question".
 29. A receipt open on Review when the app is killed becomes sendable by the worker (hold is memory only; found by the receipts session). Persist the hold.
 Not yet re-walked in round 2: Keep for later after restart, reconnect banner refresh (the scripted taps landed on the new banner layout).
+
+## Round 3 (merged cae909f): Money tab on samtest
+Why Money was missing: the app's crash-loop breaker had tripped (five force-stops while testing, safe mode until the next day); cleared on the tablet, Money then replaced Search. Not an app bug. Round 3 verified: empty Schedule leads with "Add your first client"; Kaname has the search box and "Penny has 1 thing for you".
+30. Money screen has the title twice (top bar "Money" and heading "Money"); drop one.
+31. A new business sees "GST summary, Q4 2026" with $0.00 rows and "Meals ITC limited to 50%: -$0.00". Show blocks only once they have figures (matches the plan's "prime items only"); hide the meals line at zero.
+32. First-use tip style: Money uses the dark bubble with "Tap to close", Schedule/Kaname/Receipts use white cards with Not now / Got it. Pick one.
+Not shown on a business with no invoices: sales, owed, invoices blocks (correct, as designed). Needs a business with invoices to walk them (Mowology is read-only for this; use samtest test data if wanted).
