@@ -25,3 +25,9 @@ Ask: "Add a product" on iOS is photo-only (Take a photo / Choose from library); 
 2. iOS: `AddDialItem.service`, `ServiceFormView`, `ProductFormView`, wire through `MainTabView.add` and `ScheduleView` addForm; photo path preserved. Prove with whole-app `swiftc -typecheck` and a simulator build; screenshot both forms.
 3. Review: `code-reviewer` agent (Codex first if its note is not stale). Deploy server through `scripts/deploy-safe.sh` one file per op; iOS ships on push via Xcode Cloud.
 4. Android parity: recorded in `docs/plans/ittai-backlog.md`; the Android Add fan shows Service and Product (faded when not set up) after this lands.
+
+## Layout and ideas (Tim, 2026-11-29): Jobber's layout is the floor, not the target
+Layout pattern (in Ittai's indigo and components, not copied): round X at the top; required fields (Name, Price for a service) open; everything optional as one-line collapsed rows with a visible default underneath ("Charged per: Each"); full-width Save pinned at the bottom, greyed with its reason when invalid.
+Built on top, first version: (1) live line preview as it will appear on a quote or invoice; (2) duplicate warning while typing, before Save; (3) Save and add another with an "N added" count, keeping unit and category; (4) one form for photo and typing (the label photo fills the form to confirm).
+Later (backlog): one-line quick add ("Hedge trim 60 per visit" fills the fields as chips); default unit from what the business uses most; optional price-from-cost calculator (arithmetic only, no advice); after the first service, suggest a first quote with it pre-filled.
+Server finding: the iPhone signs in with a Bearer token, so `product-quick-add.php` needed a JWT branch (done, 730ebe227).
