@@ -83,6 +83,18 @@ class ReceiptIntakeService
         return $currentHourCount >= self::RATE_LIMIT_PER_HOUR;
     }
 
+    /** This business has been charged GST by this vendor before (an approved expense with GST on it). */
+    private function vendorNormallyTaxed(int $vendorId): bool
+    {
+        try {
+            $st = $this->db->prepare("SELECT COUNT(*) FROM expenses WHERE vendor_id = ? AND gst_amount > 0 AND status IN ('approved','forwarded')");
+            $st->execute([$vendorId]);
+            return (int)$st->fetchColumn() >= 1;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     /**
      * The photo reader (docs/plans/receipt-reader-bakeoff-2026-11-28.md): a vision model reads the photo, the free
      * checks run, one stronger read happens only when the sums fail, and the read is stored for the nightly scorecard.
@@ -604,13 +616,20 @@ class ReceiptIntakeService
                 error_log('Device total fill (non-fatal): ' . $e->getMessage());
             }
         }
+        // A vendor this business has always been charged tax by, now with no tax read: the photo reader may have missed the tax lines.
+        if (($parsed['reader'] ?? '') === 'photo_model' && !empty($suggestions['vendor_id']) && empty($suggestions['vendor_gst_exempt'])
+            && empty($parsed['taxes_unread']) && (float)($parsed['gst'] ?? 0) <= 0 && (float)($parsed['pst'] ?? 0) <= 0
+            && $this->vendorNormallyTaxed((int)$suggestions['vendor_id'])) {
+            $parsed['reader_notes'][] = 'Check the taxes: ' . (($suggestions['vendor_name'] ?? '') !== '' ? $suggestions['vendor_name'] : 'this vendor') . ' normally charges tax, but none was read.';
+            $parsed['reader_flags'][] = 'vendor_tax_check';
+        }
         $gstValidation = !empty($parsed) ? validateGstMath($parsed) : null;
         // The photo reader found something the owner should look at (the total or date is doubtful, or the old reader read
         // another number): shown through the existing amber tax-math warning, and the field's confidence drops so its badge shows it.
         if (!empty($parsed['reader_notes'])) {
             $base = is_array($gstValidation) ? $gstValidation : ['expected_total' => '0.00', 'actual_total' => '0.00', 'diff' => '0.00'];
             $gstValidation = ['valid' => false, 'message' => trim((empty($base['valid']) ? (string)($base['message'] ?? '') . ' ' : '') . implode(' ', $parsed['reader_notes']))] + $base;
-            foreach (['total' => 'Check the total', 'date' => 'Check the date'] as $fld => $needle) {
+            foreach (['total' => 'Check the total', 'date' => 'Check the date', 'gst' => 'Check the taxes'] as $fld => $needle) {
                 foreach ($parsed['reader_notes'] as $note) {
                     if (strpos($note, $needle) === 0) $fieldConfidences[$fld] = 0.3;
                 }

@@ -39,6 +39,11 @@ final class ReceiptReadCrossCheck
         }
         if ($arith === 'fail') $flags[] = 'sums_do_not_add_up';
         if ($t === null) $flags[] = 'no_total';
+        // Unread, not zero: the sums cannot be checked without them.
+        if ($t !== null && $s === null) $flags[] = 'subtotal_not_read';
+        if ($t !== null && ($fields['gst'] ?? null) === null && ($fields['pst'] ?? null) === null) $flags[] = 'taxes_not_read';
+        // The receipt is a small part of the photo (a thin slip lying in a wide shot): the header digits are few pixels.
+        if (($fields['receipt_width_share'] ?? null) !== null && (float)$fields['receipt_width_share'] < 0.4) $flags[] = 'receipt_small_in_photo';
 
         $itemSum = 0.0; $itemMax = 0.0;
         foreach ((array)($fields['items'] ?? []) as $it) {
@@ -86,6 +91,8 @@ final class ReceiptReadCrossCheck
     public static function shouldEscalate(array $fields, array $check, bool $thin = false): bool
     {
         if ($thin) return true;   // a long, narrow slip always gets the strongest read (accuracy over cost, Tim 2026-11-28)
+        // Anything the sums cannot vouch for gets a second, stronger read: untestable sums, unread subtotal or taxes, a small receipt.
+        if (($check['arith'] ?? '') !== 'ok' || array_intersect(['subtotal_not_read', 'taxes_not_read', 'receipt_small_in_photo'], $check['flags'] ?? [])) return true;
         if (($fields['total'] ?? null) === null) return true;
         if (array_intersect(self::TOTAL_GUARDS, $check['flags'] ?? [])) return true;
         if ($check['arith'] === 'fail') return true;
@@ -109,6 +116,9 @@ final class ReceiptReadCrossCheck
             $n[] = $fields['total'] === null || !isset($fields['total'])
                 ? 'Check the total: it could not be read from the photo.'
                 : 'Check the total: ' . $money($fields['total']) . ' does not fit the other amounts on the receipt.';
+        }
+        if (in_array('taxes_not_read', $flags, true)) {
+            $n[] = 'Check the taxes: they were not read from the photo.';
         }
         if (in_array('no_date', $flags, true)) {
             $n[] = 'Check the date: it could not be read from the photo.';
@@ -158,11 +168,16 @@ final class ReceiptReadCrossCheck
 
         $check2 = self::check($second['fields'], $rulesParsed);
         $guards2 = (bool)array_intersect(self::TOTAL_GUARDS, $check2['flags']);
-        $firstBad = self::shouldEscalate($r['fields'], $check) && ($check['arith'] === 'fail' || array_intersect(self::TOTAL_GUARDS, $check['flags']) || ($r['fields']['total'] ?? null) === null);
-        // On a thin slip the strongest read replaces the first when its own sums add up and it passes the guards
-        // (and only when it adds up: an untestable read never displaces a first read whose sums passed)
-        $thinSwap = $thin && !$guards2 && $check2['arith'] === 'ok';
-        $useSecond = $thinSwap || ($check2['arith'] === 'ok' && !$guards2 && $firstBad) || (($r['fields']['total'] ?? null) === null && ($second['fields']['total'] ?? null) !== null && !$guards2);
+        $firstClean = $check['arith'] === 'ok' && !array_intersect(self::TOTAL_GUARDS, $check['flags']) && !in_array('receipt_small_in_photo', $check['flags'], true);
+        $filled = static fn(array $f): int => (int)(($f['subtotal'] ?? null) !== null) + (int)(($f['gst'] ?? null) !== null) + (int)(($f['pst'] ?? null) !== null);
+        $totalsAgree = ($r['fields']['total'] ?? null) !== null && ($second['fields']['total'] ?? null) !== null
+            && abs((float)$r['fields']['total'] - (float)$second['fields']['total']) <= 0.011;
+        // The second (stronger) read replaces the first when: its own sums add up and the first's did not (or the slip is thin);
+        // or the first had no total; or the totals agree and it read more of the subtotal / taxes. A worse or untestable
+        // second read never displaces a first read whose sums passed.
+        $useSecond = (!$guards2 && $check2['arith'] === 'ok' && ($thin || !$firstClean))
+            || (($r['fields']['total'] ?? null) === null && ($second['fields']['total'] ?? null) !== null && !$guards2)
+            || (!$guards2 && !$firstClean && $totalsAgree && $filled($second['fields']) > $filled($r['fields']));
         if ($useSecond) {
             $r['first'] = $r['fields'];
             $r['fields'] = $second['fields'];

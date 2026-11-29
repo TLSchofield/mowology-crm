@@ -19,7 +19,8 @@
 class RiskExplainer
 {
     public const CODES = ['ROUND_NUMBER', 'HIGH_AMOUNT', 'DUPLICATE_DAY', 'NO_RECEIPT', 'CATEGORY_MISMATCH',
-                          'RAPID_SUBMISSION', 'SPLIT_SUSPICION', 'GST_MISMATCH', 'WEEKEND_EXPENSE', 'LOCATION_MISMATCH'];
+                          'RAPID_SUBMISSION', 'SPLIT_SUSPICION', 'GST_MISMATCH', 'WEEKEND_EXPENSE', 'LOCATION_MISMATCH',
+                          'TAXES_NOT_READ', 'TOTAL_CHECK', 'DATE_CHECK'];
 
     private const FUEL_VENDORS = '/\b(esso|shell|chevron|petro[- ]?can(ada)?|husky|mobil|co-?op gas|ultramar|pioneer|fas gas|7-eleven|race trac|domo|super save gas|canadian tire gas|costco gas)\b/i';
 
@@ -123,6 +124,12 @@ class RiskExplainer
             case 'WEEKEND_EXPENSE':
                 $ts = strtotime((string)($e['expense_date'] ?? ''));
                 return 'Bought on a ' . ($ts ? date('l', $ts) : 'weekend') . '.';
+            case 'TAXES_NOT_READ':
+                return 'Check the taxes: they were not read from the photo, so the GST and PST here may be missing.';
+            case 'TOTAL_CHECK':
+                return 'Check the total: the two receipt readers did not agree, or the amounts do not add up. Compare with the paper.';
+            case 'DATE_CHECK':
+                return 'Check the date: it could not be read from the photo, or the two receipt readers did not agree.';
             case 'LOCATION_MISMATCH':
                 return "The photo was taken more than 20 km from {$vendor} and from the job.";
         }
