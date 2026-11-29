@@ -454,6 +454,8 @@ class ReceiptIntakeService
                 }
             }
 
+            // Nothing local matched: the shared vendor list may know it (by GST number, phone, web address or a header name).
+            if (empty($suggestions['vendor_id'])) $suggestions = kbAdoptVendorIntoSuggestions($ocrText, $this->db, $suggestions);
             // Gated vendor auto-creation — fuzzy match first to avoid OCR-typo pollution
             if (empty($suggestions['vendor_id']) && !empty($parsed['vendor_hint'])) {
                 $kb = kbCommonsVendorForCreation($ocrText, $this->db);
@@ -475,7 +477,7 @@ class ReceiptIntakeService
                             $suggestions['match_details'][] = $gateResult['reason'];
                         } elseif ($gateResult['action'] === 'create') {
                             $checkStmt = $this->db->prepare("SELECT id FROM vendors WHERE UPPER(name) = ? LIMIT 1");
-                            $checkStmt->execute([$vendorName]);
+                            $checkStmt->execute([strtoupper($vendorName)]);
                             $existingId = $checkStmt->fetchColumn();
 
                             if ($existingId) {

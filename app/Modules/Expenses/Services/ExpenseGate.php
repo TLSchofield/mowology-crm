@@ -491,6 +491,11 @@ class ExpenseGate
             // Reconciliation: link it to its ONE exact bank / card line, so the nightly posting books the purchase once.
             $this->hooks->linkBank($id, $after);
         }
+        // A posted receipt moved to another vendor: what it taught the old one goes back, the new one learns it.
+        if (!$create && !$nowConfirmed && in_array($after['status'] ?? '', self::POSTED, true) && in_array($before['status'] ?? '', self::POSTED, true)
+            && !empty($before['vendor_id']) && !empty($after['vendor_id']) && (int)$before['vendor_id'] !== (int)$after['vendor_id']) {
+            $this->hooks->vendorCorrected($id, (int)$before['vendor_id']);
+        }
         // An owner's or manager's phone save is their confirmation: it teaches now, once (claimReceiptLearning).
         if (!$nowConfirmed && $create && !empty($opts['learn_now']) && ($after['status'] ?? '') === 'pending_approval') {
             $this->hooks->learnConfirmed($id, null, false, true);

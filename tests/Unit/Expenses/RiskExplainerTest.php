@@ -92,4 +92,19 @@ class RiskExplainerTest extends TestCase
         $this->assertSame(['WEEKEND_EXPENSE', 'ROUND_NUMBER'], array_column($r2['flags'], 'code'));
         $this->assertSame(20, $r2['score']);
     }
+
+    public function testOldDateIsTwoPlainSentencesWithNoHandwritingGuess(): void
+    {
+        $say = RiskExplainer::say('DATE_UNREADABLE', ['expense_date' => '2025-04-01']);
+        $this->assertSame('I read the date as Apr 1, 2025, which is long before it was uploaded. Check the date on the paper.', $say);
+        $this->assertStringNotContainsStringIgnoringCase('handwritten', $say);
+        $this->assertStringNotContainsString('—', $say);
+    }
+
+    public function testOldDateWithNoDateStillMakesSense(): void
+    {
+        $say = RiskExplainer::say('DATE_UNREADABLE', []);
+        $this->assertSame("I couldn't read the date with confidence, and it looks long before this was uploaded. Check the date on the paper.", $say);
+        $this->assertStringNotContainsStringIgnoringCase('handwritten', $say);
+    }
 }

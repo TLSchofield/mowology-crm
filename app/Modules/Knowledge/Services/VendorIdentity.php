@@ -64,6 +64,73 @@ final class VendorIdentity
         return false;
     }
 
+    /** Words a receipt prints about itself, never a business name. plausibleName() fails a line made only of these. */
+    private const PAPER_WORDS = ['transaction', 'record', 'receipt', 'invoice', 'tax', 'customer', 'copy', 'merchant', 'duplicate',
+        'reprint', 'welcome', 'thank', 'you', 'sales', 'slip', 'order', 'statement', 'official', 'original', 'cardholder',
+        'approved', 'declined', 'purchase', 'payment', 'summary', 'details', 'detail', 'bill', 'ticket', 'again', 'please', 'come',
+        // field labels printed with a value after them ("DATE:", "STORE #: 43016"), and web prefixes
+        'the', 'date', 'time', 'store', 'tel', 'phone', 'fax', 'amount', 'total', 'subtotal', 'sub', 'gst', 'pst', 'hst', 'www', 'http', 'https',
+        'number', 'trans', 'cashier', 'clerk', 'server', 'manager', 'type', 'auth', 'ref', 'terminal', 'operator', 'cashier', 'register', 'account', 'item', 'items', 'qty', 'price', 'balance'];
+
+    /** A line that ends on one of these is a cut-off name ("CITY OF"), not a name. */
+    private const DANGLING = ['of', 'the', 'and', '&', 'at', 'for', 'in', 'on', 'to', 'by', 'de', 'du', 'des', 'la', 'le', 'les'];
+
+    /**
+     * Could this header line be a business name? Pure. False for receipt boilerplate ("TRANSACTION RECORD", "TAX INVOICE",
+     * "CUSTOMER COPY"), including the same words with OCR damage ("1 ANSACTION RECORD": a leading digit, "TR" cut off),
+     * for lines that are mostly digits or symbols, and for a name cut off after a preposition ("CITY OF").
+     * Leading digits and symbols are ignored for the test only; callers keep the original text.
+     */
+    public static function plausibleName(?string $line): bool
+    {
+        $raw = mb_strtolower(trim((string)$line));
+        if (preg_match('/^\d{1,2}\p{L}$/u', $raw)) return true;   // "3M"
+        $s = preg_replace('/^[^\p{L}]+/u', '', $raw);
+        if ($s === '') return false;
+        // An intersection address ("16&MACDONLD TWN PNTY") or a "label: value" line ("Paypoint: 01K") is not a name.
+        if (preg_match('/^\d+\s*&/u', trim((string)$line)) || preg_match('/:\s*(?:\S{1,5}|\S*\d\S*)\s*$/u', $s)
+            || preg_match('/(\p{L}+)\s*:\s*\S/u', $s, $lm) && in_array($lm[1], self::PAPER_WORDS, true)) return false;
+        // A label with no value ("TRANS #:") or a "City, BC" line is not a name either.
+        if (preg_match('/[:#]\s*$/u', $s) || preg_match('/,\s*[a-z]{2}\.?\s*$/u', $s) || preg_match('/,\s*(?:bc|ab|on|qc|mb|sk|ns|nb|nl|pe|yt|nt|nu)\b/u', $s)) return false;
+        // A postal code ("V6L 2N3") or a counter label ("PUMP 6") is not a name.
+        if (preg_match('/^[a-z]\d[a-z]\s?\d[a-z]\d$/u', $s) || preg_match('/^(?:pump|till|reg|register|lane|terminal|table|station|pos|kiosk|bay|cashier|clerk|operator|ticket|order|seq|batch|ref|trans)\s\d{1,4}$/u', $s)) return false;
+        $letters = preg_match_all('/\p{L}/u', $s);
+        $alnum = preg_match_all('/[\p{L}\p{N}]/u', $s);
+        if (preg_match('/^\p{L}\s?&\s?\p{L}$/u', $s)) return true;   // "A&W", "H&M"
+        if ($letters < 3 || $letters * 2 < $alnum) return false;
+        // A digit inside a word is usually a misread letter ("REC0RD", "ANSACTI0N"): read it as the letter it looks like.
+        $s = preg_replace_callback('/(?<=\p{L})[01358](?=\p{L})/u', static function ($m) {
+            return ['0' => 'o', '1' => 'i', '3' => 'e', '5' => 's', '8' => 'b'][$m[0]];
+        }, $s);
+        $words = preg_split('/[^\p{L}]+/u', $s, -1, PREG_SPLIT_NO_EMPTY);
+        if (!$words) return false;
+        if (in_array(end($words), self::DANGLING, true)) return false;
+        if (count($words) === 1 && mb_strlen($words[0]) >= 4 && count(array_unique(preg_split('//u', $words[0], -1, PREG_SPLIT_NO_EMPTY))) <= 2) return false;   // "wwwwwwwwwwww"
+        if ($words[0] === 'transaction') {   // "TRANSACTION RED", "TRANSACTION REC": whatever the OCR left of "RECORD"
+            $rest = array_slice($words, 1);
+            if (!array_filter($rest, static fn($w) => !self::isPaperWord($w) && !preg_match('/^re[a-z]{0,4}$/', $w))) return false;
+        }
+        foreach ($words as $w) {
+            if (!self::isPaperWord($w)) return true;
+        }
+        return false;   // every word is receipt boilerplate
+    }
+
+    private static function isPaperWord(string $w): bool
+    {
+        if (in_array($w, self::PAPER_WORDS, true)) return true;
+        $len = mb_strlen($w);
+        if ($len < 5) return false;
+        foreach (self::PAPER_WORDS as $p) {
+            $pl = strlen($p);
+            if ($pl < 6) continue;
+            // OCR lost a few letters off the front or back ("ansaction", "transacti"), or garbled one.
+            if ($len >= $pl - 3 && $len < $pl && mb_strpos($p, $w) !== false) return true;
+            if ($len >= 7 && abs($len - $pl) <= 1 && levenshtein($w, $p) <= 1) return true;
+        }
+        return false;
+    }
+
     /** Does the text carry this alias as whole words ("rona" in "RONA+ Vancouver", never in "Verona")? Pure. */
     public static function textHas(string $text, string $alias): bool
     {
@@ -104,7 +171,7 @@ final class VendorIdentity
      * carry a usable name, and be proven by the paper: the same 9-digit business number, or (a phone or web domain was
      * the way in) the paper also prints the vendor's name. A phone or domain alone never creates a vendor.
      */
-    public static function commonsMayNameVendor(array $kbVendor, string $ocrLower, ?string $gstOnPaper): bool
+    public static function commonsMayNameVendor(array $kbVendor, string $ocrLower, ?string $gstOnPaper, bool $nameLineMatched = false): bool
     {
         if (!in_array($kbVendor['status'] ?? '', ['shared', 'curated'], true)) return false;
         $name = trim((string)($kbVendor['display_name'] ?? ''));
@@ -114,6 +181,9 @@ final class VendorIdentity
             // Two business numbers that disagree are two businesses, whatever else the paper prints.
             return substr($kbGst, 0, 9) === substr($gstOnPaper, 0, 9);
         }
+        // A header line of the paper itself resolved to this vendor by its name key or one of its aliases ("Southlands Nursery"
+        // for "Southlands Supply Depot"): the paper names it. Two disagreeing business numbers already refused above.
+        if ($nameLineMatched) return true;
         return self::namedOnPaper($ocrLower, $name);
     }
 
@@ -147,14 +217,39 @@ final class VendorIdentity
     public static function gstNumber(?string $text): ?string
     {
         if ($text === null || $text === '') return null;
-        if (preg_match('/\b(\d{9})\s?[-]?\s?(RT)\s?(\d{4})\b/i', $text, $m)) {
-            return $m[1] . 'RT' . $m[3];
+        if (preg_match('/\b(\d{3})[\s-]?(\d{3})[\s-]?(\d{3})\s?[-]?\s?(RT)\s?(\d{4})\b/i', $text, $m)) {
+            return $m[1] . $m[2] . $m[3] . 'RT' . $m[5];
         }
         // An optional "R" is the old GST registration prefix ("GST:" / "R743318321", label and number on separate lines).
-        if (preg_match('/\b(?:gst|hst|gst\/hst|tps|tvh|bn|business\s*(?:no|number|#))\s*(?:reg(?:istration)?|no|number|#|:)*\s*[:#]?\s*R?\s?(\d{9})\b/i', $text, $m)) {
-            return $m[1];
+        if (preg_match('/\b(?:gst|hst|gst\/hst|tps|tvh|bn|business\s*(?:no|number|#))\s*(?:reg(?:istration)?|no|number|#|:)*\s*[:#]?\s*R?\s?(\d{3})[\s-]?(\d{3})[\s-]?(\d{3})\b/i', $text, $m)) {
+            return $m[1] . $m[2] . $m[3];
         }
         return null;
+    }
+
+    /**
+     * Every distinct 9-digit business number a text prints (formatted or not, with or without RT0001). A receipt that
+     * prints two (a customer's and a supplier's) names no vendor by number. Pure.
+     * @return list<string>
+     */
+    public static function gstNumbers(?string $text): array
+    {
+        $text = (string)$text;
+        $found = [];
+        if (preg_match_all('/\b(\d{3})[\s-]?(\d{3})[\s-]?(\d{3})\s?-?\s?rt\s?\d{4}\b/i', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) $found[] = $x[1] . $x[2] . $x[3];
+        }
+        if (preg_match_all('/\b(?:gst|hst|gst\/hst|tps|tvh|bn|business\s*(?:no|number|#))\s*(?:reg(?:istration)?|no|number|#|:)*\s*[:#]?\s*r?\s?(\d{3})[\s-]?(\d{3})[\s-]?(\d{3})\b/i', $text, $m, PREG_SET_ORDER)) {
+            foreach ($m as $x) $found[] = $x[1] . $x[2] . $x[3];
+        }
+        return array_values(array_unique($found));
+    }
+
+    /** The 9-digit business number inside any stored or printed form ("123-456-789 RT0001"), or null. Pure. */
+    public static function businessNumber(?string $value): ?string
+    {
+        $d = preg_replace('/\D+/', '', (string)$value);
+        return strlen($d) >= 9 ? substr($d, 0, 9) : null;
     }
 
     /**

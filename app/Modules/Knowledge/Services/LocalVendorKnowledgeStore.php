@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/VendorKnowledgeStore.php';
 require_once __DIR__ . '/VendorIdentity.php';
+require_once __DIR__ . '/CategoryTaxonomy.php';
 
 final class LocalVendorKnowledgeStore implements VendorKnowledgeStore
 {
@@ -96,12 +97,27 @@ final class LocalVendorKnowledgeStore implements VendorKnowledgeStore
             $s->execute([$like, $like]);
             $rows = [];
             foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                $rows[] = ['id' => (int)$r['id'], 'display_name' => (string)$r['display_name'], 'kind' => $r['kind'], 'status' => (string)$r['status']];
+                $rows[] = ['id' => (int)$r['id'], 'display_name' => (string)$r['display_name'], 'kind' => $r['kind'], 'status' => (string)$r['status'],
+                           'category_code' => $this->sharedCategoryCode((int)$r['id'])];
             }
             return $rows;
         } catch (Throwable $e) {
             error_log('kb search: ' . $e->getMessage());
             return [];
+        }
+    }
+
+    /** The neutral category code of the vendor's top SHARED category_default fact (a code, never an amount); null when none. */
+    private function sharedCategoryCode(int $id): ?string
+    {
+        try {
+            $s = $this->db->prepare("SELECT value_json FROM kb_vendor_facts WHERE kb_vendor_id = ? AND fact = 'category_default' AND status = 'shared' ORDER BY tenants DESC, confirmations DESC, id LIMIT 1");
+            $s->execute([$id]);
+            $j = json_decode((string)$s->fetchColumn(), true);
+            $code = is_array($j) ? ($j['code'] ?? null) : null;
+            return is_string($code) && CategoryTaxonomy::isCode($code) ? $code : null;
+        } catch (Throwable $e) {
+            return null;
         }
     }
 
@@ -201,7 +217,10 @@ final class LocalVendorKnowledgeStore implements VendorKnowledgeStore
     /** Prefer a trusted commons name, retaining the normalised OCR hint as fallback. */
     public static function creationName(?string $hint, ?array $commons): string
     {
-        if ($commons !== null) return strtoupper(trim((string)($commons['name'] ?? '')));
+        // The commons' own lettering is kept ("City of Vancouver Vancouver Landfill"); only an OCR header is shouted.
+        if ($commons !== null) return trim((string)($commons['name'] ?? ''));
+        // Receipt boilerplate or a cut-off name never names a vendor: '' means "needs a vendor".
+        if (!VendorIdentity::plausibleName($hint)) return '';
         return strtoupper(trim((string)$hint));
     }
 
