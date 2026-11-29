@@ -97,8 +97,42 @@ final class TimeEntryAdminServiceTest extends TestCase
         $this->closed = '2026-11-23';
         $r = $this->svc()->add(self::MGR, ['user_id' => 7, 'clock_in' => '2026-11-17 13:00', 'clock_out' => '2026-11-17 16:00']);
         self::assertSame('closed_period', $r['code']);
-        $this->closed = '2026-11-22';   // the week ends Sunday 22nd: the first open day is the 22nd, so it is still open
+        $this->closed = '2026-11-17';   // the 17th itself is the first open day
         self::assertTrue($this->svc()->add(self::MGR, ['user_id' => 7, 'clock_in' => '2026-11-17 13:00', 'clock_out' => '2026-11-17 16:00'])['success']);
+    }
+
+    public function testAClosedDayInsideAnOpenWeekIsRefusedAndSoIsMovingAShiftIntoIt(): void
+    {
+        $this->closed = '2026-11-18';   // Mon 16th and Tue 17th are closed, the rest of the week is open
+        self::assertSame('closed_period', $this->svc()->edit(self::MGR, ['entry_id' => 1, 'clock_in' => '2026-11-17 09:00', 'clock_out' => '2026-11-17 11:00'])['code']);
+        self::assertSame('closed_period', $this->svc()->void(self::MGR, ['entry_id' => 1])['code']);
+        self::assertSame('closed_period', $this->svc()->edit(self::MGR, ['entry_id' => 3, 'clock_in' => '2026-11-16 09:00'])['code'], 'moving into a closed day');
+        self::assertSame('completed', $this->db->query("SELECT status FROM time_clock_entries WHERE id=1")->fetchColumn());
+    }
+
+    public function testAZeroLengthEditIsRefused(): void
+    {
+        self::assertSame('bad_time', $this->svc()->edit(self::MGR, ['entry_id' => 1, 'clock_in' => '2026-11-17 08:00', 'clock_out' => '2026-11-17 08:00'])['code']);
+    }
+
+    public function testAFailedRecalculationNeverTurnsASavedShiftIntoAnError(): void
+    {
+        $svc = new TimeEntryAdminService($this->db, ['recalc' => function () { throw new RuntimeException('totals broke'); }, 'closedBefore' => fn() => null, 'log' => function () {}]);
+        $r = $svc->add(self::MGR, ['user_id' => 7, 'clock_in' => '2026-11-17 13:00', 'clock_out' => '2026-11-17 16:00']);
+        self::assertTrue($r['success']);
+        self::assertTrue($r['totals_stale']);
+        self::assertSame(4, (int)$this->db->query("SELECT COUNT(*) FROM time_clock_entries")->fetchColumn());
+    }
+
+    public function testTheWorkRunsInsideThePersonsClockLock(): void
+    {
+        $locked = [];
+        $svc = new TimeEntryAdminService($this->db, ['recalc' => function () {}, 'closedBefore' => fn() => null, 'log' => function () {},
+            'lock' => function ($uid, $fn) use (&$locked) { $locked[] = $uid; return $fn(); }]);
+        $svc->add(self::MGR, ['user_id' => 7, 'clock_in' => '2026-11-17 13:00', 'clock_out' => '2026-11-17 16:00']);
+        $svc->edit(self::MGR, ['entry_id' => 1, 'clock_in' => '2026-11-17 08:00', 'clock_out' => '2026-11-17 11:00']);
+        $svc->void(self::MGR, ['entry_id' => 1]);
+        self::assertSame([7, 7, 7], $locked);
     }
 
     public function testEditChangesTimesAndMarksItEdited(): void

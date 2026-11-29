@@ -180,6 +180,7 @@ final class InvoicePaymentRecordServiceTest extends TestCase
         $svc = new InvoicePaymentRecordService($this->db, [
             'now' => fn() => $this->now, 'closedBefore' => fn() => null, 'deposit' => fn() => null,
             'afterPaid' => function () { throw new RuntimeException('attribution table gone'); },
+            'log' => function () {},
             'allocate' => function ($id, $amt) {
                 $this->db->prepare("INSERT INTO invoice_payment_allocations (invoice_id, amount, payment_date, method, created_by, created_at) VALUES (?,?,?,?,?,?)")
                     ->execute([$id, $amt, '2026-11-28', 'cash', 9, $this->now]);

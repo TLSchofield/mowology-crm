@@ -45,7 +45,7 @@ class InvoiceReminderNowService
 
     /**
      * @param array $deps optional test seams: recipients(int):array, decide(array,array):array, onTheWay(int):bool,
-     *                    pdf(int):?string, blocked(int,string):void, mail(string,string,string,?string):bool,
+     *                    pdf(int):?string, blocked(int,string):void, "mail" (to,subject,html,attach):bool,
      *                    sms(string,string):bool, wrap(string,string,?string):string, now():string, siteUrl():string, brand():string
      */
     public function __construct(PDO $db, array $deps = [])
@@ -249,7 +249,7 @@ class InvoiceReminderNowService
             }
 
             $html = $this->wrap($body, 'Pay the invoice', $viewUrl);
-            if ($this->mail($addr, $subject, $html, $attach)) {
+            if ($this->sendEmail($addr, $subject, $html, $attach)) {
                 $emails[] = ['to' => $addr, 'name' => $name, 'pdf' => $attach !== null];
                 // The text says "check your email", so it goes only after that person's email did: a failed email never leaves a
                 // sent text behind a restored claim (Codex review 2026-11-29).
@@ -376,7 +376,7 @@ class InvoiceReminderNowService
         (new InvoicePdfGate($this->db))->recordBlocked($invoiceId, $context);
     }
 
-    private function mail(string $to, string $subject, string $html, ?string $attach): bool
+    private function sendEmail(string $to, string $subject, string $html, ?string $attach): bool
     {
         if (isset($this->deps['mail'])) return (bool)($this->deps['mail'])($to, $subject, $html, $attach);
         return (bool)sendCrmEmail($to, $subject, $html, $attach);

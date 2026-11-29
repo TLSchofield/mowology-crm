@@ -25,7 +25,7 @@ class TimeEntryAdminService
     /** @var array<string,callable> */
     private array $deps;
 
-    /** @param array $deps seams: recalc(int,array):void, closedBefore():?string, log(int,string,string):void */
+    /** @param array $deps seams: recalc(int,array):void, closedBefore():?string, log(int,string,string):void, lock(int,callable):array */
     public function __construct(PDO $db, array $deps = [])
     {
         $this->db = $db;
@@ -57,16 +57,19 @@ class TimeEntryAdminService
             $minutes = TimeclockRules::minutesBetween($clockIn, $clockOut);
             if ($minutes <= 0) return self::refuse(422, 'bad_time', 'The end time must be after the start time.');
             if ($minutes > self::MAX_SHIFT_MINUTES) return self::refuse(422, 'too_long', 'A shift cannot be longer than 24 hours.');
-            if ($why = $this->weekRefusal($userId, [$clockIn, $clockOut])) return $why;
-            if ($clash = TimeEntryGuard::overlapping($this->db, $userId, $clockIn, $clockOut)) return $this->overlap($clash);
-
-            $this->db->prepare("INSERT INTO time_clock_entries (user_id, clock_in, clock_out, total_minutes, notes, status, edited_by, edited_at)
-                                VALUES (?, ?, ?, ?, ?, 'completed', ?, ?)")
-                ->execute([$userId, $clockIn, $clockOut, $minutes, self::notes($in), (int)$actor['id'], $this->now()]);
-            $entryId = (int)$this->db->lastInsertId();
-            $this->recalc($userId, [$clockIn]);
-            $this->log((int)$actor['id'], 'Added time entry #' . $entryId . ' from the phone', "User #{$userId}: {$clockIn} to {$clockOut}");
-            return $this->ok($userId, $clockIn, $entryId);
+            // Under the person's clock lock (the one approval and clock-in hold), so two adds cannot both pass the overlap check
+            // and an approval cannot land between the approved-week check and the write (Codex review 2026-11-29).
+            return $this->locked($userId, function () use ($actor, $in, $userId, $clockIn, $clockOut, $minutes) {
+                if ($why = $this->weekRefusal($userId, [$clockIn])) return $why;
+                if ($clash = TimeEntryGuard::overlapping($this->db, $userId, $clockIn, $clockOut)) return $this->overlap($clash);
+                $this->db->prepare("INSERT INTO time_clock_entries (user_id, clock_in, clock_out, total_minutes, notes, status, edited_by, edited_at)
+                                    VALUES (?, ?, ?, ?, ?, 'completed', ?, ?)")
+                    ->execute([$userId, $clockIn, $clockOut, $minutes, self::notes($in), (int)$actor['id'], $this->now()]);
+                $entryId = (int)$this->db->lastInsertId();
+                $stale = $this->recalcSafely($userId, [$clockIn]);
+                $this->log((int)$actor['id'], 'Added time entry #' . $entryId . ' from the phone', "User #{$userId}: {$clockIn} to {$clockOut}");
+                return $this->ok($userId, $clockIn, $entryId, $stale);
+            });
         });
     }
 
@@ -89,18 +92,22 @@ class TimeEntryAdminService
             $minutes = null;
             if ($clockOut !== null) {
                 $minutes = TimeclockRules::minutesBetween($clockIn, $clockOut);
-                if ($minutes < 0) return self::refuse(422, 'bad_time', 'The end time must be after the start time.');
+                if ($minutes <= 0) return self::refuse(422, 'bad_time', 'The end time must be after the start time.');
                 if ($minutes > self::MAX_SHIFT_MINUTES) return self::refuse(422, 'too_long', 'A shift cannot be longer than 24 hours.');
             }
-            if ($why = $this->weekRefusal($userId, [(string)$entry['clock_in'], $clockIn, $clockOut])) return $why;
-            if ($clash = TimeEntryGuard::overlapping($this->db, $userId, $clockIn, $clockOut, $entryId)) return $this->overlap($clash);
-
-            $this->db->prepare("UPDATE time_clock_entries SET clock_in = ?, clock_out = ?, total_minutes = ?, notes = ?, status = ?, edited_by = ?, edited_at = ? WHERE id = ?")
-                ->execute([$clockIn, $clockOut, $minutes, self::notes($in), $clockOut !== null ? 'edited' : 'active', (int)$actor['id'], $this->now(), $entryId]);
-            $this->recalc($userId, [(string)$entry['clock_in'], $clockIn]);
-            $this->log((int)$actor['id'], 'Edited time entry #' . $entryId . ' from the phone',
-                "User #{$userId}: was {$entry['clock_in']} to " . ($entry['clock_out'] ?: 'running') . ", now {$clockIn} to " . ($clockOut ?: 'running'));
-            return $this->ok($userId, $clockIn, $entryId);
+            return $this->locked($userId, function () use ($actor, $in, $entryId, $userId, $clockIn, $clockOut, $minutes) {
+                $entry = $this->entry($entryId);   // read again under the lock
+                if (!$entry) return self::refuse(404, 'not_found', 'That shift was not found or was already removed.');
+                // A shift belongs to the week of its clock-in (that is how the totals count it), so the old and new start decide.
+                if ($why = $this->weekRefusal($userId, [(string)$entry['clock_in'], $clockIn])) return $why;
+                if ($clash = TimeEntryGuard::overlapping($this->db, $userId, $clockIn, $clockOut, $entryId)) return $this->overlap($clash);
+                $this->db->prepare("UPDATE time_clock_entries SET clock_in = ?, clock_out = ?, total_minutes = ?, notes = ?, status = ?, edited_by = ?, edited_at = ? WHERE id = ?")
+                    ->execute([$clockIn, $clockOut, $minutes, self::notes($in), $clockOut !== null ? 'edited' : 'active', (int)$actor['id'], $this->now(), $entryId]);
+                $stale = $this->recalcSafely($userId, [(string)$entry['clock_in'], $clockIn]);
+                $this->log((int)$actor['id'], 'Edited time entry #' . $entryId . ' from the phone',
+                    "User #{$userId}: was {$entry['clock_in']} to " . ($entry['clock_out'] ?: 'running') . ", now {$clockIn} to " . ($clockOut ?: 'running'));
+                return $this->ok($userId, $clockIn, $entryId, $stale);
+            });
         });
     }
 
@@ -114,12 +121,16 @@ class TimeEntryAdminService
             if (!TimeclockRules::canEditTimeOf((string)($actor['role'] ?? ''), (int)$actor['id'], $userId)) {
                 return self::refuse(403, 'own_time', 'Only an admin can change their own time.');
             }
-            if ($why = $this->weekRefusal($userId, [(string)$entry['clock_in']])) return $why;
-            $this->db->prepare("UPDATE time_clock_entries SET status = 'void', edited_by = ?, edited_at = ? WHERE id = ? AND status <> 'void'")
-                ->execute([(int)$actor['id'], $this->now(), $entryId]);
-            $this->recalc($userId, [(string)$entry['clock_in']]);
-            $this->log((int)$actor['id'], 'Removed time entry #' . $entryId . ' from the phone', "User #{$userId}: {$entry['clock_in']} to " . ($entry['clock_out'] ?: 'running'));
-            return $this->ok($userId, (string)$entry['clock_in'], $entryId);
+            return $this->locked($userId, function () use ($actor, $entryId, $userId) {
+                $entry = $this->entry($entryId);
+                if (!$entry) return self::refuse(404, 'not_found', 'That shift was not found or was already removed.');
+                if ($why = $this->weekRefusal($userId, [(string)$entry['clock_in']])) return $why;
+                $this->db->prepare("UPDATE time_clock_entries SET status = 'void', edited_by = ?, edited_at = ? WHERE id = ? AND status <> 'void'")
+                    ->execute([(int)$actor['id'], $this->now(), $entryId]);
+                $stale = $this->recalcSafely($userId, [(string)$entry['clock_in']]);
+                $this->log((int)$actor['id'], 'Removed time entry #' . $entryId . ' from the phone', "User #{$userId}: {$entry['clock_in']} to " . ($entry['clock_out'] ?: 'running'));
+                return $this->ok($userId, (string)$entry['clock_in'], $entryId, $stale);
+            });
         });
     }
 
@@ -142,9 +153,10 @@ class TimeEntryAdminService
         if ($why = TimeEntryGuard::refusal($this->db, $userId, $whens)) return self::refuse(409, 'week_approved', $why);
         $closed = $this->closedBefore();
         if ($closed !== null) {
-            foreach (TimeclockRules::weekStarts($whens) as $monday) {
-                if (date('Y-m-d', strtotime($monday . ' +6 days')) < $closed) {
-                    return self::refuse(409, 'closed_period', 'That week is in a period whose books are closed. Ask your accountant before changing it.');
+            foreach ($whens as $w) {
+                // Any day before the closed date is filed, even when the rest of its week is still open.
+                if (substr((string)$w, 0, 10) < $closed) {
+                    return self::refuse(409, 'closed_period', 'That time is in a period whose books are closed. Ask your accountant before changing it.');
                 }
             }
         }
@@ -157,13 +169,28 @@ class TimeEntryAdminService
             . ($clash['clock_out'] ? ' to ' . date('g:i a', strtotime((string)$clash['clock_out'])) : ', still running') . '). Change that one instead.');
     }
 
-    private function ok(int $userId, string $when, int $entryId): array
+    /** Run $fn holding the person's clock lock (the one approval and clock-in take), when the clock code is loaded. */
+    private function locked(int $userId, callable $fn): array
+    {
+        if (isset($this->deps['lock'])) return ($this->deps['lock'])($userId, $fn);
+        if (function_exists('withTimeclockUserLock')) return withTimeclockUserLock('clock', $userId, $fn);
+        return $fn();
+    }
+
+    /** The shift is saved; a failed recalculation only leaves totals stale (approval recalculates before it locks). True when stale. */
+    private function recalcSafely(int $userId, array $whens): bool
+    {
+        try { $this->recalc($userId, $whens); return false; }
+        catch (Throwable $e) { error_log('[TimeEntryAdmin] recalc: ' . $e->getMessage()); return true; }
+    }
+
+    private function ok(int $userId, string $when, int $entryId, bool $totalsStale = false): array
     {
         $week = TimeclockRules::weekStart($when);
         $s = $this->db->prepare("SELECT id, status, total_shift_minutes, total_job_minutes FROM timesheets WHERE user_id = ? AND week_start = ?");
         $s->execute([$userId, $week]);
         $t = $s->fetch(PDO::FETCH_ASSOC) ?: null;
-        return ['success' => true, 'status' => 200, 'entry_id' => $entryId, 'week_start' => $week,
+        return ['success' => true, 'status' => 200, 'entry_id' => $entryId, 'week_start' => $week, 'totals_stale' => $totalsStale,
                 'timesheet' => $t ? ['id' => (int)$t['id'], 'status' => (string)$t['status'],
                                      'shift_minutes' => (int)$t['total_shift_minutes'], 'job_minutes' => (int)$t['total_job_minutes']] : null];
     }

@@ -64,7 +64,7 @@ class TimesheetOwnerMobileService
         $grid = isset($this->deps['week']) ? ($this->deps['week'])($this->db, $weekStart) : TimesheetWeekService::forWeek($this->db, $weekStart);
         $raw = $this->rawStatuses(array_map(static function ($p) { return (int)($p['timesheet_id'] ?? 0); }, $grid['people']));
         $closed = $this->closedBefore();
-        $weekClosed = $closed !== null && $grid['week_end'] < $closed;
+        $weekClosed = $closed !== null && $grid['week_start'] < $closed;
         $people = [];
         foreach ($grid['people'] as $p) {
             $people[] = $this->person($p, $raw[(int)($p['timesheet_id'] ?? 0)] ?? null, $actorId, $weekClosed, false);
@@ -84,7 +84,7 @@ class TimesheetOwnerMobileService
         foreach ($grid['people'] as $p) {
             if ((int)($p['timesheet_id'] ?? 0) === $timesheetId) {
                 $closed = $this->closedBefore();
-                $out = $this->person($p, $ts, $actorId, $closed !== null && $grid['week_end'] < $closed, true);
+                $out = $this->person($p, $ts, $actorId, $closed !== null && $grid['week_start'] < $closed, true);
                 $out['reviewer_notes'] = (string)($ts['reviewer_notes'] ?? '');
                 $out['week_start'] = $grid['week_start'];
                 $out['week_end'] = $grid['week_end'];
@@ -131,7 +131,7 @@ class TimesheetOwnerMobileService
             $week = $s->fetchColumn();
             if ($week === false) return $this->refuse('That timesheet was not found.');
             $closed = $this->closedBefore();
-            if ($closed !== null && date('Y-m-d', strtotime($week . ' +6 days')) < $closed) {
+            if ($closed !== null && (string)$week < $closed) {   // any day of the week before the closed date is filed
                 return ['success' => false, 'status' => 409, 'code' => 'closed_period',
                         'error' => 'That week is in a period whose books are closed. Ask your accountant before reopening it.'];
             }
@@ -176,9 +176,25 @@ class TimesheetOwnerMobileService
             }, array_values($p['days'])),
         ];
         if ($withDays) {
-            $out['day_detail'] = array_values($p['days']);   // shifts and job timers, as the desktop grid reads them
+            $out['day_detail'] = array_map([self::class, 'dayView'], array_values($p['days']));
         }
         return $out;   // rate and gross pay are never sent
+    }
+
+    /** One day with its shifts and job timers: named fields only, so nothing pay-related can ride along from the desktop grid. Pure. */
+    public static function dayView(array $d): array
+    {
+        $entries = []; $jobs = [];
+        foreach ((array)($d['entries'] ?? []) as $e) {
+            $entries[] = ['id' => (int)$e['id'], 'in' => (string)$e['in'], 'out' => $e['out'] ?? null, 'minutes' => (int)$e['minutes'],
+                          'status' => (string)$e['status'], 'notes' => (string)$e['notes'], 'next_day' => !empty($e['next_day'])];
+        }
+        foreach ((array)($d['jobs'] ?? []) as $j) {
+            $jobs[] = ['id' => (int)$j['id'], 'start' => (string)$j['start'], 'end' => $j['end'] ?? null, 'minutes' => (int)$j['minutes'],
+                       'title' => (string)$j['title'], 'number' => (string)$j['number'], 'address' => (string)$j['address'], 'next_day' => !empty($j['next_day'])];
+        }
+        return ['date' => (string)$d['date'], 'shift_min' => (int)$d['shift_min'], 'job_min' => (int)$d['job_min'],
+                'anomaly_min' => (int)$d['anomaly_min'], 'open' => !empty($d['open']), 'entries' => $entries, 'jobs' => $jobs];
     }
 
     /** @return array<int,array> timesheet id => row */

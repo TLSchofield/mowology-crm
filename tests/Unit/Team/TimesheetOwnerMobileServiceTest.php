@@ -135,11 +135,22 @@ final class TimesheetOwnerMobileServiceTest extends TestCase
 
     public function testReopenRefusesAWeekInAClosedPeriod(): void
     {
-        $this->closed = '2026-12-01';
+        $this->closed = '2026-11-18';   // only Monday and Tuesday of that week are closed: still refused
         $r = $this->svc()->reopen(4, ['id' => 9, 'role' => 'admin', 'full_name' => 'O'], 'fix the hours');
         self::assertSame('closed_period', $r['code']);
         self::assertSame('approved', $this->db->query("SELECT status FROM timesheets WHERE id=4")->fetchColumn());
         self::assertTrue($this->byName($this->svc()->week('2026-11-16', 9)['people'], 'Done Person')['can_reopen'] === false);
+    }
+
+    public function testDayDetailNamesItsFieldsSoNothingElseRidesAlong(): void
+    {
+        $day = ['date' => '2026-11-17', 'shift_min' => 480, 'job_min' => 0, 'anomaly_min' => 0, 'open' => false, 'gross_pay' => 332.0, 'rate' => 41.5,
+                'entries' => [['id' => 1, 'in' => 'a', 'out' => 'b', 'minutes' => 480, 'status' => 'completed', 'notes' => '', 'next_day' => false, 'pay' => 9]], 'jobs' => []];
+        $json = json_encode(TimesheetOwnerMobileService::dayView($day));
+        self::assertStringNotContainsString('gross', $json);
+        self::assertStringNotContainsString('rate', $json);
+        self::assertStringNotContainsString('"pay"', $json);
+        self::assertStringContainsString('"minutes":480', $json);
     }
 
     public function testDetailIs404ForAnUnknownSheet(): void
