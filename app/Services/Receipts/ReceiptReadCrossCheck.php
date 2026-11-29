@@ -113,18 +113,20 @@ final class ReceiptReadCrossCheck
         $day = static fn($d) => ($t = strtotime((string)$d)) ? date('j M Y', $t) : (string)$d;
         $n = [];
         $flags = $check['flags'] ?? [];
-        if (array_intersect(array_merge(['rules_total_differs'], self::TOTAL_GUARDS), $flags)) {
-            $n[] = ($fields['total'] ?? null) === null
-                ? "Check the total. Penny couldn't read it from the photo."
-                : 'Check the total. Penny read ' . $money($fields['total']) . '.';
+        // A photo read whose own amounts add up is trusted silently even when the other reader differs (Tim's tablet, 2026-11-28:
+        // 44.00 + 2.20 + 3.08 = 49.28 vs 49.25 was a false alarm). The disagreement lives in the stored read and the scorecard only.
+        if (array_intersect(self::TOTAL_GUARDS, $flags)) {
+            if (($fields['total'] ?? null) === null) {
+                $n[] = "Check the total. Penny couldn't read it from the photo.";
+            } else {
+                $n[] = 'Check the total. Penny read ' . $money($fields['total']) . ', but it does not fit the other amounts on the receipt.';
+            }
         }
         if (in_array('taxes_not_read', $flags, true)) {
             $n[] = "Check the taxes. Penny couldn't read them from the photo.";
         }
         if (in_array('no_date', $flags, true)) {
             $n[] = "Check the date. Penny couldn't read the date.";
-        } elseif (in_array('date_differs', $flags, true)) {
-            $n[] = 'Check the date. Penny read ' . $day($fields['date']) . '.';
         }
         return $n;
     }
