@@ -21,6 +21,11 @@ class InvoiceLearnService
 {
     public const MAX_BYTES = 10 * 1024 * 1024;
     public const MAX_PAGES = InvoiceReader::MAX_PAGES;
+    public const MAX_TOTAL_BYTES = 24 * 1024 * 1024;   // all pages of one invoice (the phone refuses the same)
+    public const USER_DAILY_READS = 20;                // reads (each one is a paid model call) per person per day, retries included
+    public const STALE_READING_SECONDS = 300;          // a read that never finished (server stopped) can be taken again after this
+    public const UNREAD_KEEP_DAYS = 7;                 // photos not yet read (or that failed) are deleted after this
+    public const READY_KEEP_DAYS = 30;                 // proposals nobody confirmed are dropped after this
     private const TYPES = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'];
 
     private PDO $db;
@@ -63,13 +68,16 @@ class InvoiceLearnService
             if ($id !== false) {
                 $b = $this->view($userId, (int)$id);
                 // A retry of an upload that is already read answers with the same batch; one that never got read (or failed) is read now.
-                if ($b && !in_array($b['status'], ['pending', 'failed'], true)) return ['success' => true, 'batch' => $b];
+                // 'reading' goes through the claim too: only one request at a time reads a batch (a read that never finished is taken again after a while).
+                if ($b && !in_array($b['status'], ['pending', 'failed', 'reading'], true)) return ['success' => true, 'batch' => $b];
                 return $this->readBatch($userId, (int)$id);
             }
         }
+        $this->purgeOld();
         $files = array_values($files);
         if (!$files) return ['success' => false, 'error' => 'No pages were sent.', 'http_code' => 400];
         if (count($files) > self::MAX_PAGES) return ['success' => false, 'error' => 'An invoice can have up to ' . self::MAX_PAGES . ' pages.', 'http_code' => 400];
+        if ($this->atDailyLimit($userId)) return ['success' => false, 'error' => self::LIMIT_TEXT, 'http_code' => 422];
 
         $dir = $this->dir ?? uploadsDir('invoice-learn');
         if (!is_file($dir . '/.htaccess')) @file_put_contents($dir . '/.htaccess', "Options -Indexes\nRequire all denied\n");
@@ -79,12 +87,19 @@ class InvoiceLearnService
             foreach ($names as $n) @unlink($dir . '/' . $n);
             return ['success' => false, 'error' => $msg, 'http_code' => $code];
         };
+        $total = 0;
+        $pageTotal = 0;
         foreach ($files as $i => $f) {
             if (($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || empty($f['tmp_name'])) return $fail('A page did not upload.', 400);
             $size = (int)($f['size'] ?? filesize((string)$f['tmp_name']));
             if ($size <= 0 || $size > self::MAX_BYTES) return $fail('A page is too big (10 MB at most).', 413);
             $type = (string)(mime_content_type((string)$f['tmp_name']) ?: '');
             if (!isset(self::TYPES[$type])) return $fail('Photos (JPEG, PNG) and PDFs only.', 415);
+            $total += $size;
+            if ($total > self::MAX_TOTAL_BYTES) return $fail('Those pages add up to too much (24 MB at most).', 413);
+            // The limit is on PAGES, not files: a PDF counts every page it holds.
+            $pageTotal += $type === 'application/pdf' ? self::pdfPages((string)$f['tmp_name']) : 1;
+            if ($pageTotal > self::MAX_PAGES) return $fail('An invoice can have up to ' . self::MAX_PAGES . ' pages.', 400);
             $name = 'u' . $userId . '-' . bin2hex(random_bytes(8)) . '-p' . ($i + 1) . '.' . self::TYPES[$type];
             $ok = is_uploaded_file((string)$f['tmp_name']) ? move_uploaded_file((string)$f['tmp_name'], $dir . '/' . $name)
                 : @copy((string)$f['tmp_name'], $dir . '/' . $name);   // copy: tests
@@ -96,15 +111,28 @@ class InvoiceLearnService
         return $this->readBatch($userId, (int)$this->db->lastInsertId());
     }
 
-    /** Reads a pending batch's pages and stores the proposals. A failed read leaves it 'failed' (the phone offers a retry). */
+    /**
+     * Reads a batch's pages and stores the proposals. Only the request that wins the claim (pending/failed -> reading) calls the model,
+     * so a retry or a second upload with the same key can never bill twice. A failed read leaves it 'failed' (the phone offers a retry).
+     * The photos are deleted as soon as they are read: the proposals are all the review needs.
+     */
     private function readBatch(int $userId, int $id): array
     {
         $row = $this->row($userId, $id);
         if (!$row) return ['success' => false, 'error' => 'Not found.', 'http_code' => 404];
+        if ($this->atDailyLimit($userId)) return ['success' => false, 'error' => self::LIMIT_TEXT, 'http_code' => 422];
+        $claim = $this->db->prepare("UPDATE invoice_learn_batches SET status = 'reading', read_count = read_count + 1 WHERE id = ? AND user_id = ? AND (status IN ('pending','failed') OR (status = 'reading' AND " . $this->olderThanSql('updated_at', self::STALE_READING_SECONDS) . "))");
+        $claim->execute([$id, $userId]);
+        if ($claim->rowCount() < 1) return ['success' => true, 'batch' => $this->view($userId, $id)];   // someone else is reading it (or it is done): same answer
         $dir = $this->dir ?? uploadsDir('invoice-learn');
         $paths = [];
         foreach ((array)json_decode((string)$row['pages_json'], true) as $n) $paths[] = $dir . '/' . basename((string)$n);
-        $r = $this->reader ? ($this->reader)($paths) : InvoiceReader::read($paths, $this->db);
+        try {
+            $r = $this->reader ? ($this->reader)($paths) : InvoiceReader::read($paths, $this->db);
+        } catch (Throwable $e) {
+            error_log('InvoiceLearnService read: ' . $e->getMessage());
+            $r = ['ok' => false, 'error' => 'exception'];
+        }
         if (empty($r['ok'])) {
             $this->db->prepare("UPDATE invoice_learn_batches SET status = 'failed', error = ? WHERE id = ?")->execute([substr((string)($r['error'] ?? 'read_failed'), 0, 80), $id]);
         } else {
@@ -112,8 +140,73 @@ class InvoiceLearnService
             $status = $res['rows'] ? 'ready' : 'nothing';
             $this->db->prepare('UPDATE invoice_learn_batches SET status = ?, error = NULL, result_json = ?, model = ?, cost_usd = ? WHERE id = ?')
                 ->execute([$status, json_encode($res), substr((string)($r['model'] ?? ''), 0, 64), (float)($r['cost_usd'] ?? 0), $id]);
+            $this->deleteFiles($row);
         }
         return ['success' => true, 'batch' => $this->view($userId, $id)];
+    }
+
+    public const LIMIT_TEXT = "That's a lot of invoices for one day. Try again tomorrow.";
+
+    /** Words for a stored reader code. The code itself never reaches the phone. */
+    public static function plainError(?string $code): ?string
+    {
+        if ($code === null || $code === '') return null;
+        if (preg_match('/^unreadable_page_(\d+)$/', $code, $m)) return "I couldn't read page " . (int)$m[1] . '. Take it again, a bit clearer.';
+        if ($code === 'daily_cap') return 'Reading invoices is busy today. Try again tomorrow.';
+        if ($code === 'no_image_block') return "I couldn't open those pages. Take them again.";
+        return "I couldn't read that one. Try again.";
+    }
+
+    /** Pages in a PDF. Counted from the file itself; a PDF whose page list is packed away counts as a full invoice. */
+    public static function pdfPages(string $path): int
+    {
+        $c = (string)@file_get_contents($path);
+        $n = (int)preg_match_all('#/Type\s*/Page(?![A-Za-z])#', $c);
+        if ($n > 0) return $n;
+        if (preg_match_all('#/Count\s+(\d+)#', $c, $m) && $m[1]) return max(1, (int)max(array_map('intval', $m[1])));
+        return self::MAX_PAGES;
+    }
+
+    private function sqlite(): bool
+    {
+        return $this->db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+    }
+
+    /** SQL for "<col> is more than N seconds ago" on the database's own clock (MySQL in production, SQLite in tests). */
+    private function olderThanSql(string $col, int $seconds): string
+    {
+        $seconds = max(0, $seconds);
+        return $this->sqlite() ? "(strftime('%s','now') - strftime('%s', $col)) > $seconds" : "TIMESTAMPDIFF(SECOND, $col, NOW()) > $seconds";
+    }
+
+    /** Reads (paid model calls) this person has used in the last day. */
+    private function atDailyLimit(int $userId): bool
+    {
+        $st = $this->db->prepare('SELECT COALESCE(SUM(read_count), 0) FROM invoice_learn_batches WHERE user_id = ? AND NOT (' . $this->olderThanSql('created_at', 86400) . ')');
+        $st->execute([$userId]);
+        return (int)$st->fetchColumn() >= self::USER_DAILY_READS;
+    }
+
+    /** Deletes the stored photos of a batch. Safe to call twice. */
+    private function deleteFiles(array $row): void
+    {
+        $dir = $this->dir ?? uploadsDir('invoice-learn');
+        foreach ((array)json_decode((string)($row['pages_json'] ?? ''), true) as $n) @unlink($dir . '/' . basename((string)$n));
+    }
+
+    /** Photos not read (or that failed) are deleted after UNREAD_KEEP_DAYS; proposals nobody confirmed are dropped after READY_KEEP_DAYS. Cheap: runs on a new upload. */
+    public function purgeOld(): void
+    {
+        try {
+            $q = "SELECT * FROM invoice_learn_batches WHERE (status IN ('pending','failed','reading') AND " . $this->olderThanSql('updated_at', self::UNREAD_KEEP_DAYS * 86400)
+               . ") OR (status IN ('ready','nothing') AND " . $this->olderThanSql('updated_at', self::READY_KEEP_DAYS * 86400) . ') LIMIT 50';
+            foreach ($this->db->query($q)->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $this->deleteFiles($row);
+                $this->db->prepare("UPDATE invoice_learn_batches SET status = 'discarded', result_json = NULL WHERE id = ?")->execute([(int)$row['id']]);
+            }
+        } catch (Throwable $e) {
+            error_log('InvoiceLearnService purge (non-fatal): ' . $e->getMessage());
+        }
     }
 
     /**
@@ -178,7 +271,7 @@ class InvoiceLearnService
         $r = $this->row($userId, $id);
         if (!$r) return null;
         $res = $r['result_json'] ? (array)json_decode((string)$r['result_json'], true) : ['rows' => [], 'notes' => []];
-        return ['id' => (int)$r['id'], 'status' => (string)$r['status'], 'pages' => (int)$r['page_count'], 'error' => $r['error'],
+        return ['id' => (int)$r['id'], 'status' => (string)$r['status'], 'pages' => (int)$r['page_count'], 'error' => self::plainError($r['error'] !== null ? (string)$r['error'] : null),
             'rows' => $res['rows'] ?? [], 'notes' => $res['notes'] ?? [], 'created_at' => (string)$r['created_at']];
     }
 
@@ -198,6 +291,11 @@ class InvoiceLearnService
     {
         $b = $this->row($userId, $id);
         if (!$b) return ['success' => false, 'error' => 'Not found.', 'http_code' => 404, 'added' => 0, 'already' => 0, 'skipped' => 0, 'results' => []];
+        if ($b['status'] === 'confirmed') {
+            // A retry after a lost answer: the same result as the first time, nothing written again.
+            $k = (array)json_decode((string)$b['kept_json'], true);
+            return ['success' => true, 'repeat' => true, 'added' => (int)($k['added'] ?? 0), 'already' => (int)($k['already'] ?? 0), 'skipped' => (int)($k['skipped'] ?? 0), 'results' => []];
+        }
         if ($b['status'] !== 'ready') return ['success' => false, 'error' => 'Nothing to confirm on this one.', 'http_code' => 409, 'added' => 0, 'already' => 0, 'skipped' => 0, 'results' => []];
         $res = (array)json_decode((string)$b['result_json'], true);
         $known = [];
@@ -227,14 +325,17 @@ class InvoiceLearnService
             return ['success' => false, 'error' => 'Some services could not be saved. Try again.', 'http_code' => 502, 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results), 'results' => $results];
         }
         $this->db->prepare("UPDATE invoice_learn_batches SET status = 'confirmed', kept_json = ?, confirmed_at = CURRENT_TIMESTAMP WHERE id = ?")
-            ->execute([json_encode(array_map(static fn($x) => $x['id'], $results)), $id]);
+            ->execute([json_encode(['ids' => array_map(static fn($x) => $x['id'], $results), 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results)]), $id]);
+        $this->deleteFiles($b);
         return ['success' => true, 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results), 'results' => $results];
     }
 
     public function discard(int $userId, int $id): bool
     {
+        $row = $this->row($userId, $id);
         $st = $this->db->prepare("UPDATE invoice_learn_batches SET status = 'discarded' WHERE id = ? AND user_id = ? AND status IN ('ready','nothing','failed')");
         $st->execute([$id, $userId]);
+        if ($st->rowCount() > 0 && $row) $this->deleteFiles($row);
         return $st->rowCount() > 0;
     }
 

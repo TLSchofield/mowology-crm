@@ -96,9 +96,10 @@ final class InvoiceReader
             $blocks = $opts['blocks'] ?? null;
             if ($blocks === null) {
                 $blocks = [];
-                foreach (array_slice(array_values($paths), 0, self::MAX_PAGES) as $p) {
+                foreach (array_slice(array_values($paths), 0, self::MAX_PAGES) as $i => $p) {
                     $b = self::block((string)$p);
-                    if ($b) $blocks[] = $b;
+                    if (!$b) return $fail('unreadable_page_' . ($i + 1));   // never read a multi-page invoice with a page missing
+                    $blocks[] = $b;
                 }
             }
             if (!$blocks) return $fail('no_image_block');

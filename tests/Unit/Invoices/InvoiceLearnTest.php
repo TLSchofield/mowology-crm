@@ -24,7 +24,7 @@ class InvoiceLearnTest extends TestCase
         $db = new PDO('sqlite::memory:');
         $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-        $db->exec("CREATE TABLE invoice_learn_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INT, client_key TEXT DEFAULT '', status TEXT DEFAULT 'pending', page_count INT DEFAULT 0, pages_json TEXT, result_json TEXT, kept_json TEXT, error TEXT, model TEXT DEFAULT '', cost_usd REAL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, confirmed_at TEXT, UNIQUE(user_id, client_key))");
+        $db->exec("CREATE TABLE invoice_learn_batches (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INT, client_key TEXT DEFAULT '', status TEXT DEFAULT 'pending', page_count INT DEFAULT 0, pages_json TEXT, result_json TEXT, kept_json TEXT, error TEXT, read_count INT DEFAULT 0, model TEXT DEFAULT '', cost_usd REAL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, confirmed_at TEXT, UNIQUE(user_id, client_key))");
         $db->exec('CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, description TEXT, base_price NUMERIC, category_id INTEGER, unit_type_id INTEGER, is_archived INTEGER DEFAULT 0, active INTEGER DEFAULT 1)');
         $db->exec('CREATE TABLE product_categories (id INTEGER PRIMARY KEY, name TEXT)');
         $db->exec("CREATE TABLE unit_types (id INTEGER PRIMARY KEY, name TEXT, abbreviation TEXT)");
@@ -86,7 +86,7 @@ class InvoiceLearnTest extends TestCase
         $this->assertSame('ready', $r['batch']['status']);
         $this->assertCount(2, $r['batch']['rows']);
         $this->assertSame(0, (int)$db->query('SELECT COUNT(*) FROM products')->fetchColumn(), 'reading writes no service');
-        $this->assertCount(1, glob($this->dir . '/u7-*.pdf'));
+        $this->assertCount(0, glob($this->dir . '/u7-*'), 'the photos are deleted once read');
         // a retry with the same client_key is the same batch
         $r2 = $svc->submit(7, 'k1', [['tmp_name' => $this->upload(), 'name' => 'a.pdf', 'size' => 50, 'error' => UPLOAD_ERR_OK]]);
         $this->assertSame($r['batch']['id'], $r2['batch']['id']);
@@ -109,7 +109,7 @@ class InvoiceLearnTest extends TestCase
         $svc = new InvoiceLearnService($this->db(), fn() => ['ok' => false, 'error' => 'daily_cap'], $this->dir);
         $r = $svc->submit(7, 'k', [['tmp_name' => $this->upload(), 'name' => 'a.pdf', 'size' => 50, 'error' => UPLOAD_ERR_OK]]);
         $this->assertSame('failed', $r['batch']['status']);
-        $this->assertSame('daily_cap', $r['batch']['error']);
+        $this->assertSame('Reading invoices is busy today. Try again tomorrow.', $r['batch']['error'], 'the phone gets words, never the code');
     }
 
     public function test_confirm_writes_only_kept_rows_with_owner_corrections_and_is_once(): void
@@ -124,7 +124,10 @@ class InvoiceLearnTest extends TestCase
         $this->assertCount(1, $row);
         $this->assertEquals(48, $row[0]['base_price']);
         $this->assertSame(1, (int)$row[0]['unit_type_id']);
-        $this->assertSame(409, $svc->confirm(7, $b['id'], [['id' => 'r2']], 7)['http_code'], 'a confirmed batch cannot be confirmed again');
+        $again = $svc->confirm(7, $b['id'], [['id' => 'r2']], 7);
+        $this->assertTrue($again['success'] && $again['repeat'], 'a retry after a lost answer gets the first answer');
+        $this->assertSame(1, $again['added']);
+        $this->assertCount(1, $db->query('SELECT * FROM products')->fetchAll(), 'and writes nothing again');
         $this->assertSame(404, $svc->confirm(8, $b['id'], [['id' => 'r2']], 8)['http_code']);
     }
 
@@ -136,8 +139,9 @@ class InvoiceLearnTest extends TestCase
         }, $this->dir);
         $page = [['tmp_name' => $this->upload(), 'name' => 'a.pdf', 'size' => 50, 'error' => UPLOAD_ERR_OK]];
         $this->assertSame('failed', $svc->submit(7, 'k', $page)['batch']['status']);
+        $this->assertCount(1, glob($this->dir . '/u7-*.pdf'), 'a failed read keeps the photos for the retry');
         $this->assertSame('ready', $svc->submit(7, 'k', $page)['batch']['status']);
-        $this->assertSame(1, count(glob($this->dir . '/u7-*.pdf')), 'the retry does not store the pages twice');
+        $this->assertCount(0, glob($this->dir . '/u7-*.pdf'), 'the retry reads the stored pages (not stored twice) and then deletes them');
     }
 
     public function test_keys_are_kept_exactly_and_a_failed_service_keeps_the_batch_open(): void
@@ -152,5 +156,79 @@ class InvoiceLearnTest extends TestCase
         $r = $svc->confirm(7, $a, [['id' => 'r1', 'price' => -5]], 7);
         $this->assertFalse($r['success']);
         $this->assertSame('ready', $svc->view(7, $a)['status'], 'a service that failed to save leaves the batch open');
+    }
+
+    public function test_only_one_request_reads_a_batch_and_a_stale_read_can_be_taken_again(): void
+    {
+        $db = $this->db();
+        $calls = 0;
+        $svc = new InvoiceLearnService($db, function () use (&$calls) { $calls++; return ['ok' => true, 'fields' => $this->fields(), 'model' => 'm', 'cost_usd' => 0]; }, $this->dir);
+        $page = [['tmp_name' => $this->upload(), 'name' => 'a.pdf', 'size' => 50, 'error' => UPLOAD_ERR_OK]];
+        $id = $svc->submit(7, 'k', $page)['batch']['id'];
+        $this->assertSame(1, $calls);
+        // Another request is mid-read (status reading, just now): a retry must not call the model.
+        $db->exec("UPDATE invoice_learn_batches SET status = 'reading', updated_at = CURRENT_TIMESTAMP WHERE id = $id");
+        $r = $svc->submit(7, 'k', $page);
+        $this->assertTrue($r['success']);
+        $this->assertSame('reading', $r['batch']['status']);
+        $this->assertSame(1, $calls, 'no second paid read');
+        // That read died ten minutes ago: now it is read again.
+        $db->exec("UPDATE invoice_learn_batches SET updated_at = datetime('now','-10 minutes') WHERE id = $id");
+        $this->assertSame('ready', $svc->submit(7, 'k', $page)['batch']['status']);
+        $this->assertSame(2, $calls);
+    }
+
+    public function test_one_person_cannot_use_unlimited_reads(): void
+    {
+        $db = $this->db();
+        $svc = new InvoiceLearnService($db, fn() => ['ok' => true, 'fields' => $this->fields(), 'model' => 'm', 'cost_usd' => 0], $this->dir);
+        $page = [['tmp_name' => $this->upload(), 'name' => 'a.pdf', 'size' => 50, 'error' => UPLOAD_ERR_OK]];
+        for ($i = 0; $i < InvoiceLearnService::USER_DAILY_READS; $i++) $this->assertTrue($svc->submit(7, "k$i", $page)['success']);
+        $r = $svc->submit(7, 'one-more', $page);
+        $this->assertFalse($r['success']);
+        $this->assertSame(422, $r['http_code']);
+        $this->assertSame(InvoiceLearnService::LIMIT_TEXT, $r['error']);
+        $this->assertTrue($svc->submit(8, 'other', $page)['success'], 'another person is not affected');
+    }
+
+    public function test_pages_are_counted_inside_pdfs_and_in_total(): void
+    {
+        $pdf = static function (int $pages): string {
+            $f = tempnam(sys_get_temp_dir(), 'pdf');
+            file_put_contents($f, "%PDF-1.4\n" . str_repeat("<< /Type /Page /Parent 1 0 R >>\n", $pages) . "<< /Type /Pages /Count $pages >>\n%%EOF");
+            return $f;
+        };
+        $this->assertSame(100, InvoiceLearnService::pdfPages($pdf(100)));
+        $svc = new InvoiceLearnService($this->db(), fn() => [], $this->dir);
+        $r = $svc->submit(7, 'big', [['tmp_name' => $pdf(100), 'name' => 'a.pdf', 'size' => 5000, 'error' => UPLOAD_ERR_OK]]);
+        $this->assertSame(400, $r['http_code'], 'one 100-page PDF is not one page');
+        $r = $svc->submit(7, 'two', [['tmp_name' => $pdf(4), 'name' => 'a.pdf', 'size' => 500, 'error' => UPLOAD_ERR_OK], ['tmp_name' => $pdf(3), 'name' => 'b.pdf', 'size' => 500, 'error' => UPLOAD_ERR_OK]]);
+        $this->assertSame(400, $r['http_code'], '4 + 3 pages is over six');
+        $this->assertSame([], glob($this->dir . '/u7-*'));
+    }
+
+    public function test_unread_photos_and_old_proposals_expire_and_discard_deletes_photos(): void
+    {
+        $db = $this->db();
+        $svc = new InvoiceLearnService($db, fn() => ['ok' => false, 'error' => 'api_error_500'], $this->dir);
+        $page = [['tmp_name' => $this->upload(), 'name' => 'a.pdf', 'size' => 50, 'error' => UPLOAD_ERR_OK]];
+        $a = $svc->submit(7, 'a', $page)['batch'];
+        $this->assertSame("I couldn't read that one. Try again.", $a['error']);
+        $this->assertCount(1, glob($this->dir . '/u7-*'), 'a failed read keeps the photos for the retry');
+        $this->assertTrue($svc->discard(7, $a['id']));
+        $this->assertCount(0, glob($this->dir . '/u7-*'), 'discard deletes the photos');
+        $b = $svc->submit(7, 'b', $page)['batch'];
+        $db->exec("UPDATE invoice_learn_batches SET updated_at = datetime('now','-8 days') WHERE id = " . (int)$b['id']);
+        $svc->purgeOld();
+        $this->assertSame('discarded', $svc->view(7, $b['id'])['status']);
+        $this->assertCount(0, glob($this->dir . '/u7-*'), 'unread photos expire after a week');
+    }
+
+    public function test_an_unreadable_page_fails_the_whole_read_and_names_the_page(): void
+    {
+        $r = InvoiceReader::read(['/nonexistent/p1.jpg'], null, ['model' => 'm']);
+        $this->assertFalse($r['ok']);
+        $this->assertSame('unreadable_page_1', $r['error']);
+        $this->assertSame("I couldn't read page 1. Take it again, a bit clearer.", InvoiceLearnService::plainError('unreadable_page_1'));
     }
 }
