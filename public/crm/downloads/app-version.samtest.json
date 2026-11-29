@@ -28,10 +28,11 @@
     "native_trip_report": false,
     "native_plants": false,
     "native_signup": true,
+    "native_money": true,
     "native_crew_schedule": true,
     "native_quiet_choice": true,
     "native_time_carousel": true,
-    "welcome_headline": "Hello {first}. You leave every yard spotless.",
+    "welcome_headline": "Hello {first}. Welcome to Ittai.",
     "welcome_body": "Ittai leaves your books the same.\n\nYour first step: photograph a receipt. Tap Receipts."
   }
 }
