@@ -141,9 +141,10 @@ final class ReceiptReadCrossCheck
      *
      * @param list<string> $differ  readsDiffer() result
      * @param list<string> $already notes already built (a field already named is not repeated)
+     * @param list<string> $mentioned 'gst' / 'pst' when the receipt shows an amount for that tax somewhere
      * @return list<string>
      */
-    public static function differNotes(array $final, array $differ, array $already = []): array
+    public static function differNotes(array $final, array $differ, array $already = [], array $mentioned = []): array
     {
         $money = static fn($v) => '$' . number_format((float)$v, 2);
         $names = ['total' => 'total', 'subtotal' => 'subtotal', 'gst' => 'GST', 'pst' => 'PST', 'date' => 'date'];
@@ -154,6 +155,11 @@ final class ReceiptReadCrossCheck
             $dup = false;
             foreach ($already as $a) if (strpos((string)$a, $head) === 0) $dup = true;
             if ($dup) continue;
+            // A tax read as $0.00 on a receipt that mentions that tax (printed in its text, or another read found an amount) says so.
+            if (($f === 'gst' || $f === 'pst') && round((float)$final[$f], 2) == 0.0 && in_array($f, $mentioned, true)) {
+                $n[] = $head . ' Penny read $0.00, but this receipt mentions ' . $names[$f] . '.';
+                continue;
+            }
             $val = $f === 'date' ? (($t = strtotime((string)$final[$f])) ? date('j M Y', $t) : (string)$final[$f]) : $money($final[$f]);
             $n[] = $head . ' Penny read ' . $val . '.';
         }

@@ -83,6 +83,17 @@ class ReceiptIntakeService
         return $currentHourCount >= self::RATE_LIMIT_PER_HOUR;
     }
 
+    /** 'gst' / 'pst' when the receipt's text, or either photo read, shows an amount for that tax. */
+    private function taxMentions(string $ocrText, array $r): array
+    {
+        $m = [];
+        foreach (['gst' => '/\bGST\b[^\n]{0,40}\d/i', 'pst' => '/\bPST\b[^\n]{0,40}\d/i'] as $f => $re) {
+            if ($ocrText !== '' && preg_match($re, $ocrText)) { $m[] = $f; continue; }
+            foreach ((array)($r['both_reads'] ?? []) as $read) if ((float)($read[$f] ?? 0) > 0) { $m[] = $f; break; }
+        }
+        return $m;
+    }
+
     /** This business has been charged GST by this vendor before (an approved expense with GST on it). */
     private function vendorNormallyTaxed(int $vendorId): bool
     {
@@ -122,7 +133,7 @@ class ReceiptIntakeService
             $parsed['reader_flags'] = array_merge($chk['flags'], array_map(static fn($f) => 'reads_differ:' . $f, $differ));
             // (the difference lines use the chosen photo read's own values, never one filled from the old parse)
             $notes = ReceiptReadCrossCheck::notes($eff, $rulesParsed, $chk);
-            $parsed['reader_notes'] = array_merge($notes, ReceiptReadCrossCheck::differNotes($r['fields'], $differ, $notes));
+            $parsed['reader_notes'] = array_merge($notes, ReceiptReadCrossCheck::differNotes($r['fields'], $differ, $notes, $this->taxMentions($ocrText, $r)));
             $parsed['reader_escalated'] = $r['escalated'];
             return ['parsed' => $parsed, 'identity' => ReceiptPhotoReader::identityText($r['fields'], $ocrText)];
         } catch (Throwable $e) {

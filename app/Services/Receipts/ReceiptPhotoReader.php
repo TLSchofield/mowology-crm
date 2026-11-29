@@ -201,6 +201,7 @@ final class ReceiptPhotoReader
             'subtotal = the pre-tax amount, gst = GST/HST charged, pst = PST/RST charged (a tax is 0 only when the receipt prints that it is 0 or prints no tax line at all; if you cannot read the tax lines, use null, never 0), total = the amount actually charged (the grand total, not the amount tendered or the balance). Numbers only, two decimals, no currency symbols.',
             'payment_method = debit (Interac/debit), credit_card (Visa/Mastercard/Amex credit), cash, etransfer, other, or null if the paper does not say. card_last4 = last four digits of the card if printed, else null.',
             'receipt_width_share = how much of the image width the receipt (not the table or background around it) spans, from 0 to 1.',
+            'A line that says the tax is included ("Fuel includes GST 5.0% $5.71", "GST included") gives the GST charged: that line\'s amount IS the gst, and the subtotal is the total minus it (and minus any PST). The same for "includes PST". A table or summary of tax rates with rows like "5.0% GST tax on $0.00 $0.00" is not the receipt\'s tax: rows whose base amount is $0.00 are for categories that did not apply, so ignore them. If a table of zero rows and an "includes GST" line both exist, use the "includes" line.',
             'items = purchased lines only: name as printed, quantity, pre-tax line total. Leave out subtotal, tax, total, tender, change and loyalty lines. If you cannot see line items, return an empty list. Never invent anything you cannot read; use null.',
         ]);
     }

@@ -597,4 +597,26 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertStringContainsString('IGA', ReceiptPhotoReader::identityText($f, "IGA MARKETPLACE\n123 Main"));
         $this->assertSame('', ReceiptPhotoReader::identityText($f, "LEGACY FOODS\n123 Main"), 'IGA inside another word is not a match');
     }
+
+    /** The Shell fuel slip, Apr 17 2025: paper subtotal 114.29, "Fuel includes GST 5.0% $5.71", "Fuel includes PST 7.0% $0.00", total 120.00. */
+    public function testShellIncludedGstSlipPromptAndZeroTaxText(): void
+    {
+        $p = ReceiptPhotoReader::systemPrompt();
+        $this->assertStringContainsString('includes GST', $p);
+        $this->assertStringContainsString('that line\'s amount IS the gst', $p);
+        $this->assertStringContainsString('GST tax on $0.00', $p);
+        $this->assertStringContainsString('use the "includes" line', $p);
+        // what the live reads returned on the photo (media 29): the stronger read took the zero table rows as the tax
+        $sonnet = ReceiptPhotoReader::clean($this->good(['subtotal' => 120.0, 'gst' => 5.71, 'pst' => 0.0, 'total' => 120.0, 'date' => '2025-04-17', 'items' => []]));
+        $opus   = ReceiptPhotoReader::clean($this->good(['subtotal' => 120.0, 'gst' => 0.0, 'pst' => 0.0, 'total' => 120.0, 'date' => '2025-04-17', 'items' => []]));
+        $differ = ReceiptReadCrossCheck::readsDiffer($sonnet, $opus);
+        $this->assertSame(['gst'], $differ);
+        $this->assertSame(['Check the GST. Penny read $0.00, but this receipt mentions GST.'], ReceiptReadCrossCheck::differNotes($opus, $differ, [], ['gst']));
+        $this->assertSame(['Check the GST. Penny read $0.00.'], ReceiptReadCrossCheck::differNotes($opus, $differ, [], []), 'no sign of GST on the receipt: just the value');
+        // the right read (subtotal 114.29 + GST 5.71 + PST 0.00 = 120.00) is silent against an agreeing independent read
+        $right = ReceiptPhotoReader::clean($this->good(['subtotal' => 114.29, 'gst' => 5.71, 'pst' => 0.0, 'total' => 120.0, 'date' => '2025-04-17', 'items' => []]));
+        $rules = ['total' => '120.00', 'date' => '2025-04-17'];
+        $this->assertSame('ok', ReceiptReadCrossCheck::check($right, $rules)['arith']);
+        $this->assertSame([], ReceiptReadCrossCheck::notes($right, $rules, ReceiptReadCrossCheck::check($right, $rules)));
+    }
 }
