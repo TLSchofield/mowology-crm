@@ -327,6 +327,9 @@ try {
     }
 
 } catch (Throwable $e) {
-    http_response_code(500);
-    echo json_encode(['success' => false, 'message' => 'Server error: ' . ApiResponse::message($e, 'timer')]);
+    // A refusal that carries its own 4xx code (location_required) goes out as that 4xx with a machine-readable code; anything else stays 500.
+    http_response_code(ApiResponse::status($e));
+    $body = ['success' => false, 'message' => (ApiResponse::status($e) === 500 ? 'Server error: ' : '') . ApiResponse::message($e, 'timer')];
+    if (($code = ApiResponse::errorCode($e)) !== null) $body['code'] = $code;
+    echo json_encode($body);
 }
