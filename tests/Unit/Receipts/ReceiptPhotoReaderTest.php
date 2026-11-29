@@ -244,4 +244,15 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertStringNotContainsString('SECRETGPS', base64_decode($block['source']['data']));
         $this->assertNull(ReceiptPhotoReader::cleanBlock('/no/such/file.jpg'));
     }
+
+    public function testEngineIsOffUnlessTheSettingSaysModel(): void
+    {
+        $this->assertSame('rules', ReceiptPhotoReader::engine(null));
+        $db = new PDO('sqlite::memory:');
+        $this->assertSame('rules', ReceiptPhotoReader::engine($db), 'no ops_settings table: off');
+        $db->exec("CREATE TABLE ops_settings (setting_key TEXT, setting_value TEXT)");
+        $this->assertSame('rules', ReceiptPhotoReader::engine($db), 'unset: off');
+        $db->exec("INSERT INTO ops_settings VALUES ('receipt_reader_engine', 'model')");
+        $this->assertSame('model', ReceiptPhotoReader::engine($db));
+    }
 }

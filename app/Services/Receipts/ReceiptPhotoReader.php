@@ -16,7 +16,9 @@ require_once dirname(__DIR__) . '/Llm/LlmGateway.php';
  * and a daily cap. Nothing but the photo is sent: no GPS, no client names, no account data. read() never throws;
  * on any failure it returns ok=false with a reason and the caller keeps the rules read.
  *
- * Switch: ops_settings.receipt_reader_engine = 'model' (default) | 'rules' (instant revert to the old reader).
+ * Switch: ops_settings.receipt_reader_engine = 'model' (the photo reader is ON for this business) | anything else / unset = 'rules'
+ * (the old reader only). Default OFF (Tim not yet asked to switch it on for all businesses, 2026-11-28): nothing is sent to the
+ * model provider and nothing changes for anyone until a business's setting is set to 'model'.
  */
 final class ReceiptPhotoReader
 {
@@ -28,17 +30,17 @@ final class ReceiptPhotoReader
     public const TIMEOUT        = 25;      // seconds; Haiku median 6 s, p90 12 s in the bake-off
     public const MAX_TOKENS     = 4096;
 
-    /** 'model' unless the owner switched the old reader back on. */
+    /** 'rules' (old reader only) unless this business's receipt_reader_engine setting is 'model'. */
     public static function engine(?PDO $db): string
     {
-        if (!$db) return 'model';
+        if (!$db) return 'rules';
         try {
             $s = $db->prepare("SELECT setting_value FROM ops_settings WHERE setting_key = 'receipt_reader_engine' LIMIT 1");
             $s->execute();
             $v = $s->fetchColumn();
-            return $v === 'rules' ? 'rules' : 'model';
+            return $v === 'model' ? 'model' : 'rules';
         } catch (Throwable $e) {
-            return 'model';
+            return 'rules';
         }
     }
 
