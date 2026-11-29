@@ -49,3 +49,11 @@ Verified on the tablet: camera picture now ends above the control bar and the wh
 24. Duplicate banner says "you already filed" while the first one is still Pending. Say "a receipt you already added".
 25. Total 49.28 against subtotal 49.25 with no taxes read stays amber and cues "Check the total, above", good; the reader still returns 49.28 for a 49.25 slip (reader work, faint print).
 Camera opened and auto-shot straight away with receipt_auto_shoot on: fine on samtest, check the first-use tip does not say "tap the button" when the camera shoots by itself.
+
+## Round 2 (merged b340fdb: receipts 8ce34cc + onboarding): Penny question page
+Verified: after the first receipt a "Penny needs your attention / Review" banner appears on Receipts and leads to Penny's page with "How do you pay for the business?" (credit, debit, cash, e-Transfer toggles).
+26. Two stacked headers on Penny's page ("Kaname" bar plus "Back / Penny"); one is enough.
+27. The question card's small label shows "Waiti" (clipped "Waiting now"); fix the clipping or drop the label, the timeline already says "Waiting now".
+28. The banner "Penny needs your attention" has no hint of what it is about; say "Penny has 1 question".
+29. A receipt open on Review when the app is killed becomes sendable by the worker (hold is memory only; found by the receipts session). Persist the hold.
+Not yet re-walked in round 2: Keep for later after restart, reconnect banner refresh (the scripted taps landed on the new banner layout).
