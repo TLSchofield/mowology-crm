@@ -476,17 +476,10 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertNull(ReceiptPhotoReader::overlay(['subtotal' => '500.00', 'line_items' => []], $f, 'm')['subtotal'], 'a subtotal above the total is rejected');
     }
 
-    public function testDerivedPstIsOfferedAndTheTotalGapIsFlagged(): void
+    public function testNoDerivedValuesAnywhere(): void
     {
-        $parsed = ['subtotal' => '44.00', 'gst' => '2.20', 'pst' => null, 'total' => '49.25'];
-        $d = ReceiptReadCrossCheck::derivePst($parsed, 0.05, 0.07);
-        $this->assertSame('3.08', $d['pst']);
-        $this->assertTrue($d['total_gap'], '44.00 + 2.20 + 3.08 = 49.28, not 49.25');
-        $this->assertFalse(ReceiptReadCrossCheck::derivePst(['subtotal' => '44.00', 'gst' => '2.20', 'pst' => null, 'total' => '49.28'], 0.05, 0.07)['total_gap']);
-        $this->assertNull(ReceiptReadCrossCheck::derivePst(['subtotal' => '44.00', 'gst' => '5.00', 'pst' => null], 0.05, 0.07), 'GST is not 5% of the subtotal: not a BC-style slip');
-        $this->assertNull(ReceiptReadCrossCheck::derivePst($parsed, 0.05, 0.0), 'the business has no PST rate');
-        $this->assertNull(ReceiptReadCrossCheck::derivePst(array_merge($parsed, ['pst' => '3.08']), 0.05, 0.07), 'PST was read');
-        $this->assertSame(['TAXES_DERIVED', 'TOTAL_CHECK'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['pst_derived', 'derived_total_gap']]));
-        $this->assertSame('Check the PST. Penny worked this out from the subtotal. Check the receipt.', RiskExplainer::say('TAXES_DERIVED', ['total' => '49.25']));
+        $this->assertFalse(method_exists('ReceiptReadCrossCheck', 'derivePst'), 'no derived or suggested amounts: only what the photo showed');
+        $this->assertNotContains('TAXES_DERIVED', RiskExplainer::CODES);
+        $this->assertSame([], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['pst_derived']]));
     }
 }

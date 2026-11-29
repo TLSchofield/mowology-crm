@@ -20,7 +20,7 @@ class RiskExplainer
 {
     public const CODES = ['ROUND_NUMBER', 'HIGH_AMOUNT', 'DUPLICATE_DAY', 'NO_RECEIPT', 'CATEGORY_MISMATCH',
                           'RAPID_SUBMISSION', 'SPLIT_SUSPICION', 'GST_MISMATCH', 'WEEKEND_EXPENSE', 'LOCATION_MISMATCH',
-                          'TAXES_NOT_READ', 'TAXES_DERIVED', 'TOTAL_CHECK', 'DATE_CHECK'];
+                          'TAXES_NOT_READ', 'TOTAL_CHECK', 'DATE_CHECK'];
 
     private const FUEL_VENDORS = '/\b(esso|shell|chevron|petro[- ]?can(ada)?|husky|mobil|co-?op gas|ultramar|pioneer|fas gas|7-eleven|race trac|domo|super save gas|canadian tire gas|costco gas)\b/i';
 
@@ -126,8 +126,6 @@ class RiskExplainer
                 return 'Bought on a ' . ($ts ? date('l', $ts) : 'weekend') . '.';
             case 'TAXES_NOT_READ':
                 return "Check the taxes. Penny couldn't read them from the photo.";
-            case 'TAXES_DERIVED':
-                return 'Check the PST. Penny worked this out from the subtotal. Check the receipt.';
             case 'TOTAL_CHECK':
                 return "Check the total. The amounts on the receipt don't add up, or Penny couldn't read it clearly.";
             case 'DATE_CHECK':

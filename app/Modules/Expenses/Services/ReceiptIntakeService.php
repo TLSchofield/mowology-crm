@@ -83,18 +83,6 @@ class ReceiptIntakeService
         return $currentHourCount >= self::RATE_LIMIT_PER_HOUR;
     }
 
-    /** This business has been charged both GST and PST by this vendor before (an approved expense with both on it). */
-    private function vendorChargedBothTaxes(int $vendorId): bool
-    {
-        try {
-            $st = $this->db->prepare("SELECT COUNT(*) FROM expenses WHERE vendor_id = ? AND gst_amount > 0 AND pst_amount > 0 AND status IN ('approved','forwarded')");
-            $st->execute([$vendorId]);
-            return (int)$st->fetchColumn() >= 1;
-        } catch (Throwable $e) {
-            return false;
-        }
-    }
-
     /** This business has been charged GST by this vendor before (an approved expense with GST on it). */
     private function vendorNormallyTaxed(int $vendorId): bool
     {
@@ -630,30 +618,6 @@ class ReceiptIntakeService
                 }
             } catch (Throwable $e) {
                 error_log('Device total fill (non-fatal): ' . $e->getMessage());
-            }
-        }
-        // PST not read, but subtotal and GST were, GST is the business's GST rate on the subtotal, and this vendor has always charged
-        // both taxes: offer the PST worked out from the subtotal at the business's own PST rate (tax_rates, not a hard-coded province).
-        // Never silent: amber, marked derived. And the total is checked against it.
-        if (($parsed['reader'] ?? '') === 'photo_model' && !empty($suggestions['vendor_id']) && ($parsed['pst'] ?? null) === null
-            && ($parsed['gst'] ?? null) !== null && ($parsed['subtotal'] ?? null) !== null && (float)$parsed['subtotal'] > 0 && (float)$parsed['gst'] > 0) {
-            try {
-                require_once APP_ROOT . '/Modules/Accounting/Services/TaxEngine.php';
-                $rates = (new TaxEngine($this->db))->getRates();
-            } catch (Throwable $e) { $rates = []; }
-            $gstRate = (float)($rates['GST'] ?? 0); $pstRate = (float)($rates['PST'] ?? 0);
-            $dp = $this->vendorChargedBothTaxes((int)$suggestions['vendor_id']) ? ReceiptReadCrossCheck::derivePst($parsed, $gstRate, $pstRate) : null;
-            if ($dp !== null) {
-                $parsed['pst'] = $dp['pst'];
-                $parsed['pst_derived'] = true;
-                $parsed['taxes_unread'] = false;
-                $parsed['reader_flags'][] = 'pst_derived';
-                $parsed['reader_notes'] = array_values(array_filter((array)($parsed['reader_notes'] ?? []), static fn($n) => strpos((string)$n, 'Check the PST.') !== 0 && strpos((string)$n, 'Check the taxes.') !== 0));
-                $parsed['reader_notes'][] = 'Check the PST. Penny worked this out from the subtotal. Check the receipt.';
-                if ($dp['total_gap']) {
-                    $parsed['reader_flags'][] = 'derived_total_gap';
-                    $parsed['reader_notes'][] = 'Check the total. Penny read $' . number_format((float)$parsed['total'], 2) . '.';
-                }
             }
         }
         // A vendor this business has always been charged tax by, now with no tax read: the photo reader may have missed the tax lines.
