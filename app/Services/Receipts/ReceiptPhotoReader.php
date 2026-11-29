@@ -23,10 +23,13 @@ require_once dirname(__DIR__) . '/Llm/LlmGateway.php';
 final class ReceiptPhotoReader
 {
     public const SKILL          = 'receipt_photo_read';
-    public const MODEL          = 'claude-haiku-5-5';
+    /** First-read models a business may choose with ops_settings.receipt_reader_model (anything else = the default). */
+    public const MODELS         = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
+    /** Accuracy over cost (Tim, 2026-11-28: "the cost is negligible"): Sonnet 5.5, about 1 cent a receipt; Haiku is one setting away. */
+    public const MODEL          = 'claude-sonnet-5-5';
     public const ESCALATE_MODEL = 'claude-opus-5-5';
     public const CAP_BUCKET     = 'receipt_photo_read';
-    public const CAP_DEFAULT    = 400;     // reads per day, all models (about $0.30 at Haiku prices)
+    public const CAP_DEFAULT    = 2000;    // reads per day: a runaway/abuse guard only, not a budget
     public const TIMEOUT        = 25;      // seconds; Haiku median 6 s, p90 12 s in the bake-off
     public const MAX_TOKENS     = 4096;
 
@@ -64,6 +67,104 @@ final class ReceiptPhotoReader
         }
         $jpeg = receiptLlmShrinkImage($absPath, $size[0], $size[1], $orientation);
         return $jpeg === null ? null : ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => base64_encode($jpeg)]];
+    }
+
+    /** The user message: the whole photo, and for a thin slip with tiles on, its close-ups after it. */
+    private static function content(array $block, string $absPath, array $opts): array
+    {
+        $content = [$block];
+        $tiles = !empty($opts['tiles']) ? self::tileBlocks($absPath) : [];
+        foreach ($tiles as $t) $content[] = $t;
+        $content[] = ['type' => 'text', 'text' => $tiles
+            ? 'The first image is the whole receipt. The next ' . count($tiles) . ' images are overlapping close-ups of it from one end to the other, at full detail. '
+              . 'Take the vendor name, GST number, phone, date and every printed amount from whichever image shows them most clearly, and the totals as printed on the whole receipt. Return the JSON.'
+            : 'Read this receipt and return the JSON.'];
+        return $content;
+    }
+
+    /** A short ops_settings value, or null (unset, unreadable, no table). */
+    private static function setting(?PDO $db, string $key): ?string
+    {
+        if (!$db) return null;
+        try {
+            $st = $db->prepare("SELECT setting_value FROM ops_settings WHERE setting_key = ? LIMIT 1");
+            $st->execute([$key]);
+            $v = $st->fetchColumn();
+            return $v === false || $v === null ? null : trim((string)$v);
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** The first-read model for this business: ops_settings.receipt_reader_model when it is one of MODELS, else MODEL. */
+    public static function model(?PDO $db): string
+    {
+        $v = self::setting($db, 'receipt_reader_model');
+        return $v !== null && in_array($v, self::MODELS, true) ? $v : self::MODEL;
+    }
+
+    /** Close-up tiles for thin slips: ops_settings.receipt_reader_tiles = '1'. Off until measured on the 317-receipt corpus. */
+    public static function tilesEnabled(?PDO $db): bool
+    {
+        return self::setting($db, 'receipt_reader_tiles') === '1';
+    }
+
+    /** A long, narrow slip: at least 3 times longer than wide, or narrower than 900 px. The header digits shrink away at 1568 px. */
+    public static function isThin(string $absPath): bool
+    {
+        $size = $absPath !== '' && is_file($absPath) ? @getimagesize($absPath) : false;
+        if (!$size || $size[0] <= 0 || $size[1] <= 0) return false;
+        $long = max($size[0], $size[1]); $short = min($size[0], $size[1]);
+        return $long / $short >= 3.0 || $short < 900;
+    }
+
+    /**
+     * Overlapping close-ups of a thin slip, cut from the full-resolution file (never the shrunk copy): 2 or 3 tiles along the
+     * long side, each about twice as long as wide with 15% overlap, each at most 1568 px on the long side, re-encoded (no metadata).
+     * Empty when it cannot be done (no GD, not enough memory, not thin).
+     *
+     * @return list<array>
+     */
+    public static function tileBlocks(string $absPath): array
+    {
+        if (!extension_loaded('gd') || !self::isThin($absPath)) return [];
+        $size = @getimagesize($absPath);
+        $type = (string)(mime_content_type($absPath) ?: '');
+        if (!$size || !in_array($type, ['image/jpeg', 'image/png', 'image/webp'], true)) return [];
+        [$w, $h] = $size;
+        $limit = receiptLlmBytesFromIni((string)ini_get('memory_limit'));
+        if ($limit > 0 && memory_get_usage(true) + (int)($w * $h * 5) + 32 * 1024 * 1024 > $limit) return [];
+        $src = @imagecreatefromstring((string)file_get_contents($absPath));
+        if (!$src) return [];
+        if ($type === 'image/jpeg' && function_exists('exif_read_data')) {
+            $exif = @exif_read_data($absPath);
+            $angle = [3 => 180, 6 => -90, 8 => 90][is_array($exif) ? (int)($exif['Orientation'] ?? 1) : 1] ?? 0;
+            if ($angle !== 0 && ($rot = imagerotate($src, $angle, 0))) $src = $rot;
+        }
+        $sw = imagesx($src); $sh = imagesy($src);
+        $vertical = $sh >= $sw;                        // slip runs along the long side
+        $along = $vertical ? $sh : $sw; $across = $vertical ? $sw : $sh;
+        $tileLen = (int)min($along, max(1, $across) * 2);
+        $n = max(2, min(3, (int)ceil($along / max(1, $tileLen * 0.85))));
+        $step = $n > 1 ? ($along - $tileLen) / ($n - 1) : 0;
+        $blocks = [];
+        for ($i = 0; $i < $n; $i++) {
+            $off = (int)round($i * $step);
+            $cw = $vertical ? $sw : $tileLen; $ch = $vertical ? $tileLen : $sh;
+            $tile = imagecreatetruecolor($cw, $ch);
+            imagefill($tile, 0, 0, imagecolorallocate($tile, 255, 255, 255));
+            imagecopy($tile, $src, 0, 0, $vertical ? 0 : $off, $vertical ? $off : 0, $cw, $ch);
+            $scale = min(1.0, RECEIPT_LLM_IMAGE_LONG_EDGE / max($cw, $ch));
+            if ($scale < 1.0) {
+                $dw = max(1, (int)round($cw * $scale)); $dh = max(1, (int)round($ch * $scale));
+                $small = imagecreatetruecolor($dw, $dh);
+                imagecopyresampled($small, $tile, 0, 0, 0, 0, $dw, $dh, $cw, $ch);
+                $tile = $small;
+            }
+            ob_start(); imagejpeg($tile, null, 85); $jpeg = (string)ob_get_clean();
+            if ($jpeg !== '') $blocks[] = ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => base64_encode($jpeg)]];
+        }
+        return $blocks;
     }
 
     /** The JSON schema the model must answer in (the one that scored 96% total). */
@@ -109,7 +210,7 @@ final class ReceiptPhotoReader
      */
     public static function read(string $absPath, ?PDO $db, array $opts = []): array
     {
-        $model = (string)($opts['model'] ?? self::MODEL);
+        $model = (string)($opts['model'] ?? self::model($db));
         $t0 = microtime(true);
         $fail = static function (string $why) use ($model, $t0): array {
             return ['ok' => false, 'error' => $why, 'model' => $model, 'cost_usd' => 0.0,
@@ -133,7 +234,7 @@ final class ReceiptPhotoReader
                 'max_tokens'    => self::MAX_TOKENS,
                 'system'        => self::systemPrompt(),
                 'output_config' => ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => self::schema()]],
-                'messages'      => [['role' => 'user', 'content' => [$block, ['type' => 'text', 'text' => 'Read this receipt and return the JSON.']]]],
+                'messages'      => [['role' => 'user', 'content' => self::content($block, $absPath, $opts)]],
             ];
             $ctx = ['head' => 'penny', 'skill' => self::SKILL, 'timeout' => (int)($opts['timeout'] ?? self::TIMEOUT)];
             if ($db) $ctx['db'] = $db;

@@ -83,8 +83,9 @@ final class ReceiptReadCrossCheck
         return ['arith' => $arith, 'rules_total' => $rulesTotal, 'rules_kind' => $kind, 'gst_number_ok' => $gstOk, 'flags' => $flags];
     }
 
-    public static function shouldEscalate(array $fields, array $check): bool
+    public static function shouldEscalate(array $fields, array $check, bool $thin = false): bool
     {
+        if ($thin) return true;   // a long, narrow slip always gets the strongest read (accuracy over cost, Tim 2026-11-28)
         if (($fields['total'] ?? null) === null) return true;
         if (array_intersect(self::TOTAL_GUARDS, $check['flags'] ?? [])) return true;
         if ($check['arith'] === 'fail') return true;
@@ -125,7 +126,10 @@ final class ReceiptReadCrossCheck
      */
     public static function readChecked(string $absPath, ?PDO $db, array $rulesParsed, array $opts = []): array
     {
+        $thin = ReceiptPhotoReader::isThin($absPath);
+        if ($thin && !isset($opts['tiles']) && ReceiptPhotoReader::tilesEnabled($db)) $opts['tiles'] = true;
         $r = ReceiptPhotoReader::read($absPath, $db, $opts);
+        $r['thin'] = $thin;
         $r['escalated'] = false;
         $r['first'] = null;
         if (!$r['ok']) {
@@ -134,7 +138,7 @@ final class ReceiptReadCrossCheck
         }
         $check = self::check($r['fields'], $rulesParsed);
         $r['check'] = $check;
-        if (!self::shouldEscalate($r['fields'], $check) || ($opts['no_escalate'] ?? false)) return $r;
+        if (!self::shouldEscalate($r['fields'], $check, $thin) || ($opts['no_escalate'] ?? false)) return $r;
         // The upload is waiting (iPhone gives up at 45 s): a first read that already took long gets no second one.
         if ($r['ms'] > (int)($opts['escalate_max_ms'] ?? 15000)) {
             $r['flags_extra'] = ['escalation_skipped_slow'];
@@ -144,6 +148,7 @@ final class ReceiptReadCrossCheck
         $o = $opts;
         $o['timeout'] = (int)($opts['escalate_timeout'] ?? 20);
         $o['model'] = ReceiptPhotoReader::ESCALATE_MODEL;
+        if ($thin) $o['tiles'] = $opts['tiles'] ?? false;
         $second = ReceiptPhotoReader::read($absPath, $db, $o);
         $r['escalated'] = true;
         $r['cost_usd'] += $second['cost_usd'];
@@ -154,7 +159,9 @@ final class ReceiptReadCrossCheck
         $check2 = self::check($second['fields'], $rulesParsed);
         $guards2 = (bool)array_intersect(self::TOTAL_GUARDS, $check2['flags']);
         $firstBad = self::shouldEscalate($r['fields'], $check) && ($check['arith'] === 'fail' || array_intersect(self::TOTAL_GUARDS, $check['flags']) || ($r['fields']['total'] ?? null) === null);
-        $useSecond = ($check2['arith'] === 'ok' && !$guards2 && $firstBad) || (($r['fields']['total'] ?? null) === null && ($second['fields']['total'] ?? null) !== null && !$guards2);
+        // On a thin slip the strongest read replaces the first unless it fails the guards the first one passed.
+        $thinSwap = $thin && !$guards2 && ($second['fields']['total'] ?? null) !== null;
+        $useSecond = $thinSwap || ($check2['arith'] === 'ok' && !$guards2 && $firstBad) || (($r['fields']['total'] ?? null) === null && ($second['fields']['total'] ?? null) !== null && !$guards2);
         if ($useSecond) {
             $r['first'] = $r['fields'];
             $r['fields'] = $second['fields'];

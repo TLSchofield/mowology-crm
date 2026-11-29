@@ -36,7 +36,7 @@ final class ReceiptPhotoReaderTest extends TestCase
             return $this->reply($this->good());
         }]);
         $this->assertTrue($r['ok']);
-        $this->assertSame('claude-haiku-5-5', $seen['model']);
+        $this->assertSame('claude-sonnet-5-5', $seen['model']);
         $this->assertSame('image', $seen['messages'][0]['content'][0]['type']);
         $this->assertSame(112.0, $r['fields']['total']);
         $this->assertGreaterThan(0.0, $r['cost_usd']);
@@ -71,7 +71,7 @@ final class ReceiptPhotoReaderTest extends TestCase
     {
         $rules = ['total' => '99.00', 'subtotal' => null, 'gst' => '1.00', 'pst' => null, 'date' => '2026-01-02', 'vendor_hint' => 'ACM', 'payment_method' => 'cash', 'card_last4' => null, 'line_items' => []];
         $f = ReceiptPhotoReader::clean($this->good(['date' => null, 'pst' => null]));
-        $o = ReceiptPhotoReader::overlay($rules, $f, 'claude-haiku-5-5');
+        $o = ReceiptPhotoReader::overlay($rules, $f, 'claude-sonnet-5-5');
         $this->assertSame('112.00', $o['total']);
         $this->assertSame('100.00', $o['subtotal']);
         $this->assertSame('2026-01-02', $o['date'], 'the model left the date empty: the rules date stays');
@@ -89,7 +89,7 @@ final class ReceiptPhotoReaderTest extends TestCase
             $calls[] = $b['model'];
             return $this->reply($this->good());
         }]);
-        $this->assertSame(['claude-haiku-5-5'], $calls);
+        $this->assertSame(['claude-sonnet-5-5'], $calls);
         $this->assertSame('ok', $r['check']['arith']);
         $this->assertSame('agree', $r['check']['rules_total']);
         $this->assertFalse($r['escalated']);
@@ -102,7 +102,7 @@ final class ReceiptPhotoReaderTest extends TestCase
             $calls[] = $b['model'];
             return $this->reply($b['model'] === 'claude-opus-5-5' ? $this->good() : $this->good(['total' => 12.0]));
         }]);
-        $this->assertSame(['claude-haiku-5-5', 'claude-opus-5-5'], $calls);
+        $this->assertSame(['claude-sonnet-5-5', 'claude-opus-5-5'], $calls);
         $this->assertTrue($r['escalated']);
         $this->assertSame(112.0, $r['fields']['total']);
         $this->assertSame(12.0, $r['first']['total']);
@@ -114,7 +114,7 @@ final class ReceiptPhotoReaderTest extends TestCase
         $r = ReceiptReadCrossCheck::readChecked('', null, [], ['block' => self::BLOCK, 'transport' => fn() => $this->reply($this->good(['total' => 12.0]))]);
         $this->assertTrue($r['escalated']);
         $this->assertContains('sums_do_not_add_up', $r['check']['flags']);
-        $this->assertSame('claude-haiku-5-5', $r['model']);
+        $this->assertSame('claude-sonnet-5-5', $r['model']);
     }
 
     public function testUntestableSumsEscalateOnlyWhenRulesDisagree(): void
@@ -254,5 +254,64 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('model', ReceiptPhotoReader::engine($db), 'unset: on');
         $db->exec("INSERT INTO ops_settings VALUES ('receipt_reader_engine', 'rules')");
         $this->assertSame('rules', ReceiptPhotoReader::engine($db), 'rules = the old reader only');
+    }
+
+    private function tallJpeg(int $w, int $h): string
+    {
+        $im = imagecreatetruecolor($w, $h);
+        imagefill($im, 0, 0, imagecolorallocate($im, 240, 238, 232));
+        $path = sys_get_temp_dir() . '/rcpt-tall-' . bin2hex(random_bytes(4)) . '.jpg';
+        imagejpeg($im, $path, 85);
+        return $path;
+    }
+
+    public function testModelSettingIsAnAllowlistWithSonnetDefault(): void
+    {
+        $db = new PDO('sqlite::memory:');
+        $db->exec("CREATE TABLE ops_settings (setting_key TEXT, setting_value TEXT)");
+        $this->assertSame('claude-sonnet-5-5', ReceiptPhotoReader::model($db));
+        $db->exec("INSERT INTO ops_settings VALUES ('receipt_reader_model', 'claude-haiku-5-5')");
+        $this->assertSame('claude-haiku-5-5', ReceiptPhotoReader::model($db));
+        $db->exec("UPDATE ops_settings SET setting_value = 'gpt-nonsense' WHERE setting_key = 'receipt_reader_model'");
+        $this->assertSame('claude-sonnet-5-5', ReceiptPhotoReader::model($db), 'not on the list: the default');
+        $this->assertFalse(ReceiptPhotoReader::tilesEnabled($db));
+        $db->exec("INSERT INTO ops_settings VALUES ('receipt_reader_tiles', '1')");
+        $this->assertTrue(ReceiptPhotoReader::tilesEnabled($db));
+        $this->assertSame(2000, ReceiptPhotoReader::CAP_DEFAULT);
+    }
+
+    public function testThinSlipsAreDetectedAndTiled(): void
+    {
+        $tall = $this->tallJpeg(700, 2600);
+        $normal = $this->tallJpeg(1500, 2000);
+        $this->assertTrue(ReceiptPhotoReader::isThin($tall));
+        $this->assertFalse(ReceiptPhotoReader::isThin($normal));
+        $this->assertFalse(ReceiptPhotoReader::isThin('/nope.jpg'));
+        $tiles = ReceiptPhotoReader::tileBlocks($tall);
+        $this->assertGreaterThanOrEqual(2, count($tiles));
+        $this->assertLessThanOrEqual(3, count($tiles));
+        foreach ($tiles as $t) {
+            $sz = getimagesizefromstring(base64_decode($t['source']['data']));
+            $this->assertSame(700, $sz[0], 'full width kept: not shrunk');
+            $this->assertLessThanOrEqual(1568, max($sz[0], $sz[1]));
+        }
+        $this->assertSame([], ReceiptPhotoReader::tileBlocks($normal));
+        unlink($tall); unlink($normal);
+    }
+
+    public function testThinSlipAlwaysGetsTheStrongestReadAndSendsTiles(): void
+    {
+        $tall = $this->tallJpeg(700, 2600);
+        $seen = [];
+        $r = ReceiptReadCrossCheck::readChecked($tall, null, ['total' => '112.00'], ['tiles' => true, 'transport' => function (array $b) use (&$seen) {
+            $seen[] = [$b['model'], count($b['messages'][0]['content'])];
+            return $this->reply($this->good());
+        }]);
+        unlink($tall);
+        $this->assertSame('claude-sonnet-5-5', $seen[0][0]);
+        $this->assertSame('claude-opus-5-5', $seen[1][0], 'thin slip: Opus even though the sums were fine');
+        $this->assertGreaterThanOrEqual(4, $seen[0][1], 'whole photo + at least two tiles + the instruction');
+        $this->assertTrue($r['escalated']);
+        $this->assertSame('claude-opus-5-5', $r['model']);
     }
 }
