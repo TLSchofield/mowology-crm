@@ -290,7 +290,15 @@ try {
 
         case 'answer': {
             if ($method !== 'POST') throw new RuntimeException('POST required');
-            echo json_encode($sq->answer((int)($input['question_id'] ?? 0), (string)($input['answer'] ?? ''), (int)$user['id'], $name));
+            echo json_encode($sq->answer((int)($input['question_id'] ?? 0), (string)($input['answer'] ?? ''), (int)$user['id'], $name, !empty($input['record'])));
+            break;
+        }
+
+        case 'quote_email': {
+            // A draft quote's client has no email: fill it so Send works. Only an EMPTY address is filled (never overwritten).
+            if ($method !== 'POST') throw new RuntimeException('POST required');
+            require_once APP_ROOT . '/Modules/Quotes/Services/DraftQuoteEmailService.php';
+            echo json_encode((new DraftQuoteEmailService($db))->fill((int)($input['quote_id'] ?? 0), (string)($input['email'] ?? '')));
             break;
         }
 

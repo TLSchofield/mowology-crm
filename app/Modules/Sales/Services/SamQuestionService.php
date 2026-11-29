@@ -6,7 +6,7 @@
  * Sam can't know whether it was lost, is still alive, or was agreed by phone, so he asks:
  *   lost  → quote marked expired (counts as lost in the win rate, no more follow-ups)
  *   keep  → valid-until moved 30 days on, so it comes back to the follow-up queue
- *   won   → opens the quote so Tim can record the yes (verbal approval on the quote page)
+ *   won   → records the yes (verbal approval) when the app asks (`record`), else hands back the quote page's URL (old apps)
  * Asked once per quote. Every answer is a lesson in Sam's brain ("quotes cleared up").
  *
  * No namespace / no autoloader in production: require_once and `new`.
@@ -77,8 +77,12 @@ class SamQuestionService
         ], $rows);
     }
 
-    /** @return array{ok: bool, message: string, url?: string} */
-    public function answer(int $id, string $answer, int $userId, string $name = ''): array
+    /**
+     * $record = the phone asked for the yes to be recorded in the same tap (verbal approval, as the quote page's own button does) instead of
+     * handing back the quote page's URL. Old apps never send it and still get the URL.
+     * @return array{ok: bool, message: string, url?: string, recorded?: bool}
+     */
+    public function answer(int $id, string $answer, int $userId, string $name = '', bool $record = false): array
     {
         if (!in_array($answer, self::ANSWERS, true)) return ['ok' => false, 'message' => 'Unknown answer'];
         $s = $this->db->prepare("SELECT quote_id, status FROM sam_questions WHERE id = ?");
@@ -121,8 +125,51 @@ class SamQuestionService
             'keep' => "Got it{$hi} — kept open " . self::KEEP_DAYS . " more days. It's back on my follow-up list.",
             'won'  => "Nice{$hi}. I'll open the quote so you can record the yes.",
         ][$answer]];
-        if ($answer === 'won') $out['url'] = '/crm/quotes/view.php?id=' . $quoteId;
+        if ($answer === 'won' && $record) {
+            $done = $this->recordYes($quoteId, $userId, $name);
+            $out['message'] = $done['message'];
+            $out['recorded'] = $done['ok'];
+        } elseif ($answer === 'won') {
+            $out['url'] = '/crm/quotes/view.php?id=' . $quoteId;
+        }
         return $out;
+    }
+
+    /**
+     * "They said yes": the same verbal approval the quote page records (QuoteService::approveVerbal), then the same follow-through
+     * (QuoteApprovalService::afterApproval: the job and its plan). Never throws: the answer is already saved.
+     * @return array{ok: bool, message: string}
+     */
+    public function recordYes(int $quoteId, int $userId, string $name = ''): array
+    {
+        try {
+            require_once dirname(__DIR__, 2) . '/Quotes/Services/QuoteService.php';
+            $svc = new QuoteService($this->db);
+            $q = $svc->getWithContact($quoteId);
+            if (!$q) return ['ok' => false, 'message' => 'Saved your answer, but I could not find that quote to accept it.'];
+            $num = (string)($q['quote_number'] ?? 'The quote');
+            if (($q['status'] ?? '') === 'accepted') return ['ok' => true, 'message' => $num . ' was already accepted.'];
+            if (!in_array($q['status'] ?? '', ['sent', 'viewed'], true)) return ['ok' => false, 'message' => $num . ' is ' . ($q['status'] ?? 'closed') . ', so I left it as it is.'];
+            $c = $svc->resolveContact($q);
+            $who = trim((string)($c['name'] ?? '')) ?: 'The client';
+            $this->db->beginTransaction();
+            try {
+                $svc->approveVerbal($quoteId, $who, $name !== '' ? $name : 'the office', '');
+                $this->db->commit();
+            } catch (Throwable $e) {
+                if ($this->db->inTransaction()) $this->db->rollBack();
+                throw $e;
+            }
+            if (function_exists('logActivityExtended')) logActivityExtended($userId, 'Quote accepted (verbal)', $num . ' recorded as a yes from Sam\'s question', null, null, $quoteId);
+            try {
+                require_once dirname(__DIR__) . '/Services/QuoteApprovalService.php';
+                (new QuoteApprovalService($this->db))->afterApproval($quoteId);
+            } catch (Throwable $e) { error_log('[sam question] approval ' . $quoteId . ': ' . $e->getMessage()); }
+            return ['ok' => true, 'message' => $num . ' is accepted. The job is on its way.'];
+        } catch (Throwable $e) {
+            error_log('[sam question] record yes ' . $quoteId . ': ' . $e->getMessage());
+            return ['ok' => false, 'message' => 'Saved your answer, but the quote did not accept itself. Try again in a moment.'];
+        }
     }
 
     public function answeredCount(): int
