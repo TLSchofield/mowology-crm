@@ -101,8 +101,9 @@ final class ReceiptReadCrossCheck
     }
 
     /**
-     * Plain sentences for the review screen when something needs the owner's eye (no engine names: owners never see "reader",
-     * "rules" or "model"). Names both numbers and both dates. The reader's value is already the suggestion in the form.
+     * The sentences for the review screen. Owners are never told there are two readers, a second check, or what any
+     * engine is called (Tim, 2026-11-28: "tenants don't need to know"): each line says only what to check and what Penny read.
+     * Which two numbers disagreed stays in the stored read (receipt_model_reads) and the nightly scorecard.
      *
      * @return list<string>
      */
@@ -112,20 +113,18 @@ final class ReceiptReadCrossCheck
         $day = static fn($d) => ($t = strtotime((string)$d)) ? date('j M Y', $t) : (string)$d;
         $n = [];
         $flags = $check['flags'] ?? [];
-        if (in_array('rules_total_differs', $flags, true)) {
-            $n[] = 'Penny read ' . $money($fields['total']) . ' from the photo. A second check read ' . $money($rulesParsed['total']) . '. Which is right?';
-        } elseif (array_intersect(self::TOTAL_GUARDS, $flags)) {
+        if (array_intersect(array_merge(['rules_total_differs'], self::TOTAL_GUARDS), $flags)) {
             $n[] = ($fields['total'] ?? null) === null
-                ? 'The total could not be read from the photo. Check the receipt.'
-                : 'Penny read ' . $money($fields['total']) . ' for the total, but it does not fit the other amounts on the receipt. Check the receipt.';
+                ? "Check the total. Penny couldn't read it from the photo."
+                : 'Check the total. Penny read ' . $money($fields['total']) . '.';
         }
         if (in_array('taxes_not_read', $flags, true)) {
-            $n[] = 'The taxes could not be read from the photo. Check the receipt.';
+            $n[] = "Check the taxes. Penny couldn't read them from the photo.";
         }
         if (in_array('no_date', $flags, true)) {
-            $n[] = 'The date could not be read from the photo. Check the receipt.';
+            $n[] = "Check the date. Penny couldn't read the date.";
         } elseif (in_array('date_differs', $flags, true)) {
-            $n[] = 'Penny read the date as ' . $day($fields['date']) . '. A second check found ' . $day($rulesParsed['date']) . '.';
+            $n[] = 'Check the date. Penny read ' . $day($fields['date']) . '.';
         }
         return $n;
     }

@@ -12,6 +12,8 @@ require_once dirname(__DIR__, 3) . '/app/Modules/ChiefOfStaff/Services/PennyBrie
 /** The photo reader: request, cleaning, overlay, free checks, escalation, and the scorecard's live-reader line. */
 final class ReceiptPhotoReaderTest extends TestCase
 {
+    /** Words an owner must never read in anything Penny shows: there is one Penny; no readers, no second check, no engines. */
+    private const BANNED = '/\\b(old|second|rules?|models?|readers?|engines?|opus|sonnet|haiku|claude)\\b/i';
     private const BLOCK = ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => 'AAAA']];
 
     private function reply(array $fields, int $in = 1500, int $out = 700): array
@@ -136,7 +138,7 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertContains('taxes_not_read', $c['flags']);
         $this->assertContains('subtotal_not_read', $c['flags']);
         $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($only, $c));
-        $this->assertContains('The taxes could not be read from the photo. Check the receipt.', ReceiptReadCrossCheck::notes($only, ['total' => '49.25', 'date' => $only['date']], $c));
+        $this->assertContains("Check the taxes. Penny couldn't read them from the photo.", ReceiptReadCrossCheck::notes($only, ['total' => '49.25', 'date' => $only['date']], $c));
         $o = ReceiptPhotoReader::overlay(['total' => '49.25', 'gst' => '0.00', 'pst' => '0.00', 'subtotal' => null, 'line_items' => []], ReceiptPhotoReader::clean($only), 'claude-sonnet-5-5');
         $this->assertNull($o['gst'], "the old reader's zero is a guess: unread stays null");
         $this->assertNull($o['pst']);
@@ -227,7 +229,7 @@ final class ReceiptPhotoReaderTest extends TestCase
         $line = PennyBriefAdapter::liveReaderLine(['live_receipts' => 20, 'live_total_of' => 20, 'live_total_right' => 19, 'live_vendor_of' => 20, 'live_vendor_right' => 18, 'live_failed' => 1]);
         $this->assertStringContainsString('95.0%', $line);
         $this->assertStringContainsString('was 74.1% before', $line);
-        $this->assertDoesNotMatchRegularExpression('/reader|rules|model/i', $line);
+        $this->assertDoesNotMatchRegularExpression(self::BANNED, $line);
         $this->assertStringContainsString('90.0%', $line);
         $this->assertStringContainsString('1 could not be read', $line);
     }
@@ -243,11 +245,9 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('rules read a tax line as total', $c['rules_kind']);
         $this->assertContains('date_differs', $c['flags']);
         $notes = ReceiptReadCrossCheck::notes($f, ['total' => '3.40', 'date' => date('Y-m-d')], $c);
-        $this->assertStringContainsString('$76.16', $notes[0]);
-        $this->assertStringContainsString('$3.40', $notes[0]);
-        $this->assertStringContainsString('9 Apr 2025', $notes[1]);
-        foreach ($notes as $note) $this->assertDoesNotMatchRegularExpression('/reader|rules|model/i', $note, 'owners never see engine names');
-        $this->assertSame('Penny read $76.16 from the photo. A second check read $3.40. Which is right?', $notes[0]);
+        $this->assertStringNotContainsString('$3.40', $notes[0], 'the other reader\'s number is never shown to the owner');
+        $this->assertSame('Check the date. Penny read 9 Apr 2025.', $notes[1]);
+        $this->assertSame('Check the total. Penny read $76.16.', $notes[0]);
         $this->assertFalse(ReceiptReadCrossCheck::shouldEscalate($f, $c), 'sums add up: the model read stands, the owner is told');
     }
 
@@ -411,5 +411,24 @@ final class ReceiptPhotoReaderTest extends TestCase
         unlink($tall);
         $this->assertTrue($r['escalated']);
         $this->assertSame(105.0, $r['fields']['total'], 'first read and old reader agree: a contradicting second read does not replace it');
+    }
+
+    public function testNoOwnerFacingFlagTextNamesTheReadersOrAnEngine(): void
+    {
+        $texts = [];
+        foreach (['TAXES_NOT_READ', 'TOTAL_CHECK', 'DATE_CHECK'] as $code) $texts[] = RiskExplainer::say($code, ['total' => '10.00', 'amount' => '10.00', 'gst_amount' => '0.00']);
+        $cases = [
+            [$this->good(['subtotal' => null, 'gst' => null, 'pst' => null, 'total' => 49.25, 'date' => '2025-04-13', 'items' => []]), ['total' => '3.40', 'date' => '2025-04-15']],
+            [$this->good(['total' => null, 'date' => null, 'items' => []]), []],
+            [$this->good(['subtotal' => 3.4, 'gst' => 3.4, 'pst' => 0.0, 'total' => 3.4]), ['total' => '76.16']],
+        ];
+        foreach ($cases as [$f, $rules]) {
+            $texts = array_merge($texts, ReceiptReadCrossCheck::notes($f, $rules, ReceiptReadCrossCheck::check($f, $rules)));
+        }
+        $this->assertGreaterThanOrEqual(8, count($texts));
+        foreach ($texts as $t) {
+            $this->assertDoesNotMatchRegularExpression(self::BANNED, $t, 'owner-facing text must not mention readers or engines: ' . $t);
+            $this->assertStringStartsWith('Check the ', $t);
+        }
     }
 }

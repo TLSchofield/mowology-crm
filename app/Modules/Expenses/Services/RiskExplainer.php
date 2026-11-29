@@ -125,11 +125,11 @@ class RiskExplainer
                 $ts = strtotime((string)($e['expense_date'] ?? ''));
                 return 'Bought on a ' . ($ts ? date('l', $ts) : 'weekend') . '.';
             case 'TAXES_NOT_READ':
-                return 'The taxes could not be read from the photo. Check the receipt.';
+                return "Check the taxes. Penny couldn't read them from the photo.";
             case 'TOTAL_CHECK':
-                return 'Penny read two different totals, or the amounts do not add up. Check the receipt.';
+                return "Check the total. The amounts on the receipt don't add up, or Penny couldn't read it clearly.";
             case 'DATE_CHECK':
-                return 'The date could not be read from the photo, or two checks read different dates. Check the receipt.';
+                return "Check the date. Penny couldn't read it clearly from the photo.";
             case 'LOCATION_MISMATCH':
                 return "The photo was taken more than 20 km from {$vendor} and from the job.";
         }

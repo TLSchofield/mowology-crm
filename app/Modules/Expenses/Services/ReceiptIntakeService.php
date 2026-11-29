@@ -620,7 +620,7 @@ class ReceiptIntakeService
         if (($parsed['reader'] ?? '') === 'photo_model' && !empty($suggestions['vendor_id']) && empty($suggestions['vendor_gst_exempt'])
             && empty($parsed['taxes_unread']) && (float)($parsed['gst'] ?? 0) <= 0 && (float)($parsed['pst'] ?? 0) <= 0
             && $this->vendorNormallyTaxed((int)$suggestions['vendor_id'])) {
-            $parsed['reader_notes'][] = (($suggestions['vendor_name'] ?? '') !== '' ? $suggestions['vendor_name'] : 'This vendor') . ' normally charges tax, but none was read. Check the receipt.';
+            $parsed['reader_notes'][] = 'Check the taxes. ' . (($suggestions['vendor_name'] ?? '') !== '' ? $suggestions['vendor_name'] : 'This vendor') . ' normally charges tax, but Penny read none.';
             $parsed['reader_flags'][] = 'vendor_tax_check';
         }
         $gstValidation = !empty($parsed) ? validateGstMath($parsed) : null;
