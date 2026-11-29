@@ -183,11 +183,17 @@ class ProductQuickAddServiceTest extends TestCase
         $this->assertSame(6, (int)$db->query("SELECT category_id FROM products WHERE name = 'Tree work'")->fetchColumn());
     }
 
-    public function test_with_no_options_at_all_the_ids_stay_null_as_before(): void
+    public function test_a_new_business_with_no_categories_or_units_gets_a_plain_default_created(): void
     {
         $db = $this->db();
         $this->assertTrue((new ProductQuickAddService($db))->create(['name' => 'Odd job', 'price' => 20])['ok']);
-        $this->assertNull($db->query("SELECT category_id FROM products WHERE name = 'Odd job'")->fetchColumn() ?: null);
+        $row = $db->query("SELECT category_id, unit_type_id FROM products WHERE name = 'Odd job'")->fetch();
+        $this->assertSame('General', $db->query('SELECT name FROM product_categories WHERE id = ' . (int)$row['category_id'])->fetchColumn());
+        $this->assertSame('Each', $db->query('SELECT name FROM unit_types WHERE id = ' . (int)$row['unit_type_id'])->fetchColumn());
+        // A second service reuses them; it does not create more.
+        $this->assertTrue((new ProductQuickAddService($db))->create(['name' => 'Another job', 'price' => 30])['ok']);
+        $this->assertSame(1, (int)$db->query('SELECT COUNT(*) FROM product_categories')->fetchColumn());
+        $this->assertSame(1, (int)$db->query('SELECT COUNT(*) FROM unit_types')->fetchColumn());
     }
     public function test_general_beats_other_whatever_the_ids_and_the_first_row_is_the_last_resort(): void
     {

@@ -169,7 +169,19 @@ class ProductQuickAddService
             return null;
         }
         if (!$rows) {
-            return null;
+            // A brand-new business has no categories or units yet and the phone has no Settings screen for them:
+            // create one plain, trade-neutral default so the first service can be saved at all.
+            try {
+                if ($table === 'product_categories') {
+                    $this->db->prepare('INSERT INTO product_categories (name) VALUES (?)')->execute(['General']);
+                } else {
+                    $this->db->prepare('INSERT INTO unit_types (name, abbreviation) VALUES (?, ?)')->execute(['Each', 'ea']);
+                }
+                return (int)$this->db->lastInsertId();
+            } catch (Throwable $e) {
+                error_log('ProductQuickAddService: could not create a default for ' . $table . ': ' . $e->getMessage());
+                return null;
+            }
         }
         // The preference list is in order of preference: "General" beats "Other" whatever their ids.
         foreach ($preferred as $want) {
