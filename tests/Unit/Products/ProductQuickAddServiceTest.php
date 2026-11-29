@@ -148,4 +148,13 @@ class ProductQuickAddServiceTest extends TestCase
         $this->assertSame('Enter a cost of 0 or more.', $service->create(['kind' => 'product', 'name' => 'Soil', 'cost' => '-2'])['message']);
         $this->assertSame(0, (int)$db->query('SELECT COUNT(*) FROM products')->fetchColumn());
     }
+
+    public function test_an_unknown_kind_is_rejected_not_turned_into_a_service(): void
+    {
+        $db = $this->db();
+        $result = (new ProductQuickAddService($db))->create(['kind' => 'Product', 'name' => 'Fertilizer', 'price' => 20, 'cost' => 10]);
+        $this->assertFalse($result['ok']);
+        $this->assertSame('That kind of item is not supported.', $result['message']);
+        $this->assertSame(0, (int)$db->query('SELECT COUNT(*) FROM products')->fetchColumn());
+    }
 }
