@@ -129,3 +129,4 @@ Works: single dark X (Von Restorff); reach order, six items in one column, no su
 71. The pulsing item is the next step Kaname already names (Receipt for a receipts-first business, Client for a field business), not hard-coded to Client. Receipt stays in the Android fan, nearest the thumb. (Goal-gradient, Von Restorff)
 72. Never motion alone: filled indigo circle plus a soft ring; pulse three times then rest as a static fill until the step is done; no pulse under reduced motion. (Selective Attention)
 73. One pulse at a time on screen: no tip bubble or Kaname ring pulses while the fan pulses. (Cognitive load)
+74. Decided by Tim 2026-11-29: the Add fan's next-step item is a filled indigo circle with a white glyph and a soft gold pulse ring (decoration only; the fill carries the state). Supersedes the indigo ring in 72. Any hint label sits clear of the icon it points at.
