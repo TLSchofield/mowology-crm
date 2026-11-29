@@ -482,4 +482,19 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertNotContains('TAXES_DERIVED', RiskExplainer::CODES);
         $this->assertSame([], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['pst_derived']]));
     }
+
+    public function testOldParseSubtotalThatIsTheTotalsOwnNumberIsRejected(): void
+    {
+        $f = ReceiptPhotoReader::clean($this->good(['subtotal' => null, 'gst' => 2.20, 'pst' => null, 'total' => 49.25, 'items' => []]));
+        $o = ReceiptPhotoReader::overlay(['subtotal' => '49.28', 'line_items' => []], $f, 'm');
+        $this->assertNull($o['subtotal'], '49.28 + 2.20 cannot fit inside a 49.25 total');
+    }
+
+    public function testExactThreeCentGapIsNotFloatNoise(): void
+    {
+        $f = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 49.31, 'items' => []]);   // exactly 3 cents off
+        $this->assertSame('ok', ReceiptReadCrossCheck::check($f, [])['arith']);
+        $g = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 49.32, 'items' => []]);   // 4 cents off
+        $this->assertSame('fail', ReceiptReadCrossCheck::check($g, [])['arith']);
+    }
 }

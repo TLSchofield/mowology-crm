@@ -324,7 +324,9 @@ final class ReceiptPhotoReader
         $totalF = $out['total'] !== null && is_numeric($out['total']) ? (float)$out['total'] : null;
         $usable = static fn($v) => isset($v) && is_numeric($v) && (float)$v > 0 ? (float)$v : null;
         $fromRules = [];
-        if ($out['subtotal'] === null && ($c = $usable($parsed['subtotal'] ?? null)) !== null && ($totalF === null || $c <= $totalF + 0.01)) {
+        // An old-parse subtotal must leave room for the taxes already read (it was once the total's own number: 49.28 on a 49.25 total).
+        $taxRead = (float)($out['gst'] ?? 0) + (float)($out['pst'] ?? 0);
+        if ($out['subtotal'] === null && ($c = $usable($parsed['subtotal'] ?? null)) !== null && ($totalF === null || round($c + $taxRead - $totalF, 2) <= 0.03)) {
             $out['subtotal'] = $parsed['subtotal']; $fromRules[] = 'subtotal';
         }
         $ref = $out['subtotal'] !== null ? (float)$out['subtotal'] : $totalF;
@@ -335,7 +337,7 @@ final class ReceiptPhotoReader
         }
         // All three amounts present with a total: they must add up, or what came from the old parse is dropped.
         if ($fromRules && $out['subtotal'] !== null && $out['gst'] !== null && $out['pst'] !== null && $totalF !== null
-            && abs((float)$out['subtotal'] + (float)$out['gst'] + (float)$out['pst'] - $totalF) > 0.03) {
+            && round(abs((float)$out['subtotal'] + (float)$out['gst'] + (float)$out['pst'] - $totalF), 2) > 0.03) {
             foreach ($fromRules as $k) $out[$k] = null;
         }
         $out['taxes_unread'] = ($out['gst'] ?? null) === null && ($out['pst'] ?? null) === null;

@@ -36,7 +36,7 @@ final class ReceiptReadCrossCheck
         $arith = 'untestable';
         // An unread tax is not zero: with either tax unread the sums cannot be tested.
         if ($t !== null && $s !== null && ($fields['gst'] ?? null) !== null && ($fields['pst'] ?? null) !== null) {
-            $arith = abs((float)$s + $gst + $pst - (float)$t) <= self::TOLERANCE ? 'ok' : 'fail';
+            $arith = round(abs((float)$s + $gst + $pst - (float)$t), 2) <= self::TOLERANCE ? 'ok' : 'fail';
         }
         if ($arith === 'fail') $flags[] = 'sums_do_not_add_up';
         if ($t === null) $flags[] = 'no_total';
