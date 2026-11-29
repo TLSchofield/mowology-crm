@@ -1764,37 +1764,40 @@ function extractVendorLocationFromOcr(string $ocrText): array
 }
 
 /**
- * Extract vendor hint from first meaningful lines.
+ * Extract vendor hint from the header. The first line that could be a business name wins; receipt boilerplate
+ * ("TRANSACTION RECORD", "1 ANSACTION RECORD"), mostly-digit lines and a name cut off after "of" never do
+ * (VendorIdentity::plausibleName). No plausible line → null, so no vendor is made up from the header.
  */
 function extractVendorHint(array $lines): ?string
 {
-    // First 3 non-empty lines are candidates — vendor is usually first
+    if (!class_exists('VendorIdentity')) require_once dirname(__DIR__, 2) . '/Modules/Knowledge/Services/VendorIdentity.php';
+
+    // First 12 non-empty lines with letters are candidates (vendor is usually first, but a junk header can sit above it).
     $candidates = [];
     foreach ($lines as $line) {
         $trimmed = trim($line);
+        // The header ends where the items begin: a price, or a column heading.
+        if (preg_match('/\d[.,]\d{2}\b/', $trimmed) || preg_match('/^(item|qty|quantity|description|desc)\b/i', $trimmed)) break;
         if (strlen($trimmed) >= 3 && preg_match('/[A-Za-z]/', $trimmed)) {
             $candidates[] = $trimmed;
-            if (count($candidates) >= 3) break;
+            if (count($candidates) >= 12) break;
         }
     }
 
-    if (empty($candidates)) {
-        return null;
-    }
-
-    // Return the first candidate that looks like a store name
-    // Skip lines that are mostly numbers/symbols or look like addresses
     foreach ($candidates as $candidate) {
         // Skip lines with dates, phone numbers, addresses
         if (preg_match('/^\d{3}[\-\.]\d{3}[\-\.]\d{4}/', $candidate)) continue;
         if (preg_match('/^\d+\s+(st|ave|blvd|rd|dr|hwy|street|avenue)/i', $candidate)) continue;
+        // A street address: a number, then words, ending in a street type ("123 Main Street").
+        if (preg_match('/^\d{1,6}\s+.+\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|hwy|highway|way|ln|lane|pkwy|cres|crescent|ct|court)\.?$/i', $candidate)) continue;
         // Skip common receipt header boilerplate that isn't vendor names
         if (preg_match('/^(TRANSACTION\s+RECORD|CUSTOMER\s+COPY|MERCHANT\s+COPY|RECEIPT|DUPLICATE|REPRINT|WELCOME|THANK\s+YOU)/i', $candidate)) continue;
+        if (!VendorIdentity::plausibleName($candidate)) continue;
 
         return $candidate;
     }
 
-    return $candidates[0] ?? null;
+    return null;
 }
 
 /**

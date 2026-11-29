@@ -302,7 +302,7 @@ try {
 
 } catch (Throwable $e) {
     http_response_code(ApiResponse::isSafe($e) ? 400 : 500);
-    echo json_encode(['success' => false, 'error' => ApiResponse::message($e, 'expenses.php')]);
+    echo json_encode(['success' => false, 'error' => ApiResponse::message($e, 'expenses.php')] + ApiResponse::codeField($e));
 }
 
 /**
@@ -613,6 +613,9 @@ function handleGet(PDO $db): void
     ");
     $logStmt->execute([$id]);
     $expense['send_history'] = $logStmt->fetchAll(PDO::FETCH_ASSOC);
+    // Is the receipt dated in a closed period of THIS business? The page shows "File it" only then (no date lives in the page).
+    require_once APP_ROOT . '/Modules/Expenses/Services/ClosedBooks.php';
+    $expense['in_closed_period'] = ClosedBooks::dateIsClosed($db, $expense['expense_date'] ?? '');
 
     // Matched bank transaction, if any (drives the "Matched Transaction" section
     // in the Edit Expense modal — see BankImportService::attachExpenseMatch()).
@@ -1347,7 +1350,7 @@ function handleApprove(PDO $db, ?array $input, array $user): void
 
     require_once APP_ROOT . '/Modules/Expenses/Services/ExpenseApprovalService.php';
     $id = (int)($input['id'] ?? 0);
-    $result = (new ExpenseApprovalService($db, expenseGate($db)))->approve($id, $user, ['source' => 'desktop_approval']);
+    $result = (new ExpenseApprovalService($db, expenseGate($db)))->approve($id, $user, ['source' => 'desktop_approval', 'file_if_closed' => !empty($input['confirm_file'])]);
     // Penny's waiting read of it is decided too (her track record counts it), and a corrected field
     // redoes the vendor's other waiting reads — as on her card, after the page has its answer.
     $redo = [];
@@ -1404,7 +1407,7 @@ function handleBatchApprove(PDO $db, ?array $input, array $user): void
     }
 
     require_once APP_ROOT . '/Modules/Expenses/Services/ExpenseApprovalService.php';
-    $result = (new ExpenseApprovalService($db))->approveBatch($input['expense_ids'] ?? [], $user);
+    $result = (new ExpenseApprovalService($db))->approveBatch($input['expense_ids'] ?? [], $user, ['file_ids' => (array)($input['confirm_file_ids'] ?? [])]);
     echo json_encode($result);
 }
 

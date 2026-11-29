@@ -67,6 +67,7 @@ class ReceiptParserScoreService
         $results = [];
         $summary = array_fill_keys($fields, ['right' => 0, 'of' => 0]);
         $deviceSummary = []; $misses = []; $shapes = []; $deviceReceipts = 0; $byVendor = [];
+        $vendorScore = ['right' => 0, 'of' => 0];
         foreach ($rows as $row) {
             [$text, $raw, $shape] = self::replayInput((string)($row['raw_ocr_json'] ?? ''));
             $shapes[$shape] = ($shapes[$shape] ?? 0) + 1;
@@ -91,6 +92,10 @@ class ReceiptParserScoreService
                     $misses[$kind]['vendors'][$vendor] = true;
                     if (count($misses[$kind]['examples'] ?? []) < 5) $misses[$kind]['examples'][] = $id;
                 }
+            }
+            if (!empty($row['vendor_name'])) {
+                $vendorScore['of']++;
+                if (self::vendorNameMatches($p['vendor_hint'] ?? null, (string)$row['vendor_name'], (string)($row['vendor_aliases'] ?? ''))) $vendorScore['right']++;
             }
             if (!empty($row['device_text'])) {
                 $deviceReceipts++;
@@ -120,7 +125,73 @@ class ReceiptParserScoreService
         return ['receipts' => count($results), 'summary' => $summary, 'fields' => $summary,
                 'device_summary' => $deviceSummary, 'device' => $deviceSummary['total'] ?? ['right' => 0, 'of' => 0],
                 'device_receipts' => $deviceReceipts, 'misses' => $misses, 'results' => $results,
-                'shapes' => $shapes, 'by_vendor' => $byVendor];
+                'shapes' => $shapes, 'by_vendor' => $byVendor, 'vendor' => $vendorScore];
+    }
+
+    /** Lower-case letters and digits only, so "Home Depot #7012" and "HOME DEPOT" compare on their letters. */
+    private static function nameKey(string $s): string
+    {
+        return (string)preg_replace('/[^a-z0-9]+/', '', strtolower($s));
+    }
+
+    /**
+     * Did the reader name the approved vendor? Same loose rule the bake-off scoreboard used: the read name contains the
+     * approved name or one of its aliases (or the other way round), compared on letters and digits, at least 4 long.
+     */
+    public static function vendorNameMatches(?string $got, string $approvedName, string $aliases = ''): bool
+    {
+        $g = self::nameKey((string)$got);
+        if (strlen($g) < 4) return false;
+        $cands = [$approvedName];
+        foreach (preg_split('/[,;|]+/', $aliases) ?: [] as $a) $cands[] = $a;
+        foreach ($cands as $c) {
+            $k = self::nameKey((string)$c);
+            if (strlen($k) < 4) continue;
+            if (strpos($g, $k) !== false || strpos($k, $g) !== false) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Score the LIVE reader: for every approved receipt that has a stored photo read, each header field against the
+     * owner's approved value. Rows carry 'live_read' (the stored fields array), 'live_escalated', 'live_cost_usd'.
+     * A row whose read failed carries 'live_read' = null and counts only as a failure.
+     * Note for whoever reads the numbers: the owner sees the model's values on the review screen, so an owner who
+     * accepts without looking makes this score look better than the reader is. The fixed-corpus replay
+     * (scripts/receipt-reader-proof.php) is the unbiased number.
+     */
+    public static function scoreLive(array $rows): array
+    {
+        $fields = ['total', 'subtotal', 'gst', 'pst', 'date'];
+        $sum = ['receipts' => 0, 'failed' => 0, 'escalated' => 0, 'cost_usd' => 0.0, 'disagreements' => [], 'vendor' => ['right' => 0, 'of' => 0]];
+        foreach ($fields as $f) $sum[$f] = ['right' => 0, 'of' => 0];
+        foreach ($rows as $row) {
+            if (!array_key_exists('live_read', $row)) continue;
+            $sum['receipts']++;
+            $sum['cost_usd'] += (float)($row['live_cost_usd'] ?? 0);
+            if (!empty($row['live_escalated'])) $sum['escalated']++;
+            // Where the old reader disagreed with the photo reader, by kind ("rules read a tax line as total"): aggregate counts only.
+            if (preg_match_all('/reads_differ:([a-z_]+)/', (string)($row['live_flags'] ?? ''), $dm)) {
+                foreach ($dm[1] as $df) { $k = 'photo reads differ on ' . $df; $sum['disagreements'][$k] = ($sum['disagreements'][$k] ?? 0) + 1; }
+            }
+            if (preg_match('/rules_kind:([a-z_]+)/', (string)($row['live_flags'] ?? ''), $km)) {
+                $k = str_replace('_', ' ', $km[1]);
+                $sum['disagreements'][$k] = ($sum['disagreements'][$k] ?? 0) + 1;
+            }
+            $read = $row['live_read'];
+            if (!is_array($read)) { $sum['failed']++; $read = []; }
+            foreach ($fields as $f) {
+                $truth = self::truthOf($row, $f);
+                if ($truth === null && $f !== 'gst' && $f !== 'pst') continue;
+                $sum[$f]['of']++;
+                if (self::sameValue($f, $truth, $read[$f] ?? null)) $sum[$f]['right']++;
+            }
+            if (!empty($row['vendor_name'])) {
+                $sum['vendor']['of']++;
+                if (self::vendorNameMatches($read['vendor'] ?? null, (string)$row['vendor_name'], (string)($row['vendor_aliases'] ?? ''))) $sum['vendor']['right']++;
+            }
+        }
+        return $sum;
     }
 
     public function run(?string $today = null): array
@@ -133,16 +204,18 @@ class ReceiptParserScoreService
             foreach (['id','expense_date','amount','total','status','raw_ocr_json'] as $required) if (!isset($columns[$required])) return $this->skip('expenses.' . $required . ' is missing');
             $selected = array_values(array_filter($wanted, function ($column) use ($columns) { return isset($columns[$column]); }));
             $vendor = isset($columns['vendor_id']) ? ' LEFT JOIN vendors v ON v.id = e.vendor_id' : '';
-            $vendorName = isset($columns['vendor_id']) ? ', v.name AS vendor_name' : '';
+            $vendorName = isset($columns['vendor_id']) ? ', v.name AS vendor_name, v.aliases AS vendor_aliases' : '';
             $sql = 'SELECT e.' . implode(', e.', $selected) . $vendorName . ' FROM expenses e' . $vendor
                  . " WHERE e.status IN ('approved','forwarded') AND e.raw_ocr_json IS NOT NULL AND e.raw_ocr_json <> '' ORDER BY e.id";
             $rows = $this->db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
             if (isset($columns['receipt_media_id'])) $this->addDeviceText($rows);
+            $live = isset($columns['receipt_media_id']) ? $this->addLiveReads($rows) : self::scoreLive([]);
             require_once APP_ROOT . '/Services/Receipts/ReceiptParser.php';
             $score = self::score($rows, 'parseReceiptText');
             $parserFile = APP_ROOT . '/Services/Receipts/ReceiptParser.php';
             $score['parser_hash'] = md5_file($parserFile) ?: str_repeat('0', 32);
             $score['run_date'] = $today;
+            $score['live'] = $live;
             $s = $score['summary']; $d = $score['device_summary']['total'] ?? ['right' => 0, 'of' => 0];
             $storedMisses = [];
             foreach ($score['misses'] as $kind => $miss) $storedMisses[$kind] = ['count' => $miss['n'], 'vendors' => $miss['vendor_count'], 'examples' => $miss['examples']];
@@ -152,8 +225,42 @@ class ReceiptParserScoreService
             $sql = 'INSERT INTO receipt_parser_runs (run_date, parser_hash, receipts, total_right, total_of, subtotal_right, subtotal_of, gst_right, gst_of, pst_right, pst_of, date_right, date_of, device_receipts, device_total_right, device_total_of, misses_json)'
                  . ' VALUES (' . implode(',', array_fill(0, 17, '?')) . ') ON DUPLICATE KEY UPDATE parser_hash=VALUES(parser_hash), receipts=VALUES(receipts), total_right=VALUES(total_right), total_of=VALUES(total_of), subtotal_right=VALUES(subtotal_right), subtotal_of=VALUES(subtotal_of), gst_right=VALUES(gst_right), gst_of=VALUES(gst_of), pst_right=VALUES(pst_right), pst_of=VALUES(pst_of), date_right=VALUES(date_right), date_of=VALUES(date_of), device_receipts=VALUES(device_receipts), device_total_right=VALUES(device_total_right), device_total_of=VALUES(device_total_of), misses_json=VALUES(misses_json)';
             $this->db->prepare($sql)->execute($values);
+            $this->saveLive($today, $score['vendor'] ?? ['right' => 0, 'of' => 0], $live);
             return $score;
         } catch (Throwable $e) { return $this->skip($e->getMessage()); }
+    }
+
+    /** Attach each approved receipt's latest stored photo read (if any) as 'live_read'; returns the live-reader score. */
+    private function addLiveReads(array &$rows): array
+    {
+        try {
+            $reads = [];
+            foreach ($this->db->query("SELECT r.media_id, r.ok, r.escalated, r.cost_usd, r.read_json, r.flags FROM receipt_model_reads r
+                    JOIN (SELECT media_id, MAX(id) AS mid FROM receipt_model_reads GROUP BY media_id) l ON l.mid = r.id")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $reads[(int)$r['media_id']] = $r;
+            }
+            foreach ($rows as &$row) {
+                $r = $reads[(int)($row['receipt_media_id'] ?? 0)] ?? null;
+                if (!$r) continue;
+                $j = !empty($r['ok']) ? json_decode((string)$r['read_json'], true) : null;
+                $row['live_read'] = is_array($j) ? $j : null;
+                $row['live_escalated'] = (int)$r['escalated'];
+                $row['live_cost_usd'] = (float)$r['cost_usd'];
+                $row['live_flags'] = (string)$r['flags'];
+            }
+            unset($row);
+        } catch (Throwable $e) { $this->logOnce($e->getMessage()); }
+        return self::scoreLive($rows);
+    }
+
+    private function saveLive(string $today, array $vendor, array $live): void
+    {
+        try {
+            $this->db->prepare('UPDATE receipt_parser_runs SET vendor_right=?, vendor_of=?, live_receipts=?, live_total_right=?, live_total_of=?, live_subtotal_right=?, live_subtotal_of=?, live_gst_right=?, live_gst_of=?, live_pst_right=?, live_pst_of=?, live_date_right=?, live_date_of=?, live_vendor_right=?, live_vendor_of=?, live_escalated=?, live_failed=?, live_cost_usd=?, live_disagreements=? WHERE run_date=?')
+                ->execute([$vendor['right'], $vendor['of'], $live['receipts'], $live['total']['right'], $live['total']['of'], $live['subtotal']['right'], $live['subtotal']['of'],
+                           $live['gst']['right'], $live['gst']['of'], $live['pst']['right'], $live['pst']['of'], $live['date']['right'], $live['date']['of'],
+                           $live['vendor']['right'], $live['vendor']['of'], $live['escalated'], $live['failed'], round($live['cost_usd'], 4), json_encode($live['disagreements']), $today]);
+        } catch (Throwable $e) { $this->logOnce($e->getMessage()); }   // migration 1463 not run yet: the old columns are already saved
     }
 
     public function latestTwo(): array

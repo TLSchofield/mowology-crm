@@ -55,8 +55,12 @@ if (!$tenant || !(int)$tenant['is_active']) kb_out(403, ['ok' => false, 'error' 
 // Daily quota.
 $today = date('Y-m-d');
 $calls = $tenant['calls_day'] === $today ? (int)$tenant['calls_today'] : 0;
-if ($calls >= 600) kb_out(429, ['ok' => false, 'error' => 'daily quota reached']);
-$db->prepare("UPDATE kb_tenants SET calls_today = ?, calls_day = ?, last_seen_at = NOW() WHERE id = ?")->execute([$calls + 1, $today, (int)$tenant['id']]);
+// Type-ahead searches (a call per distinct typed query, cached 1 h on the caller) are not counted: they must never
+// starve receipt resolve/contribute of the day's 600.
+if (($_GET['mode'] ?? '') !== 'search') {
+    if ($calls >= 600) kb_out(429, ['ok' => false, 'error' => 'daily quota reached']);
+    $db->prepare("UPDATE kb_tenants SET calls_today = ?, calls_day = ?, last_seen_at = NOW() WHERE id = ?")->execute([$calls + 1, $today, (int)$tenant['id']]);
+}
 
 $store = new LocalVendorKnowledgeStore($db, false);   // remote tenants see shared facts only
 if (!$store->ready()) kb_out(503, ['ok' => false, 'error' => 'commons not ready']);
@@ -70,7 +74,20 @@ if ($mode === 'resolve' && $_SERVER['REQUEST_METHOD'] === 'GET') {
         'name_key'     => VendorIdentity::nameKey($_GET['name_key'] ?? null),
     ];
     $v = $store->resolve($identity);
+    // A remote business is told only about shared or curated vendors; a candidate is one business's unconfirmed word.
+    if ($v && !in_array($v['status'] ?? '', ['shared', 'curated'], true)) $v = null;
     if ($v) unset($v['tenant_count']);   // how many tenants know a vendor is the hub's business
+    kb_out(200, ['ok' => true, 'vendor' => $v]);
+}
+
+if ($mode === 'search' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    $q = mb_substr(trim((string)($_GET['q'] ?? '')), 0, 60);
+    kb_out(200, ['ok' => true, 'vendors' => $store->search($q, 8)]);   // identity only: id, display_name, kind, status
+}
+
+if ($mode === 'get' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    $v = $store->vendor((int)($_GET['id'] ?? 0));
+    if ($v) unset($v['tenant_count']);
     kb_out(200, ['ok' => true, 'vendor' => $v]);
 }
 
@@ -101,4 +118,4 @@ if ($mode === 'contribute' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     kb_out(200, ['ok' => $res !== false]);
 }
 
-kb_out(400, ['ok' => false, 'error' => 'mode must be resolve (GET) or contribute (POST)']);
+kb_out(400, ['ok' => false, 'error' => 'mode must be resolve, search or get (GET), or contribute (POST)']);

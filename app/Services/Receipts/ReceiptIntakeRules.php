@@ -12,6 +12,28 @@ class ReceiptIntakeRules
     public const DECISIVE_JOB_MIN_MARGIN = 20.0;
 
     /**
+     * The moment the phone took the photo, from the client's own clock: an ISO-8601 time with its offset, or epoch
+     * seconds / milliseconds. Returned as server-local 'Y-m-d H:i:s', or null when missing, unreadable, in the future
+     * (more than 10 minutes past now: a wrong clock) or older than 60 days (a stale queue entry's time is still real,
+     * but anything older than that is not a receipt being filed now). Used by the at-purchase GPS test.
+     */
+    public static function normalizeCapturedAt($raw, ?int $now = null): ?string
+    {
+        $now = $now ?? time();
+        if ($raw === null || $raw === '') return null;
+        $raw = trim((string)$raw);
+        if (ctype_digit($raw)) {
+            $ts = (int)$raw;
+            if ($ts > 20000000000) $ts = intdiv($ts, 1000);   // milliseconds
+        } else {
+            $ts = strtotime($raw);
+            if ($ts === false) return null;
+        }
+        if ($ts > $now + 600 || $ts < $now - 60 * 86400) return null;
+        return date('Y-m-d H:i:s', $ts);
+    }
+
+    /**
      * Use a device total only to repair a missing or arithmetically impossible server total.
      * Tax values always remain the server's values.
      */

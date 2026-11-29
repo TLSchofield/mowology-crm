@@ -9,50 +9,50 @@ final class ClosedYearReceiptTraceTest extends TestCase
     public function testOneExactLineIsPicked(): void
     {
         $c = [['transaction_id' => 5360, 'amount' => 59.90, 'date' => '2025-04-03', 'confidence' => 90], ['transaction_id' => 9, 'amount' => 59.40, 'date' => '2025-04-03', 'confidence' => 60]];
-        $this->assertSame(5360, ClosedYearReceiptTrace::pick($c, 59.90, '2025-04-02')['transaction_id']);
+        $this->assertSame(5360, ClosedYearReceiptTrace::pick($c, 59.90, '2025-04-02', '2026-01-01')['transaction_id']);
     }
 
     public function testNoExactLineIsNoPick(): void
     {
         // Within the candidate window but not the exact amount (a misread total): a person decides.
-        $this->assertNull(ClosedYearReceiptTrace::pick([['transaction_id' => 5377, 'amount' => 41.00, 'date' => '2025-04-02', 'confidence' => 90]], 39.05, '2025-04-02'));
-        $this->assertNull(ClosedYearReceiptTrace::pick([], 10.04, '2025-04-02'));
+        $this->assertNull(ClosedYearReceiptTrace::pick([['transaction_id' => 5377, 'amount' => 41.00, 'date' => '2025-04-02', 'confidence' => 90]], 39.05, '2025-04-02', '2026-01-01'));
+        $this->assertNull(ClosedYearReceiptTrace::pick([], 10.04, '2025-04-02', '2026-01-01'));
     }
 
     public function testTwoExactLinesAreLeftToAPerson(): void
     {
         $two = [['transaction_id' => 1, 'amount' => 12.00, 'date' => '2025-04-02', 'confidence' => 90], ['transaction_id' => 2, 'amount' => 12.00, 'date' => '2025-04-09', 'confidence' => 40]];
-        $this->assertNull(ClosedYearReceiptTrace::pick($two, 12.00, '2025-04-02'));
+        $this->assertNull(ClosedYearReceiptTrace::pick($two, 12.00, '2025-04-02', '2026-01-01'));
     }
 
     public function testOnlyOpenClosedYearReceiptsApply(): void
     {
-        $this->assertTrue(ClosedYearReceiptTrace::applies(['status' => 'pending_approval', 'expense_date' => '2025-04-02', 'total' => '59.90']));
-        $this->assertTrue(ClosedYearReceiptTrace::applies(['status' => 'draft', 'expense_date' => '2025-12-31', 'total' => '1.00']));
-        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'pending_approval', 'expense_date' => '2026-01-01', 'total' => '9.00']));
-        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'approved', 'expense_date' => '2025-04-02', 'total' => '9.00']));
-        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'rejected', 'expense_date' => '2025-04-02', 'total' => '9.00']));
-        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'draft', 'expense_date' => '2025-04-02', 'total' => '0']));
-        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'draft', 'expense_date' => '2025-04-02', 'total' => '9.00', 'payment_method' => 'owner_paid']));
+        $this->assertTrue(ClosedYearReceiptTrace::applies(['status' => 'pending_approval', 'expense_date' => '2025-04-02', 'total' => '59.90'], '2026-01-01'));
+        $this->assertTrue(ClosedYearReceiptTrace::applies(['status' => 'draft', 'expense_date' => '2025-12-31', 'total' => '1.00'], '2026-01-01'));
+        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'pending_approval', 'expense_date' => '2026-01-01', 'total' => '9.00'], '2026-01-01'));
+        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'approved', 'expense_date' => '2025-04-02', 'total' => '9.00'], '2026-01-01'));
+        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'rejected', 'expense_date' => '2025-04-02', 'total' => '9.00'], '2026-01-01'));
+        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'draft', 'expense_date' => '2025-04-02', 'total' => '0'], '2026-01-01'));
+        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'draft', 'expense_date' => '2025-04-02', 'total' => '9.00', 'payment_method' => 'owner_paid'], '2026-01-01'));
     }
 
     public function testAStrangerMoreThanThreeDaysAwayIsNoPick(): void
     {
         $line = [['transaction_id' => 1, 'amount' => 38.00, 'date' => '2025-04-06', 'confidence' => 52]];
-        $this->assertNotNull(ClosedYearReceiptTrace::pick($line, 38.00, '2025-04-03'));
-        $this->assertNull(ClosedYearReceiptTrace::pick($line, 38.00, '2025-04-02'));
+        $this->assertNotNull(ClosedYearReceiptTrace::pick($line, 38.00, '2025-04-03', '2026-01-01'));
+        $this->assertNull(ClosedYearReceiptTrace::pick($line, 38.00, '2025-04-02', '2026-01-01'));
     }
 
     public function testALineInTheOpenYearIsNotInTheFiledBooks(): void
     {
         $line = [['transaction_id' => 1, 'amount' => 38.00, 'date' => '2026-01-01', 'confidence' => 70]];
-        $this->assertNull(ClosedYearReceiptTrace::pick($line, 38.00, '2025-12-31'));
+        $this->assertNull(ClosedYearReceiptTrace::pick($line, 38.00, '2025-12-31', '2026-01-01'));
     }
 
     public function testCashHasNoBankLineToFind(): void
     {
-        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'draft', 'expense_date' => '2025-04-02', 'total' => '9.00', 'payment_method' => 'cash']));
-        $this->assertTrue(ClosedYearReceiptTrace::applies(['status' => 'draft', 'expense_date' => '2025-04-02', 'total' => '9.00', 'payment_method' => 'debit']));
+        $this->assertFalse(ClosedYearReceiptTrace::applies(['status' => 'draft', 'expense_date' => '2025-04-02', 'total' => '9.00', 'payment_method' => 'cash'], '2026-01-01'));
+        $this->assertTrue(ClosedYearReceiptTrace::applies(['status' => 'draft', 'expense_date' => '2025-04-02', 'total' => '9.00', 'payment_method' => 'debit'], '2026-01-01'));
     }
 
     public function testAskingFirstIsTheDefault(): void
@@ -75,6 +75,7 @@ final class ClosedYearReceiptTraceTest extends TestCase
     private function kit(array $total = ['total' => 38.00, 'expense_date' => '2025-04-02']): array
     {
         $db = ExpenseGateTestDb::make();
+        ClosedBooks::pretend($db, '2026-01-01');   // Mowology's closed date, as its setting will say
         $db->exec("CREATE TABLE penny_questions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, subject TEXT, expense_id INT, vendor_name TEXT, category TEXT,
                    amount REAL, question TEXT, status TEXT DEFAULT 'open', answer TEXT, answered_by INT, answered_at TEXT, plan_id INT, UNIQUE (kind, expense_id))");
         $db->exec("CREATE TABLE users (id INTEGER PRIMARY KEY, role TEXT, can_approve_own_expenses INT DEFAULT 0)");

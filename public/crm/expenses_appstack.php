@@ -42,7 +42,7 @@ $csrfToken = generateCSRFToken();
 $mapsApiKey = defined('GOOGLE_MAPS_API_KEY') ? GOOGLE_MAPS_API_KEY : '';
 $extraHead = '<meta name="csrf-token" content="' . htmlspecialchars($csrfToken) . '">'
            . '<link href="/crm/css/mobile-cards.css?v=20260502b" rel="stylesheet">'
-           . '<script src="/crm/js/offline-receipts.js?v=20261014keep" defer></script>'
+           . '<script src="/crm/js/offline-receipts.js?v=20261128capt" defer></script>'
            . '<script src="/crm/js/label-capture.js?v=20261007" defer></script>'
            . '<script src="/crm/js/expense-split.js?v=20261007" defer></script>'
            . '<script src="/crm/js/penny-approve.js?v=' . (@filemtime(__DIR__ . '/js/penny-approve.js') ?: '20261014') . '" defer></script>'
@@ -2202,6 +2202,8 @@ window.localDateYmd = function (date) {
     function handleReceiptFile(e) {
         var file = e.target.files[0];
         if (!file) return;
+        // When the photo was taken: the camera file's own time (the moment the shutter fired), else now. Sent as captured_at.
+        var capturedAt = (file.lastModified && file.lastModified > 0) ? file.lastModified : Date.now();
         e.target.value = ''; // Bug #5 fix: reset so the same photo can be re-selected after a failed upload
 
         // Location at capture: fetched while compression runs and awaited (max 4s) before
@@ -2247,7 +2249,7 @@ window.localDateYmd = function (date) {
             // Save to IDB before attempting upload — photo survives any network failure
             var idbId = null;
             var preQueue = window.OfflineReceipts
-                ? OfflineReceipts.queue(uploadFile, currentGpsLat, currentGpsLng, CSRF)
+                ? OfflineReceipts.queue(uploadFile, currentGpsLat, currentGpsLng, CSRF, null, capturedAt)
                     .then(function(id) { idbId = id; })
                     .catch(function() { /* IDB unavailable — proceed without local backup */ })
                 : Promise.resolve();
@@ -2258,6 +2260,7 @@ window.localDateYmd = function (date) {
                 formData.append('csrf_token', CSRF);
                 if (currentGpsLat !== null) formData.append('lat', currentGpsLat);
                 if (currentGpsLng !== null) formData.append('lng', currentGpsLng);
+                formData.append('captured_at', String(capturedAt));
 
                 fetch('/crm/api/receipt-intake.php', {
                     method: 'POST',
@@ -2389,7 +2392,16 @@ window.localDateYmd = function (date) {
             document.getElementById('rvGst').value = p.gst;
             setConfidence('confGst', visionConf('gst', 60));
         }
-        if (p.subtotal) {
+        if (p.reader === 'photo_model') {
+            // The photo reader's unread amounts show blank as "Not read", never 0.00 or a subtotal worked out from nothing;
+            // a derived PST is filled and marked (amber) by the notes. Only the unread fields are blanked.
+            [['rvGst', p.gst], ['rvPst', p.pst], ['rvAmount', p.subtotal]].forEach(function(pair) {
+                var el = document.getElementById(pair[0]);
+                if (el && (pair[1] === null || pair[1] === undefined || pair[1] === '')) { el.value = ''; el.placeholder = 'Not read'; }
+            });
+            if (p.subtotal) document.getElementById('rvAmount').value = p.subtotal;
+            if (p.flags && p.flags.gst) setConfidence('confGst', 0);
+        } else if (p.subtotal) {
             document.getElementById('rvAmount').value = p.subtotal;
         } else if (p.total) {
             var calcSub = parseFloat(p.total) - parseFloat(p.gst || 0) - parseFloat(p.pst || 0) - parseFloat(p.recycling_tax || 0);
@@ -3960,8 +3972,8 @@ window.localDateYmd = function (date) {
             var canAct = e.status !== 'approved' && e.status !== 'rejected' && e.status !== 'forwarded';
             if (approveBtn) approveBtn.style.display = canAct ? '' : 'none';
             if (rejectBtn) rejectBtn.style.display = canAct ? '' : 'none';
-            var fileBtn = document.getElementById('expFileBookedBtn');   // only a receipt dated in a filed year
-            if (fileBtn) fileBtn.style.display = (canAct && String(e.expense_date || '') < '2026-01-01') ? '' : 'none';
+            var fileBtn = document.getElementById('expFileBookedBtn');   // only a receipt dated in a closed period (the server says so: in_closed_period)
+            if (fileBtn) fileBtn.style.display = (canAct && e.in_closed_period) ? '' : 'none';
             if (sendBtn) sendBtn.style.display = (e.status === 'approved') ? '' : 'none';
             var personalGrp = document.getElementById('expPersonalGroup');
             if (personalGrp) personalGrp.style.display = (e.status === 'rejected' || e.status === 'forwarded' || e.forwarded_to_accounting) ? 'none' : '';

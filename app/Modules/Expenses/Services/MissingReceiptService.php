@@ -35,7 +35,7 @@
  */
 class MissingReceiptService
 {
-    public const FROM_DEFAULT = '2026-01-01';   // 2025 is filed and locked
+    // Where the chase starts by default: the business's own open books (ClosedBooks::openFrom). No earlier than its closed date.
     public const MATCH_DAYS = 3;
     public const STRONG = 80;                   // BankReceiptSweep::STRONG
     public const FIRST_NUDGE_HOUR = 8;
@@ -346,8 +346,10 @@ class MissingReceiptService
 
     public function fromDate(): string
     {
-        $d = $this->setting('penny_chase_from', self::FROM_DEFAULT);
-        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && $d >= self::FROM_DEFAULT ? $d : self::FROM_DEFAULT;
+        require_once __DIR__ . '/ClosedBooks.php';
+        $default = ClosedBooks::openFrom($this->db);
+        $d = $this->setting('penny_chase_from', $default);
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && $d >= $default ? $d : $default;
     }
 
     /** @return array{0: int, 1: int} quiet start, end hours */

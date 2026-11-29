@@ -295,7 +295,7 @@ class StatementCoverageServiceTest extends TestCase
             $this->chain(3, 880, [['2025-08-01', -5]]),                                                   // −15 missing
             $this->chain(4, 800, [['2026-02-02', -10]])                                                   // −75 missing, open year
         );
-        $report = StatementCoverageService::analyse([$this->group('a1', 'Chequing', 'bank', true)], ['a1' => $lines], '2026-03-05');
+        $report = StatementCoverageService::analyse([$this->group('a1', 'Chequing', 'bank', true)], ['a1' => $lines], '2026-03-05', [], '2026-01-01');
         $a = $report['accounts'][0];
         $this->assertCount(1, $a['breaks'], 'only the open year is listed');
         $this->assertSame('2026-02-02', $a['breaks'][0]['to']);

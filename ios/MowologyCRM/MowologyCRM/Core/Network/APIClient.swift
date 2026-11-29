@@ -185,7 +185,7 @@ final class APIClient: ObservableObject {
     // MARK: - Multipart Upload
 
     /// Uploads a receipt image as multipart/form-data and returns OCR suggestions.
-       func uploadReceipt(imageData: Data, lat: Double?, lng: Double?, jobId: Int?, deviceRead: DeviceTextScanner.Prefetched? = nil, captureJSON: String? = nil) async throws -> ReceiptIntakeResponse {
+       func uploadReceipt(imageData: Data, lat: Double?, lng: Double?, jobId: Int?, deviceRead: DeviceTextScanner.Prefetched? = nil, captureJSON: String? = nil, capturedAt: Date? = nil) async throws -> ReceiptIntakeResponse {
         guard let url = APIEndpoint.receiptUpload.url else { throw APIError.invalidURL }
 
         let boundary = "MwBoundary-\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
@@ -220,6 +220,9 @@ final class APIClient: ObservableObject {
         if let lat = lat { body.appendField(name: "lat", value: "\(lat)", boundary: boundary) }
         if let lng = lng { body.appendField(name: "lng", value: "\(lng)", boundary: boundary) }
         if let jobId = jobId { body.appendField(name: "job_id", value: "\(jobId)", boundary: boundary) }
+        // When the shutter fired (the phone's clock), so a receipt that waited in the offline queue still carries its real
+        // purchase time. The server uses it for the at-purchase location check; absent for older app versions.
+        if let capturedAt = capturedAt { body.appendField(name: "captured_at", value: String(Int(capturedAt.timeIntervalSince1970)), boundary: boundary) }
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
         request.httpBody = body
 

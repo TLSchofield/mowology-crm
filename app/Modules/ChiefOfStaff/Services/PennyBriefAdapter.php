@@ -100,7 +100,30 @@ class PennyBriefAdapter
         } catch (Throwable $e) {
             error_log('Penny brief (receipt reader): ' . $e->getMessage());
         }
+        // Questions Penny is waiting on (how you pay, company details, accounting software): the top line
+        // and Kaname's list read this brief, so an open question must be in it (Tim, 2026-11-28: "Penny says all clear").
+        try {
+            require_once APP_ROOT . '/Modules/Expenses/Services/OwnerQuestionService.php';
+            $brief = self::withItems($brief, self::questionItems((new OwnerQuestionService($this->db))->open()));
+        } catch (Throwable $e) {
+            error_log('Penny brief (owner questions): ' . $e->getMessage());
+        }
         return $brief;
+    }
+
+    /** Pure: Penny's open owner questions as brief items (OwnerQuestionService::open() shape). */
+    public static function questionItems(array $questions): array
+    {
+        $items = [];
+        foreach ($questions as $q) {
+            $key = (string)($q['key'] ?? '');
+            $title = trim((string)($q['title'] ?? ''));
+            if ($key === '' || $title === '') continue;
+            $items[] = ['key' => 'penny:question:' . $key, 'kind' => 'penny:owner_question', 'priority' => 1, 'yes' => true,
+                        'text' => 'Penny has a question for you: ' . $title, 'url' => '/crm/expenses_appstack.php',
+                        'value' => null];
+        }
+        return $items;
     }
 
     /** Pure: two newest score rows to Penny's brief item, if today's rules call for one. */

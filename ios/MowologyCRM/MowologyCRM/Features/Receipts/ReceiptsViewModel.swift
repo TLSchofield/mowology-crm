@@ -109,7 +109,7 @@ final class ReceiptsViewModel: ObservableObject {
     /// item (OwedDraft) so a failed save is retried without uploading the photo again — the
     /// item used to be removed and its photo deleted when the save failed (review round 2).
     private func replayUpload(_ data: Data, lat: Double?, lng: Double?, jobId: Int?, takenAt: Date) async throws -> ReceiptQueue.OwedDraft {
-        let intake = try await apiClient.uploadReceipt(imageData: data, lat: lat, lng: lng, jobId: jobId)
+        let intake = try await apiClient.uploadReceipt(imageData: data, lat: lat, lng: lng, jobId: jobId, capturedAt: takenAt)
         return Self.owedDraft(from: intake, takenAt: takenAt)
     }
 
@@ -404,7 +404,8 @@ final class ReceiptsViewModel: ObservableObject {
         if let queueId { ReceiptQueue.shared.setFix(queueId, lat: lat, lng: lng) }
         do {
             let intake = try await apiClient.uploadReceipt(imageData: imageData, lat: lat, lng: lng, jobId: nil,
-                                                           deviceRead: deviceRead, captureJSON: captureJSON)
+                                                           deviceRead: deviceRead, captureJSON: captureJSON,
+                                                           capturedAt: ReceiptQueue.shared.takenAt(queueId) ?? Date())
             if let queueId { ReceiptQueue.shared.setOwed(queueId, owed: Self.owedDraft(from: intake, takenAt: ReceiptQueue.shared.takenAt(queueId) ?? Date())) }
             intakeResponse = intake
         } catch let err as APIError {

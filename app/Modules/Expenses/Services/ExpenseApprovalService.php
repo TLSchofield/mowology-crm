@@ -15,6 +15,7 @@
  * checks (userHasPermission() vs jwtUserHasPermission()) are auth-mechanism-specific.
  */
 require_once __DIR__ . '/ExpenseGate.php';
+require_once __DIR__ . '/ClosedBooks.php';
 
 class ExpenseApprovalService
 {
@@ -56,7 +57,7 @@ class ExpenseApprovalService
             throw new Exception('Expense ID required');
         }
 
-        $check = $this->db->prepare("SELECT id, status, created_by FROM expenses WHERE id = ?");
+        $check = $this->db->prepare("SELECT id, status, created_by, expense_date FROM expenses WHERE id = ?");
         $check->execute([$expenseId]);
         $expense = $check->fetch(PDO::FETCH_ASSOC);
         if (!$expense) {
@@ -85,6 +86,16 @@ class ExpenseApprovalService
             throw new Exception('Cannot approve your own expense');
         }
 
+        // A receipt dated in a period this business has closed is never booked again (Tim, 2026-11-28): approving it asks first
+        // ("That year is already filed. File it without booking it again?"; code closed_period, nothing changed). Once the person
+        // says yes ($opts['file_if_closed'], the apps send confirm_file=1) the same approve routes to fileAsBooked: the data is
+        // stored and learned from exactly as an approval would, and NOTHING is posted.
+        if (in_array((string)($expense['status'] ?? ''), ['draft', 'pending_approval'], true)
+            && ClosedBooks::isClosed(ClosedBooks::before($this->db), $expense['expense_date'] ?? '')) {
+            if (empty($opts['file_if_closed'])) throw new ClosedPeriodException(ClosedBooks::fileQuestion());
+            return ['filed' => true] + $this->fileAsBooked($expenseId, $currentUser, ['learn_baseline' => $opts['learn_baseline'] ?? null]);
+        }
+
         // Through the expense gate: the audited 'approve' transition. Approval is the moment
         // the receipt's values are confirmed — the gate teaches the parser from the capture
         // baseline vs the approved values, once (learnFromConfirmedExpense), and audits it.
@@ -102,7 +113,8 @@ class ExpenseApprovalService
      * "Already booked — file it" (Tim, 2026-10-26): a receipt dated in a filed year is the same purchase as an entry already
      * in the closed books, so approving it would book it again. This keeps the receipt and photo (set aside, linked to its bank
      * line like any rejected receipt), teaches the parser and Penny from the saved values exactly as an approval would, and
-     * posts NOTHING. Only for an open receipt dated before ExpenseGate::CLOSED_BEFORE.
+     * posts NOTHING. Only for an open receipt dated before ClosedBooks::before() (this business's closed date; none = nothing to file).
+     * $opts['traced'] = true when a bank line was actually traced (ClosedYearReceiptTrace): only then does the reason say "already in the books".
      * @return array ['success' => bool, 'message' => string]
      */
     public function fileAsBooked(int $expenseId, array $currentUser, array $opts = []): array
@@ -114,7 +126,8 @@ class ExpenseApprovalService
         if (!$e) throw new Exception('Expense not found');
         if (!in_array((string)$e['status'], ['draft', 'pending_approval'], true)) throw new Exception('Only a receipt that is still open can be filed this way');
         $date = substr((string)$e['expense_date'], 0, 10);
-        if ($date === '' || $date >= ExpenseGate::CLOSED_BEFORE) throw new Exception('This is only for a receipt dated in a year that is already filed');
+        $closedBefore = ClosedBooks::before($this->db);
+        if ($date === '' || !ClosedBooks::isClosed($closedBefore, $date)) throw new Exception('This is only for a receipt dated in a period that is closed');
         // Penny (ClosedYearReceiptTrace, id 0) files only a receipt whose one bank line she found; a person is checked as before.
         $byPenny = (int)$currentUser['id'] === 0 && ($currentUser['kind'] ?? '') === 'penny';
         if (!$byPenny && $this->selfApprovalBlocked((int)$e['created_by'], (int)$currentUser['id'])) throw new Exception('Cannot approve your own expense');
@@ -124,11 +137,10 @@ class ExpenseApprovalService
         // meantime is left alone, and only the request that really made the change teaches (a double-click teaches once).
         $res = $this->gate()->apply($expenseId, [
             'status' => 'rejected', 'approved_by' => $byPenny ? null : (int)$currentUser['id'], 'approved_at' => 'now',
-            'rejection_reason' => $byPenny ? 'Filed: ' . substr($date, 0, 4) . ' receipt traced to its bank line (already in the ' . substr($date, 0, 4) . ' books, not booked again)'
-                                           : 'Filed: already in the ' . substr($date, 0, 4) . ' books (not booked again)',
-        ], $actor, 'file_booked', ['transition' => 'reject', 'only_if' => function (array $b): bool {
+            'rejection_reason' => ClosedBooks::filedReason(!empty($opts['traced'])),
+        ], $actor, 'file_booked', ['transition' => 'reject', 'only_if' => function (array $b) use ($closedBefore): bool {
             return in_array((string)($b['status'] ?? ''), ['draft', 'pending_approval'], true)
-                && substr((string)($b['expense_date'] ?? ''), 0, 10) < ExpenseGate::CLOSED_BEFORE;
+                && ClosedBooks::isClosed($closedBefore, $b['expense_date'] ?? '');
         }]);
         if (!empty($res['noop'])) return ['success' => true, 'message' => 'Nothing to change: it was already dealt with'];
 
@@ -137,7 +149,7 @@ class ExpenseApprovalService
             require_once __DIR__ . '/ExpenseGateHooks.php';
             (new ExpenseGateHooks($this->db))->learnConfirmed($expenseId, $opts['learn_baseline'] ?? null, true);
         }
-        return ['success' => true, 'message' => 'Filed: kept with its photo, nothing booked again'];
+        return ['success' => true, 'message' => !empty($opts['traced']) ? 'Filed: kept with its photo, nothing booked again' : 'Filed for the record: kept with its photo, nothing was booked'];
     }
 
     /**
@@ -194,9 +206,12 @@ class ExpenseApprovalService
      * @param array $currentUser Must include 'id'.
      * @return array ['success' => true, 'approved' => int[], 'failed' => [['id' => int, 'error' => string], ...]]
      */
-    public function approveBatch(array $expenseIds, array $currentUser): array
+    public function approveBatch(array $expenseIds, array $currentUser, array $opts = []): array
     {
-        return $this->runBatch($expenseIds, fn(int $id) => $this->approve($id, $currentUser));
+        // $opts['file_ids'] = the ids the person confirmed "file it" for; any other closed-period id in the list is asked, not filed.
+        $confirmed = array_flip(array_map('intval', (array)($opts['file_ids'] ?? [])));
+        unset($opts['file_ids']);
+        return $this->runBatch($expenseIds, fn(int $id) => $this->approve($id, $currentUser, $opts + ['file_if_closed' => isset($confirmed[$id])]));
     }
 
     /**
@@ -236,7 +251,7 @@ class ExpenseApprovalService
                 $action($id);
                 $succeeded[] = $id;
             } catch (Throwable $e) {
-                $failed[] = ['id' => $id, 'error' => $e->getMessage()];
+                $failed[] = ['id' => $id, 'error' => $e->getMessage()] + ($e instanceof ClosedPeriodException ? ['code' => $e->errorCode()] : []);
             }
         }
 

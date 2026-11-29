@@ -48,6 +48,19 @@ All paths store the file in `media_assets` (`context_type='expense'`, served via
 Approved/forwarded expenses post to the ledger via
 `AccountingService::syncFromExpenses()` (run by the `sync-ledger` cron).
 
+## Photo reader — a vision model reads the photo first (2026-11-28, migrations 1462, 1463)
+
+Why: on 317 owner-approved receipts the rules reader got the total right 74% and the vendor name 56%; Haiku 5.5 reading the **photo** got 96% and 91% for about $0.0007 a receipt (`docs/plans/receipt-reader-bakeoff-2026-11-28.md`). No shadow mode: when switched on it is live, behind the kill switches. 
+
+- **Flow** (`ReceiptIntakeService::photoRead`): after the rules parse, `ReceiptPhotoReader` sends only the photo to the first-read model (`ops_settings.receipt_reader_model`: `claude-sonnet-5-5` default, `claude-haiku-5-5` or `claude-opus-5-5` allowed; accuracy over cost, about 1–1.5 cents a receipt) through `LlmGateway` (head `penny`, skill `receipt_photo_read`; kill switch `agents_kill_penny` / `agents_kill_all`; daily cap `llm_daily_cap_receipt_photo_read`, default 2000: a runaway guard, not a budget). Its header fields and items are laid over the rules parse; a field it leaves empty keeps the rules value. The rules parse is kept as `parsed.rules_read`. Printed name / GST number / phone go to the vendor matcher as extra text (never into the stored OCR text, which the rules replay uses). Nothing else is sent: no GPS, no client names.
+- **Cross-check** (`ReceiptReadCrossCheck`): subtotal + GST + PST = total (±3 cents). If the sums fail, or cannot be tested and the rules total disagrees, one `claude-opus-5-5` photo read (about $0.02) replaces Haiku's only if it passes the sums. Skipped when the first read already took over 15 s (the upload is waiting; iPhone gives up at 45 s).
+- **Switch:** ON for every business by default (Tim, 2026-11-28, "switch on for all"). `ops_settings.receipt_reader_engine = 'rules'` turns it off for that business (old reader only, nothing sent to the provider) — instant revert. Kill switches `agents_kill_penny` / `agents_kill_all` also stop it. Any failure (cap, kill switch, timeout, HEIC with no image block, bad JSON) keeps the rules parse and is stored as a failed read; the owner sees no error.
+- **Stored per photo:** `receipt_model_reads` (media_id, model, escalated, arith, flags, read_json, rules_json, cost, ms). Joined to the expense by `receipt_media_id`.
+- **Scorecard:** the nightly run (`ReceiptParserScoreService::run`, from `penny_prepare`) still re-parses stored OCR text (the rules reader's trend continues, plus vendor name) and now also scores the **stored live reads** against owner approvals into `receipt_parser_runs.live_*`. Penny's brief line shows the live reader's totals and vendor names against the old reader's fixed baseline (74.1% total, 56.5% vendor, 2026-11-28) once ten receipts have been read. Bias to remember: the owner sees the model's values on the review screen, so accepting without looking flatters the live score. The unbiased number is the fixed-corpus proof run: `php scripts/receipt-reader-candidates.php <corpus-v2.json> --label live-proof --mode live --model claude-haiku-5-5 --all --cap-usd 2`, then `scripts/receipt-reader-scoreboard.php <corpus> --candidate ~/.mowology-corpus/cand-live-proof.json` (spends real money; ask first).
+- **Capture time:** every upload path accepts `captured_at` (epoch s/ms or ISO-8601; `ReceiptIntakeRules::normalizeCapturedAt`) and stores it in `media_assets.captured_at`, so the at-purchase location test can use the shutter time instead of the upload time. Web sends the camera file's `lastModified`; iPhone sends the queue's shutter time; Android: owed.
+- **One snap:** iPhone receipts use only the own camera (steady gate, auto-shoot) or, when it is off, one plain system photo; Apple's document scanner step is gone for receipts. Long, narrow slips keep more length (3200 px, 3 MB) and a thin one is asked for again closer.
+- **Not done yet:** tiling a tall slip into overlapping crops for the model (untested); a retry read for a receipt whose first read timed out; learning a vendor's location from an at-purchase snap.
+
 ## Email-in flow
 
 1. **Forward** a vendor receipt/invoice (PDF or image attachment) to
@@ -125,7 +138,7 @@ recipients are set or any send fails, **nothing is deleted**.
 - **Audit:** one row per run in `receipt_archive_batches`.
 
 ### Config (ops_settings, `receipt_*` keys)
-`receipt_archive_enabled` (default on) · `receipt_archive_after_days` (90) ·
+`receipt_archive_enabled` (default OFF: a business turns it on by setting this row to 1; there is no settings screen for it yet) · `receipt_archive_after_days` (90) ·
 `receipt_archive_keep_thumb` (1) · `receipt_archive_max_zip_mb` (25) ·
 `receipt_export_email_owner` · `receipt_export_email_accountant` ·
 `receipt_accounting_email` (existing bookkeeping/QuickBooks inbox, reused as a recipient).

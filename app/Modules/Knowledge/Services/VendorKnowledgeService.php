@@ -35,6 +35,8 @@ final class VendorKnowledgeService
     private ?VendorKnowledgeStore $store = null;
     private CategoryTaxonomy $taxonomy;
     private string $mode;
+    /** @var array<string,bool> */
+    private array $columnCache = [];
 
     public function __construct(PDO $db)
     {
@@ -105,6 +107,120 @@ final class VendorKnowledgeService
     {
         try { return ($s = $this->store()) ? $s->resolve($identity) : null; }
         catch (Throwable $e) { error_log('kb resolve: ' . $e->getMessage()); return null; }
+    }
+
+    /** Type-ahead over the commons (shared/curated, identity only); [] when unavailable. */
+    public function search(string $q, int $limit = 8): array
+    {
+        try { return ($s = $this->store()) ? $s->search($q, $limit) : []; }
+        catch (Throwable $e) { error_log('kb search: ' . $e->getMessage()); return []; }
+    }
+
+    /**
+     * Pure: the local vendors row a commons vendor becomes. Identity and neutral defaults only: name, phone, domain, GST
+     * number, GST treatment, the bridged category. Never a fact about money, a job or another business.
+     * @return array{name:string, aliases:string, phone:?string, website:?string, gst_number:?string, gst_exempt:int, category_local:?string}
+     */
+    /** Pure: the first SHARED value of a fact; a candidate (one business's unconfirmed word) never names a new vendor. */
+    public static function sharedFact(array $kb, string $fact)
+    {
+        foreach ((array)($kb['facts'][$fact] ?? []) as $f) {
+            if (($f['status'] ?? '') === 'shared') return $f['value'] ?? null;
+        }
+        return null;
+    }
+
+    public static function adoptionRow(array $kb, ?string $categoryLocal): array
+    {
+        $name = trim((string)($kb['display_name'] ?? ''));
+        $d = VendorIdentity::phoneDigits($kb['phone_digits'] ?? null);
+        $tax = self::sharedFact($kb, 'tax_treatment');
+        return [
+            'name'           => $name,
+            'aliases'        => mb_strtolower($name),
+            'phone'          => $d === null ? null : sprintf('(%s) %s-%s', substr($d, 0, 3), substr($d, 3, 3), substr($d, 6)),
+            'website'        => VendorIdentity::domainOf($kb['domain'] ?? null),
+            'gst_number'     => !empty($kb['gst_number']) ? (string)$kb['gst_number'] : null,
+            'gst_exempt'     => !empty($tax['gst_exempt']) ? 1 : 0,
+            'category_local' => $categoryLocal,
+        ];
+    }
+
+    /**
+     * The owner chose a commons vendor in the type-ahead: make it a local vendor linked to the commons (once).
+     * Returns the local vendor id, or null when the commons vendor is not shared/curated or not reachable.
+     * @return array{vendor_id:int, created:bool}|null
+     */
+    public function adoptCommonsVendor(int $kbVendorId): ?array
+    {
+        try {
+            if ($kbVendorId <= 0 || !$this->hasColumn('vendors', 'kb_vendor_id') || !($s = $this->store())) return null;
+            if ($existing = $this->localVendorFor($kbVendorId)) return ['vendor_id' => $existing, 'created' => false];
+            $kb = $s->vendor($kbVendorId);
+            if (!$kb || (int)$kb['id'] !== $kbVendorId) return null;
+            $row = self::adoptionRow($kb, $this->taxonomy->toLocal(self::sharedFact($kb, 'category_default')['code'] ?? null));
+            if (strlen($row['name']) < 3 || !VendorIdentity::usableAlias($row['name'])) return null;
+            $identity = ['gst_number' => $row['gst_number'], 'name_key' => $kb['name_key'] ?? VendorIdentity::nameKey($row['name']), 'domain' => $kb['domain'] ?? null];
+            // The business already typed this vendor by hand: link that one rather than make a twin.
+            $same = $this->db->prepare("SELECT id FROM vendors WHERE LOWER(name) = LOWER(?) AND is_active = 1 AND kb_vendor_id IS NULL LIMIT 1");
+            $same->execute([$row['name']]);
+            $id = (int)$same->fetchColumn();
+            if ($id && $this->gstConflicts($id, (string)($row['gst_number'] ?? ''))) $id = 0;   // same words, different business number: not the same vendor
+            if ($id) {
+                $this->linkLocalVendor($id, $kbVendorId, $identity);
+                return ['vendor_id' => $id, 'created' => false];
+            }
+            // One adoption at a time per commons vendor: a double tap must not make two vendors.
+            $lock = 'adopt_kb_' . $kbVendorId;
+            $mysql = $this->db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+            $got = $mysql ? (int)$this->db->query("SELECT GET_LOCK(" . $this->db->quote($lock) . ", 5)")->fetchColumn() : 0;
+            if ($mysql && $got !== 1) return null;   // could not get the lock: refuse rather than risk a twin; the client may retry
+            try {
+                if ($again = $this->localVendorFor($kbVendorId)) return ['vendor_id' => $again, 'created' => false];
+                return $this->insertAdopted($row, $kbVendorId, $identity);
+            } finally {
+                if ($got) $this->db->query("SELECT RELEASE_LOCK(" . $this->db->quote($lock) . ")");
+            }
+        } catch (Throwable $e) {
+            error_log('kb adopt: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * adoptCommonsVendor() plus the local vendor row the clients need, in the shape both endpoints (session web and JWT app)
+     * return. Idempotent: a second call for the same commons vendor returns the same vendor, created = false.
+     * @return array{vendor_id:int, created:bool, vendor:?array}|null
+     */
+    public function adoptCommonsVendorForClient(int $kbVendorId): ?array
+    {
+        $r = $this->adoptCommonsVendor($kbVendorId);
+        if ($r === null) return null;
+        $s = $this->db->prepare("SELECT id, name, aliases, default_accounting_category, default_gbp_category FROM vendors WHERE id = ?");
+        $s->execute([$r['vendor_id']]);
+        return ['vendor_id' => $r['vendor_id'], 'created' => $r['created'], 'vendor' => $s->fetch(PDO::FETCH_ASSOC) ?: null];
+    }
+
+    private function gstConflicts(int $vendorId, string $kbGst): bool
+    {
+        if ($kbGst === '') return false;
+        $s = $this->db->prepare("SELECT gst_number FROM vendors WHERE id = ?");
+        $s->execute([$vendorId]);
+        $local = (string)$s->fetchColumn();
+        return $local !== '' && substr($local, 0, 9) !== substr($kbGst, 0, 9);
+    }
+
+    private function insertAdopted(array $row, int $kbVendorId, array $identity): array
+    {
+        $this->db->prepare("INSERT INTO vendors (name, aliases, default_accounting_category, phone, website, gst_exempt, is_active) VALUES (?,?,?,?,?,?,1)")
+            ->execute([$row['name'], $row['aliases'], $row['category_local'], $row['phone'], $row['website'], $row['gst_exempt']]);
+        $id = (int)$this->db->lastInsertId();
+        $this->linkLocalVendor($id, $kbVendorId, $identity);
+        if ($this->localVendorFor($kbVendorId) !== $id) {   // linkLocalVendor swallows its own failures: never leave an unlinked twin behind
+            $this->db->prepare("DELETE FROM vendors WHERE id = ?")->execute([$id]);
+            throw new RuntimeException('commons link did not stick');
+        }
+        return ['vendor_id' => $id, 'created' => true];
     }
 
     /** The local vendors.id linked to a commons vendor, if any. */
@@ -325,12 +441,16 @@ final class VendorKnowledgeService
 
     private function hasColumn(string $table, string $col): bool
     {
-        static $cache = [];
+        $cache = &$this->columnCache;   // per instance: a static keyed by connection id could outlive a closed connection
         $k = $table . '.' . $col;
         if (isset($cache[$k])) return $cache[$k];
         try {
             // No placeholder: MySQL rejects parameter markers in SHOW with native prepares, so this used to answer
             // "missing" for every column and the commons link (kb_vendor_id) never ran (found 2026-11-04).
+            if ($this->db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {   // the unit tests' database
+                foreach ($this->db->query("PRAGMA table_info(`{$table}`)")->fetchAll(PDO::FETCH_ASSOC) as $c) if ($c['name'] === $col) return $cache[$k] = true;
+                return $cache[$k] = false;
+            }
             return $cache[$k] = (bool)$this->db->query("SHOW COLUMNS FROM `{$table}` LIKE " . $this->db->quote($col))->fetch();
         } catch (Throwable $e) { return $cache[$k] = false; }
     }

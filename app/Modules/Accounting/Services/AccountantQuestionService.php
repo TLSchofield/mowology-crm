@@ -96,7 +96,7 @@ class AccountantQuestionService
         }
         if (abs($amount) < self::CENT) return null;
         $opening = null;
-        if ($ym === MonthCloseService::FIRST) {
+        if ($ym === (new MonthCloseService($this->db))->firstMonth()) {
             try {
                 require_once __DIR__ . '/LedgerService.php';
                 require_once __DIR__ . '/Fy2026OpeningService.php';

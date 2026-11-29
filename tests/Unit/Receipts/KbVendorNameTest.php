@@ -7,7 +7,7 @@ final class KbVendorNameTest extends TestCase
 {
     public function testCommonsNameWins(): void
     {
-        $this->assertSame('TRUSTED VENDOR', LocalVendorKnowledgeStore::creationName('garbled header', ['name' => ' Trusted Vendor ']));
+        $this->assertSame('Trusted Vendor', LocalVendorKnowledgeStore::creationName('garbled header', ['name' => ' Trusted Vendor ']));   // the commons' lettering is kept
     }
 
     public function testHintIsFallbackAndNormalised(): void

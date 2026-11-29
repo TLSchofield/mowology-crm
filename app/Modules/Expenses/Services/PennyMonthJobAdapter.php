@@ -251,16 +251,17 @@ class PennyMonthJobAdapter
             error_log('PennyMonthJobAdapter::withoutClosedYearReceipts: ' . $e->getMessage());
             return array_values(array_filter($lines, static fn($l) => empty($l['suggestion']['expense_id'])));   // unsure: leave receipt links to the card
         }
-        return array_values(array_filter($lines, static function ($l) use ($dates): bool {
+        $firstMonth = (new MonthCloseService($db))->firstMonth();
+        return array_values(array_filter($lines, static function ($l) use ($dates, $firstMonth): bool {
             $eid = (int)($l['suggestion']['expense_id'] ?? 0);
-            return $eid === 0 || !self::inClosedYear($dates[$eid] ?? '');
+            return $eid === 0 || !self::inClosedYear($dates[$eid] ?? '', $firstMonth);
         }));
     }
 
-    /** Pure: is this expense date before the ledger's first month (MonthCloseService::FIRST), or unknown? */
-    public static function inClosedYear(string $expenseDate): bool
+    /** Pure: is this expense date before the business's first ledger month (MonthCloseService::firstMonth()), or unknown? */
+    public static function inClosedYear(string $expenseDate, string $firstMonth): bool
     {
-        return !preg_match('/^\d{4}-\d{2}/', $expenseDate) || substr($expenseDate, 0, 7) < MonthCloseService::FIRST;
+        return !preg_match('/^\d{4}-\d{2}/', $expenseDate) || substr($expenseDate, 0, 7) < $firstMonth;
     }
 
     /** The months summary, kept CACHE_SECONDS in ops_settings: only what the rail and the blockers need. */
@@ -475,7 +476,7 @@ class PennyMonthJobAdapter
         } catch (Throwable $e) { /* read fresh */ }
         $missing = array_values(array_filter($lines, static fn($l) => !isset($have[(int)$l['id']])));
         if ($missing) {
-            foreach ((new BankLineEvidence($db))->forLines($missing, MonthCloseService::FIRST) as $id => $row) $have[(int)$id] = $row;
+            foreach ((new BankLineEvidence($db))->forLines($missing, (new MonthCloseService($db))->firstMonth()) as $id => $row) $have[(int)$id] = $row;
             try {
                 $db->prepare("INSERT INTO ops_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")
                    ->execute([$key, json_encode(['at' => time(), 'by' => $have])]);

@@ -192,7 +192,7 @@ session covering the same period and walk the running balance.
   Backfill = re-import the monthly PDFs (a statement with nothing new can be recorded on its own).
 - Same day: identical lines inside one statement are real (30 Mar 2026 7-Eleven −6.47 / +6.47 / −6.47);
   `orderLines()` drops a line as a copy only when an EARLIER import had at least as many. Breaks and possible
-  gaps in closed years (before `StatementCoverageService::OPEN_FROM`, or a later fully locked year) are summed
+  gaps in closed years (before the business's closed date (`ClosedBooks::openFrom()`), or a later fully locked year) are summed
   into one quiet line ("FY2025 (closed): …"), never listed as alarms.
 - **Rule:** "no lines" is not "not imported" — ask the statement what it printed.
 
@@ -463,8 +463,9 @@ Each rule below is now enforced in code; listed so a future change doesn't undo 
   4 sat in revenue ($1,181.55). Reversing alone is useless — the nightly sync re-posts reversed sources.
 - **Client prepayment = 2160 Customer Deposits**, not income; applying credit posts DR 2160 / CR AR
   (`ClientCreditService`). Roberge cheque #011 counted twice.
-- **No automatic posting dated before 2026** (`LedgerService::FY_START`): late 2025 records used to be
-  re-dated into 2026 on top of the opening. Tests building 2025 history use `allowingClosedYear()`.
+- **No automatic posting dated before the business's closed date** (`ClosedBooks::before()`, which replaced the constant
+  `LedgerService::FY_START` on 2026-11-27): late 2025 records used to be re-dated into 2026 on top of the opening. A business
+  with NO closed date refuses nothing. Tests building 2025 history use `allowingClosedYear()`.
 - **Journal posting joins an outer transaction** (`postEntry`, `reverseEntry`): reverse + change is
   all-or-nothing (receipt repost, delete, duplicate clean-up, account-map repost).
 - **Yardi email alone never pays an invoice** — the From header is forgeable and the host adds no
@@ -683,7 +684,7 @@ read, never a value; a re-read must be able to replace a value that cannot be tr
   Backfill = re-import the monthly PDFs (a statement with nothing new can be recorded on its own).
 - Same day: identical lines inside one statement are real (30 Mar 2026 7-Eleven −6.47 / +6.47 / −6.47);
   `orderLines()` drops a line as a copy only when an EARLIER import had at least as many. Breaks and possible
-  gaps in closed years (before `StatementCoverageService::OPEN_FROM`, or a later fully locked year) are summed
+  gaps in closed years (before the business's closed date (`ClosedBooks::openFrom()`), or a later fully locked year) are summed
   into one quiet line ("FY2025 (closed): …"), never listed as alarms.
 - **Rule:** "no lines" is not "not imported" — ask the statement what it printed.
 
@@ -945,3 +946,9 @@ A review screen that nags "PST is missing" for a vendor that never charges it (C
 ### Split PST and unbilled-contract cover (2026-11-16)
 - `ExpenseSplitService::allocate()`: a line the owner marked `pst_taxable=false` must never carry PST. Before, with no line marked true the printed-PST inference ran over every line, so the "off" line could still get PST. Explicit false removes the line from the inference.
 - `UnbilledVisitService::contractCovers()`: an active seasonal/annual/custom contract covers a visit with no invoice only when the visit is under a year old. Older visits with no invoice are `contract_gap`, whatever the contract's status today.
+
+### One closed date per business (2026-11-27)
+- **Where it lives:** `ClosedBooks::before($db)` (`app/Modules/Expenses/Services/ClosedBooks.php`) = the later of ops_settings `books_closed_before` and the day after a fully locked year (`accounting_periods`); null = nothing closed (a late filer books any year). Mowology's setting is written by the prod-run snippet `scripts/snippets/set-books-closed-before-mowology.php`, never by a migration (migrations reach every business).
+- **Every reader asks it:** the receipt gate, `ExpenseApprovalService::fileAsBooked`, `ClosedYearReceiptTrace`, `PennyReceiptJobAdapter`, the ledger's refusal (`LedgerService::closedBefore()`), `ReceiptBankCheck`, the web "File it" button (server flag `in_closed_period`). Month close and statement coverage start at the business's OWN first month (`ClosedBooks::openFrom()`), never a constant. A test (`ClosedBooksNoLiteralTest`) fails when a file outside the resolver carries the date.
+- **Never lift only the gate:** the ledger refuses too, and the nightly sync counts that refusal as an expected skip (receipt "approved", never booked, `errors: 0`). Proof for any change here: golden replay (`scripts/closed-books/build-proof.py golden`) identical on Mowology, and the fresh-tenant run (`... fresh`) posts a 2025-04-07 entry.
+- **Wording:** one function (`ClosedBooks::refusal()` / `filedReason()`); the refusal carries the JSON code `closed_period` so a phone can offer "File for the record". "Already in the books" is said only when a bank line was traced.

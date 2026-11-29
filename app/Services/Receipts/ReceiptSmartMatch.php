@@ -305,6 +305,12 @@ function matchVendorFromOcr(string $ocrLower, PDO $db): ?array
     }
     $ocrPhones = extractPhoneNumbers($ocrLower);
 
+    // ── This tenant's own vendor with the GST number printed on the paper: the business itself, decisive alone.
+    $gstHit = matchVendorByGstNumber($ocrLower, $db);
+    if ($gstHit !== null) {
+        return $gstHit;
+    }
+
     // ── The commons first: what the receipt itself prints (GST number, phone, domain) resolves
     //    to a canonical vendor shared across tenants; if this install has that vendor linked,
     //    that is the strongest evidence there is (95). Fails soft to the local matching below.
@@ -365,6 +371,38 @@ function matchVendorFromOcr(string $ocrLower, PDO $db): ?array
 }
 
 /**
+ * The active local vendor whose saved GST/HST number is the one printed on the receipt (compared on the 9-digit
+ * business number). Decisive alone (confidence 90), but only when exactly one vendor has that number and the
+ * numbers agree: a different number is a different business and never matches. Returns a matchVendorFromOcr()-shaped
+ * row, or null.
+ */
+function matchVendorByGstNumber(string $ocrLower, PDO $db): ?array
+{
+    try {
+        if (!class_exists('VendorIdentity')) require_once dirname(__DIR__, 2) . '/Modules/Knowledge/Services/VendorIdentity.php';
+        $gst = VendorIdentity::gstNumber($ocrLower);
+        if ($gst === null) return null;
+        $bn = substr($gst, 0, 9);
+        // Every business number the paper prints: a customer's and a supplier's number together decide nothing.
+        if (count(VendorIdentity::gstNumbers($ocrLower)) > 1) return null;
+        $rows = $db->query("SELECT id, name, aliases, default_accounting_category, default_gbp_category, phone, gst_exempt, pst_exempt, gst_number
+                            FROM vendors WHERE is_active = 1 AND gst_number IS NOT NULL AND gst_number <> ''")->fetchAll(PDO::FETCH_ASSOC);
+        $hits = [];
+        foreach ($rows as $r) {
+            // "123-456-789 RT0001", "123456789RT0001", "123456789": the first nine digits are the business number.
+            $digits = preg_replace('/\D+/', '', (string)$r['gst_number']);
+            if (strlen($digits) >= 9 && substr($digits, 0, 9) === $bn) $hits[] = $r;
+        }
+        if (count($hits) !== 1) return null;   // none, or two vendors share the number: leave it to the other evidence
+        $v = $hits[0];
+        unset($v['gst_number']);
+        return array_merge($v, ['confidence' => 90, 'reason' => 'GST number match: ' . $gst]);
+    } catch (Throwable $e) {
+        return null;   // no gst_number column here (older schema): the other matching decides
+    }
+}
+
+/**
  * Resolve the receipt through the vendor knowledge commons (app/Modules/Knowledge).
  * Returns a matchVendorFromOcr()-shaped row for a LINKED local vendor, or null.
  * A commons vendor with no local row is left to the caller (gateVendorAutoCreation
@@ -409,34 +447,63 @@ function kbResolveVendorFromOcr(string $ocrLower, array $ocrPhones, PDO $db): ?a
 
 /**
  * A trusted commons identity that may name a newly-created local vendor.
- * Creation deliberately uses GST alone: phone, domain, and OCR names are not
- * strong enough to turn a receipt header into a new local vendor.
+ * Creation is allowed on a GST number alone, or on a phone / web domain ONLY when the paper also prints the
+ * vendor's name (VendorIdentity::commonsMayNameVendor). A phone alone never creates: a phone learned from a
+ * misfiled receipt once sent every Lordco receipt to Costco (2026-11-06). Before 2026-11-27 only the GST door
+ * existed, so a vendor whose ticket prints no GST number (the City of Vancouver landfill) was never created from
+ * the commons for a new business: the tenant got the first line of the logo ("CITY OF") as a bare vendor.
  */
-function kbCommonsVendorForCreation(string $ocrText, PDO $db): ?array
+function kbCommonsVendorForCreation(string $ocrText, PDO $db, ?VendorKnowledgeService $service = null): ?array
 {
     try {
-        $gst = VendorIdentity::gstNumber(strtolower($ocrText));
-        if ($gst === null) return null;
+        $lower = strtolower($ocrText);
+        $gst = VendorIdentity::gstNumber($lower);
 
         $kbFile = APP_ROOT . '/Modules/Knowledge/Services/VendorKnowledgeService.php';
         if (!is_file($kbFile)) return null;
         require_once $kbFile;
 
-        // Same business number whether printed as 123456789 or 123456789RT0001: compare the 9-digit BN.
-        $bn = substr($gst, 0, 9);
-        $service = new VendorKnowledgeService($db);
-        $vendor = $service->resolve(['gst_number' => $bn]) ?: ($bn !== $gst ? $service->resolve(['gst_number' => $gst]) : null);
-        if (!$vendor || substr((string)($vendor['gst_number'] ?? ''), 0, 9) !== $bn) return null;
-        if (!in_array($vendor['status'] ?? '', ['shared', 'curated'], true)) return null;
+        $service = $service ?? new VendorKnowledgeService($db);
+        $vendor = null;
+        if ($gst !== null) {
+            // Same business number whether printed as 123456789 or 123456789RT0001: compare the 9-digit BN.
+            $bn = substr($gst, 0, 9);
+            $vendor = $service->resolve(['gst_number' => $bn]) ?: ($bn !== $gst ? $service->resolve(['gst_number' => $gst]) : null);
+            if ($vendor && substr((string)($vendor['gst_number'] ?? ''), 0, 9) !== $bn) $vendor = null;
+        }
+        if (!$vendor) {
+            if (!function_exists('extractPhoneNumbers')) require_once __DIR__ . '/ReceiptParser.php';
+            $phones = extractPhoneNumbers($lower);
+            $domain = preg_match('/\b(?:www\.)?([a-z0-9-]+\.(?:ca|com|net|org|co|io|shop))\b/', $lower, $m) ? VendorIdentity::domainOf($m[1]) : null;
+            // The same identity (so the same cached answer) kbResolveVendorFromOcr() asked the commons for.
+            $ident = array_filter(['phone_digits' => $phones[0] ?? null, 'domain' => $domain]);
+            if ($ident) $vendor = $service->resolve($ident);
+        }
+        // Nothing by number, phone or web: the paper's own header lines by name key or alias (the commons knows other spellings).
+        $byName = false;
+        if (!$vendor) {
+            $tried = 0;
+            foreach (preg_split('/\R/', $ocrText) as $line) {
+                $line = trim($line);
+                if ($line === '' || !VendorIdentity::plausibleName($line) || !VendorIdentity::usableAlias($line)) continue;
+                $key = VendorIdentity::nameKey($line);
+                if ($key === null || strlen($key) < 6) continue;
+                if (++$tried > 4) break;
+                if ($vendor = $service->resolve(['name_key' => $key])) { $byName = true; break; }
+            }
+        }
+        if (!$vendor || !VendorIdentity::commonsMayNameVendor($vendor, $lower, $gst, $byName)) return null;
+        $bn = substr((string)($vendor['gst_number'] ?? ''), 0, 9);
 
         $name = trim((string)($vendor['display_name'] ?? ''));
-        if (strlen($name) < 3 || ctype_digit($name) || !VendorIdentity::usableAlias($name)) return null;
 
-        $s = $db->prepare("SELECT id FROM vendors WHERE gst_number LIKE ? AND is_active = 1 LIMIT 1");
-        $s->execute([$bn . '%']);
-        if ($s->fetchColumn()) return null;
+        if ($bn !== '') {
+            $s = $db->prepare("SELECT id FROM vendors WHERE gst_number LIKE ? AND is_active = 1 LIMIT 1");
+            $s->execute([$bn . '%']);
+            if ($s->fetchColumn()) return null;
+        }
 
-        $hasKbVendorId = $db->query("SHOW COLUMNS FROM vendors LIKE 'kb_vendor_id'")->fetchColumn();
+        try { $db->query("SELECT kb_vendor_id FROM vendors WHERE 1 = 0"); $hasKbVendorId = true; } catch (Throwable $e) { $hasKbVendorId = false; }
         if ($hasKbVendorId) {
             $s = $db->prepare("SELECT id FROM vendors WHERE kb_vendor_id = ? AND is_active = 1 LIMIT 1");
             $s->execute([(int)$vendor['id']]);
@@ -444,10 +511,10 @@ function kbCommonsVendorForCreation(string $ocrText, PDO $db): ?array
         }
 
         return [
-            'name' => strtoupper($name),
+            'name' => $name,
             'kb_vendor_id' => (int)$vendor['id'],
             'identity' => [
-                'gst_number' => $gst,
+                'gst_number' => $vendor['gst_number'] ?? null,   // the commons vendor's own number, never the paper's
                 'phone_digits' => $vendor['phone_digits'] ?? null,
                 'domain' => $vendor['domain'] ?? null,
                 'name_key' => $vendor['name_key'] ?? VendorIdentity::nameKey($name),
@@ -457,6 +524,50 @@ function kbCommonsVendorForCreation(string $ocrText, PDO $db): ?array
         error_log('kbCommonsVendorForCreation: ' . $e->getMessage());
         return null;
     }
+}
+
+/**
+ * Nothing local matched: if the commons knows this vendor (by business number, phone, web address, or a header line's
+ * name or alias; shared or curated only, never a candidate, never against a different GST number on the paper), make
+ * the local vendor from it (name, aliases, GST number, phone, bridged category, tax treatment, commons link; one
+ * adoption at a time, an existing hand-typed twin is linked instead) and file the receipt under it. The commons is only
+ * read. Works for a brand-new business with no vendors, and when the header read gave no usable name.
+ * @return array the suggestions, with the vendor set when one was adopted (vendor_from_commons = true)
+ */
+function kbAdoptVendorIntoSuggestions(string $ocrText, PDO $db, array $suggestions, ?VendorKnowledgeService $service = null): array
+{
+    try {
+        $kbFile = APP_ROOT . '/Modules/Knowledge/Services/VendorKnowledgeService.php';
+        if (is_file($kbFile)) require_once $kbFile;
+        $kb = kbCommonsVendorForCreation($ocrText, $db, $service);
+        if ($kb === null || empty($kb['kb_vendor_id'])) return $suggestions;
+        $svc = $service ?? new VendorKnowledgeService($db);
+        $r = $svc->adoptCommonsVendor((int)$kb['kb_vendor_id']);
+        if ($r === null || empty($r['vendor_id'])) return $suggestions;
+        $s = $db->prepare("SELECT id, name, default_accounting_category, default_gbp_category, gst_exempt, pst_exempt FROM vendors WHERE id = ? AND is_active = 1");
+        $s->execute([(int)$r['vendor_id']]);
+        $v = $s->fetch(PDO::FETCH_ASSOC);
+        if (!$v) return $suggestions;
+        $suggestions['vendor_id'] = (int)$v['id'];
+        $suggestions['vendor_name'] = $v['name'];
+        $suggestions['vendor_confidence'] = 85;
+        $suggestions['vendor_gst_exempt'] = !empty($v['gst_exempt']);
+        $suggestions['vendor_pst_exempt'] = !empty($v['pst_exempt']);
+        $suggestions['vendor_from_commons'] = true;
+        $suggestions['vendor_auto_created'] = !empty($r['created']);
+        $suggestions['match_details'][] = 'Known from the shared vendor list: ' . $v['name'];
+        if (!empty($v['default_accounting_category']) && empty($suggestions['accounting_category'])) {
+            $suggestions['accounting_category'] = $v['default_accounting_category'];
+            $suggestions['category_confidence'] = 85;
+        }
+        if (!empty($v['default_gbp_category']) && empty($suggestions['gbp_category'])) {
+            $suggestions['gbp_category'] = $v['default_gbp_category'];
+            $suggestions['gbp_confidence'] = 85;
+        }
+    } catch (Throwable $e) {
+        error_log('kbAdoptVendorIntoSuggestions: ' . $e->getMessage());
+    }
+    return $suggestions;
 }
 
 /** Pick the trusted commons name when present, otherwise retain the OCR fallback. */
@@ -990,6 +1101,20 @@ function gateVendorAutoCreation(string $vendorHint, PDO $db, int $minConfidence 
     $vendorHint = trim($vendorHint);
     if (empty($vendorHint)) {
         return ['action' => 'skip', 'vendor' => null, 'similarity' => 0];
+    }
+    // Receipt boilerplate or a cut-off name ("TRANSACTION RECORD", "CITY OF") never makes or picks a vendor: "needs a vendor".
+    if (!class_exists('VendorIdentity')) require_once dirname(__DIR__, 2) . '/Modules/Knowledge/Services/VendorIdentity.php';
+    if (!VendorIdentity::plausibleName($vendorHint)) {
+        // Unless it is exactly an existing vendor's name (a real business called "Bill"): then it is that vendor.
+        try {
+            $ex = $db->prepare("SELECT id, name, aliases FROM vendors WHERE is_active = 1 AND LOWER(name) = ? LIMIT 1");
+            $ex->execute([strtolower($vendorHint)]);
+            $row = $ex->fetch(PDO::FETCH_ASSOC);
+            if ($row) return ['action' => 'match', 'vendor' => $row, 'similarity' => 100.0, 'reason' => 'Exact vendor name'];
+        } catch (\Throwable $e) {
+            // fall through to skip
+        }
+        return ['action' => 'skip', 'vendor' => null, 'similarity' => 0, 'reason' => 'Not a usable vendor name'];
     }
 
     $hintLower = strtolower($vendorHint);

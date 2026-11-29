@@ -116,4 +116,21 @@ final class PennyKnowledgeServiceTest extends TestCase
         self::assertSame('mastered', (new PennyKnowledgeService($db, 1))->items(10)[0]['stage']);
         self::assertSame('understood', (new PennyKnowledgeService($db, 2))->items(10)[0]['stage']);
     }
+
+    public function testAVendorKnownFromTheSharedListCountsBeforeItsFirstReceipt(): void
+    {
+        $db = new PDO('sqlite::memory:');
+        $db->exec('CREATE TABLE vendors (id INTEGER PRIMARY KEY, name TEXT, kb_vendor_id INT, is_active INT DEFAULT 1)');
+        $db->exec('CREATE TABLE expenses (id INTEGER PRIMARY KEY, vendor_id INT, created_at TEXT, approved_by INT)');
+        $db->exec("INSERT INTO vendors (id,name,kb_vendor_id) VALUES (1,'Shared One',6), (2,'Own Receipt',NULL), (3,'Typed, no receipt',NULL), (4,'Inactive shared',7)");
+        $db->exec("UPDATE vendors SET is_active = 0 WHERE id = 4");
+        $db->exec("INSERT INTO expenses (id,vendor_id,created_at,approved_by) VALUES (1,2,'2026-11-01 10:00:00',1)");
+        $items = array_values((new PennyKnowledgeService($db))->vendors());
+        $this->assertSame(['Shared One', 'Own Receipt'], array_column($items, 'label'));
+        $this->assertSame('shared', $items[0]['known_from']);
+        $this->assertNull($items[0]['discovered_at']);
+        $this->assertSame(0, $items[0]['evidence']['receipts_approved']);
+        $this->assertSame('recognized', $items[0]['stage']);
+        $this->assertSame('receipt', $items[1]['known_from']);
+    }
 }

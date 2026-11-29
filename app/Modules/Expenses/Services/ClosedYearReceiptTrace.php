@@ -17,6 +17,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ExpenseGate.php';
+require_once __DIR__ . '/ClosedBooks.php';
 
 final class ClosedYearReceiptTrace
 {
@@ -47,23 +48,24 @@ final class ClosedYearReceiptTrace
      * year and close to the receipt. Two lines at the same amount can be two purchases at one shop: a person decides
      * (review 2026-11-06). A line in the open year is not "already in the filed books", whatever its amount.
      * @param list<array{transaction_id:int, amount:float, date:string}> $candidates
+     * @param ?string $closedBefore ClosedBooks::before() (null = nothing closed, so no line is "in the closed period")
      */
-    public static function pick(array $candidates, float $total, string $receiptDate): ?array
+    public static function pick(array $candidates, float $total, string $receiptDate, ?string $closedBefore): ?array
     {
         $exact = array_values(array_filter($candidates, static fn($c) => abs(abs((float)($c['amount'] ?? 0)) - round($total, 2)) < 0.005));
         if (count($exact) !== 1) return null;
         $day = substr((string)($exact[0]['date'] ?? ''), 0, 10);
-        if ($day === '' || $day >= ExpenseGate::CLOSED_BEFORE) return null;
+        if (!ClosedBooks::isClosed($closedBefore, $day)) return null;
         $gap = abs(strtotime($day) - strtotime(substr($receiptDate, 0, 10))) / 86400;
         return $gap <= self::LINE_WINDOW_DAYS ? $exact[0] : null;
     }
 
     /** Pure: is this receipt one to trace — open, dated in a filed year, a real amount, paid from an account that has a bank line? */
-    public static function applies(array $row): bool
+    public static function applies(array $row, ?string $closedBefore): bool
     {
         $date = substr((string)($row['expense_date'] ?? ''), 0, 10);
         return in_array((string)($row['status'] ?? ''), ['draft', 'pending_approval'], true)
-            && $date !== '' && $date < ExpenseGate::CLOSED_BEFORE
+            && ClosedBooks::isClosed($closedBefore, $date)
             && (float)($row['total'] ?? 0) > 0
             && !in_array((string)($row['payment_method'] ?? ''), ['owner_paid', 'cash'], true);
     }
@@ -96,7 +98,7 @@ final class ClosedYearReceiptTrace
         $s = $this->db->prepare("SELECT id, status, expense_date, total, payment_method, created_by, created_at, vendor_id, vendor_name_raw, raw_ocr_json FROM expenses WHERE id = ?");
         $s->execute([$expenseId]);
         $row = $s->fetch(PDO::FETCH_ASSOC);
-        if (!$row || !self::applies($row)) return ['action' => 'not_closed_year'];
+        if (!$row || !self::applies($row, ClosedBooks::before($this->db))) return ['action' => 'not_closed_year'];
 
         $l = $this->db->prepare("SELECT 1 FROM accounting_transactions WHERE matched_expense_id = ? LIMIT 1");
         $l->execute([$expenseId]);
@@ -108,7 +110,7 @@ final class ClosedYearReceiptTrace
         if ($asked !== null) return ['action' => 'held'];
 
         $date = substr((string)$row['expense_date'], 0, 10);
-        $line = self::pick($this->bank()->candidateTransactionsForExpense($expenseId, 8), (float)$row['total'], $date);
+        $line = self::pick($this->bank()->candidateTransactionsForExpense($expenseId, 8), (float)$row['total'], $date, ClosedBooks::before($this->db));
         if ($line === null) return ['action' => 'no_line'];
 
         $doubts = self::doubts($date, $this->facts($row));
@@ -132,8 +134,9 @@ final class ClosedYearReceiptTrace
         $s = $this->db->prepare("SELECT id, status, expense_date, total, payment_method FROM expenses WHERE id = ?");
         $s->execute([$expenseId]);
         $row = $s->fetch(PDO::FETCH_ASSOC);
-        $line = $row && self::applies($row)
-            ? self::pick($this->bank()->candidateTransactionsForExpense($expenseId, 8), (float)$row['total'], substr((string)$row['expense_date'], 0, 10))
+        $closedBefore = ClosedBooks::before($this->db);
+        $line = $row && self::applies($row, $closedBefore)
+            ? self::pick($this->bank()->candidateTransactionsForExpense($expenseId, 8), (float)$row['total'], substr((string)$row['expense_date'], 0, 10), $closedBefore)
             : null;
         if ($line === null || (int)$line['transaction_id'] !== $lineId) {
             return ['ok' => false, 'stale' => true, 'message' => 'This receipt has changed since I asked, so I left it waiting.'];
@@ -189,7 +192,7 @@ final class ClosedYearReceiptTrace
         else $this->db->exec('SAVEPOINT closed_year_trace');   // inside a caller's transaction: undo only this step
         try {
             $this->bank()->attachExpenseMatch($lineId, $expenseId, $userId);
-            $filed = (new ExpenseApprovalService($this->db))->fileAsBooked($expenseId, $userId > 0 ? ['id' => $userId, 'kind' => 'user'] : ['id' => 0, 'kind' => 'penny']);
+            $filed = (new ExpenseApprovalService($this->db))->fileAsBooked($expenseId, $userId > 0 ? ['id' => $userId, 'kind' => 'user'] : ['id' => 0, 'kind' => 'penny'], ['traced' => true]);
             if (empty($filed['success']) || stripos((string)($filed['message'] ?? ''), 'nothing to change') !== false) {
                 throw new RuntimeException('It was already dealt with.');   // someone else filed or posted it: leave it as they did
             }

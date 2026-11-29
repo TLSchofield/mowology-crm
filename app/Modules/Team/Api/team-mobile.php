@@ -197,9 +197,10 @@ try {
             if ($mode === 'knowledge') {
                 $items = $knowledge->vendors();
                 $counts = ['recognized' => 0, 'identified' => 0, 'understood' => 0, 'mastered' => 0];
-                foreach ($items as $item) $counts[$item['stage']]++;
+                $knownFromShared = 0;
+                foreach ($items as $item) { $counts[$item['stage']]++; if (($item['known_from'] ?? '') === 'shared') $knownFromShared++; }
                 echo json_encode(['ok' => true, 'head' => 'penny', 'kind' => 'vendor', 'generated_at' => date('c'),
-                                  'thresholds' => PennyKnowledgeService::thresholds(), 'counts' => $counts, 'items' => $items]);
+                                  'thresholds' => PennyKnowledgeService::thresholds(), 'counts' => $counts, 'known_from_shared' => $knownFromShared, 'items' => $items]);
                 break;
             }
             $key = (string)($_GET['key'] ?? '');

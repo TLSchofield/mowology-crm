@@ -19,7 +19,7 @@ if (($user['role'] ?? '') !== 'admin') {
 $e = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 $error = null;
 $ready = $switches = $overview = $evals = [];
-$progress = $history = [];
+$progress = $history = $readerTrend = [];
 $detail = null;
 $view = (string)($_GET['view'] ?? '') === 'progress' ? 'progress' : 'heads';
 try {
@@ -29,6 +29,8 @@ try {
         try { $progressService->snapshot(); } catch (Throwable $ignored) { /* progress still reads without it */ }
         $progress = $progressService->weekly(12);
         $history = $progressService->history(28);
+        require_once APP_ROOT . '/Modules/Agents/Services/ReceiptReaderTrend.php';
+        $readerTrend = ReceiptReaderTrend::series(ReceiptReaderTrend::load(getDB(), 120));
     } else {
         require_once APP_ROOT . '/Modules/Agents/Services/AgentStudioService.php';
         $studio = new AgentStudioService(getDB());
@@ -101,6 +103,42 @@ $activePage = 'agents';
     <?php foreach ($progress['heads'] as $slug => $head): ?>
       <section class="card mw-hp-section" id="hp-<?= $e($slug) ?>">
         <div class="card-header mw-hp-person"><img src="/crm/img/heads/<?= $e($slug) ?>.jpg" alt="" width="40" height="40"><span><strong><?= $e($head['name']) ?></strong><small><?= $e($head['role']) ?></small></span></div>
+        <?php if ($slug === 'penny' && $readerTrend): $rt = $readerTrend; $W = 320; $H = 120; ?>
+        <div class="mw-rr">
+          <div class="mw-rr-head"><strong>Receipt reader accuracy</strong>
+            <small class="text-muted">Photo reader against the old reader, night by night, on receipts you approved. The dashed lines are where the old reader started (<?= $e(ReceiptReaderTrend::BASELINE_RECEIPTS) ?> receipts, <?= $e(date('M j', strtotime(ReceiptReaderTrend::BASELINE_DATE))) ?>).</small></div>
+          <?php if (count($rt['dates']) >= 1): ?>
+          <div class="mw-rr-charts">
+            <?php foreach ([['Totals right', 'rules_total', 'photo_total', ReceiptReaderTrend::BASELINE_TOTAL_PCT], ['Vendor names right', 'rules_vendor', 'photo_vendor', ReceiptReaderTrend::BASELINE_VENDOR_PCT]] as [$label, $rk, $pk, $base]): ?>
+            <figure class="mw-rr-fig">
+              <figcaption><?= $e($label) ?></figcaption>
+              <svg class="mw-rr-svg" viewBox="0 0 <?= $W ?> <?= $H ?>" role="img" aria-label="<?= $e($label) ?>, old reader and photo reader over time">
+                <line class="mw-rr-grid" x1="0" y1="<?= ReceiptReaderTrend::y(100, $H) ?>" x2="<?= $W ?>" y2="<?= ReceiptReaderTrend::y(100, $H) ?>"></line>
+                <line class="mw-rr-grid" x1="0" y1="<?= ReceiptReaderTrend::y(50, $H) ?>" x2="<?= $W ?>" y2="<?= ReceiptReaderTrend::y(50, $H) ?>"></line>
+                <line class="mw-rr-base" x1="0" y1="<?= ReceiptReaderTrend::y($base, $H) ?>" x2="<?= $W ?>" y2="<?= ReceiptReaderTrend::y($base, $H) ?>"></line>
+                <?php foreach (ReceiptReaderTrend::segments($rt[$rk], $W, $H) as $seg): ?><polyline class="mw-rr-line mw-rr-line--rules" points="<?= $e($seg) ?>"></polyline><?php endforeach; ?>
+                <?php foreach (ReceiptReaderTrend::segments($rt[$pk], $W, $H) as $seg): ?><polyline class="mw-rr-line mw-rr-line--photo" points="<?= $e($seg) ?>"></polyline><?php endforeach; ?>
+              </svg>
+              <?php $lastRules = null; $lastPhoto = null; foreach ($rt[$rk] as $v) if ($v !== null) $lastRules = $v; foreach ($rt[$pk] as $v) if ($v !== null) $lastPhoto = $v; ?>
+              <div class="mw-rr-legend"><span class="mw-rr-key mw-rr-key--photo"></span>Photo reader <?= $lastPhoto === null ? '—' : $e(number_format($lastPhoto, 1)) . '%' ?>
+                <span class="mw-rr-key mw-rr-key--rules"></span>Old reader <?= $lastRules === null ? '—' : $e(number_format($lastRules, 1)) . '%' ?></div>
+            </figure>
+            <?php endforeach; ?>
+          </div>
+          <div class="mw-rr-facts text-muted">
+            <?php if ($rt['photo_receipts'] > 0): ?>
+              Photo reader has read <?= $e(number_format($rt['photo_receipts'])) ?> approved receipts.
+              Cost per receipt <?= $e($rt['cost_per_receipt'] === null ? '—' : '$' . number_format((float)$rt['cost_per_receipt'], 4)) ?>.
+              Second look by the stronger model: <?= $e($rt['escalated_pct'] === null ? '—' : number_format((float)$rt['escalated_pct'], 1) . '%') ?> of receipts.
+              <?php if ($rt['failed'] > 0): ?>Reads that failed: <?= $e((string)$rt['failed']) ?>.<?php endif; ?>
+              <?php if ($rt['disagreements']): ?><br>Where the old reader disagreed: <?= $e(implode('; ', array_map(static fn($k, $n) => $k . ' (' . $n . ')', array_keys($rt['disagreements']), $rt['disagreements']))) ?>.<?php endif; ?>
+            <?php else: ?>
+              The photo reader has not read an approved receipt yet. Its line starts the night after the first one is approved. It is shown as soon as there is data; the old reader's line is its nightly score on all approved receipts.
+            <?php endif; ?>
+          </div>
+          <?php else: ?><div class="mw-hp-empty text-muted">No nightly scores yet.</div><?php endif; ?>
+        </div>
+        <?php endif; ?>
         <?php
           // Weeks before this head's records begin are left out rather than shown as 0 (firstActiveWeek).
           $from = HeadProgressService::firstActiveWeek($head['metrics']);

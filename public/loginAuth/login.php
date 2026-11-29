@@ -12,7 +12,7 @@ header('Pragma: no-cache');
 if (isLoggedIn()) {
     $u = getCurrentUser();
     header('Location: ' . (AccountantFence::isAccountantRole($u['role'] ?? '') ? AccountantFence::HOME
-        : (!empty($u['is_driver']) ? '/crm/driver-portal.php' : '/crm/app-launch.php')));
+        : (!empty($u['is_driver']) && (!function_exists('driverPortalAvailable') || driverPortalAvailable()) ? '/crm/driver-portal.php' : '/crm/app-launch.php')));
     exit();
 }
 

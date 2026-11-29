@@ -42,6 +42,7 @@ if (!defined('APP_ROOT')) {
 }
 require_once __DIR__ . '/ExpenseSplitService.php';
 require_once __DIR__ . '/ExpenseGateHooks.php';
+require_once __DIR__ . '/ClosedBooks.php';
 if (!function_exists('saveLineItems')) {
     require_once APP_ROOT . '/Services/Receipts/ExpenseLineItems.php';
 }
@@ -74,8 +75,8 @@ class ExpenseGate
     public const LESSON_SKIP_SOURCES = ['penny_card', 'bank_desk', 'bank_line', 'duplicates'];
     public const OPEN = ['draft', 'pending_approval'];
     public const POSTED = ['approved', 'forwarded'];
-    /** Receipts dated before this are in a filed, closed year (same date as LedgerService::FY_START — a test keeps them equal). */
-    public const CLOSED_BEFORE = '2026-01-01';
+    // The closed date is per business now: ClosedBooks::before($db) (setting books_closed_before + fully locked years).
+    // The old constant CLOSED_BEFORE was Mowology's own date; ClosedBooksNoLiteralTest keeps a date like it from coming back.
     /** The audited transition that may set each closed status. */
     // 'reopen': an approved receipt back to draft by its audited path (ReceiptBankCheck: no statement line for it, 2026-10-15).
     // 'unmerge': a merged duplicate (rejected "Duplicate of receipt #X") back to the waiting status it had — Split off / Undo
@@ -135,20 +136,21 @@ class ExpenseGate
      * a 2025-dated receipt into 2025, so approving one posted a NEW entry dated today (#18, Shell $150, 2025-05-14: a second copy of
      * an expense already in the filed 2025 books). Only a step that would put it in the books, or change what the books carry, is
      * refused: rejecting, re-opening and edits that leave the books alone (notes, lines) are fine. Pure.
+     * @param ?string $closedBefore ClosedBooks::before() for this business (null = nothing is closed, so nothing is refused)
      * @param array $before the receipt as saved ([] on create)  @param array $cols what the save sets  @param array $set the changed columns
      * @param bool $structure the save changes the split or its lines (those repost the receipt too — Codex review 2026-10-26)
      * @return ?string the reason to show, or null
      */
-    public static function closedYearProblem(array $before, array $cols, array $set, bool $create, bool $structure = false): ?string
+    public static function closedYearProblem(?string $closedBefore, array $before, array $cols, array $set, bool $create, bool $structure = false): ?string
     {
         $status = (string)($cols['status'] ?? $before['status'] ?? '');
         if (!in_array($status, self::POSTED, true)) return null;
         $date = substr((string)($cols['expense_date'] ?? $before['expense_date'] ?? ''), 0, 10);
-        if ($date === '' || $date >= self::CLOSED_BEFORE) return null;
+        if (!ClosedBooks::isClosed($closedBefore, $date)) return null;
         $wasPosted = !$create && in_array((string)($before['status'] ?? ''), self::POSTED, true);
         $booksChange = $create || !$wasPosted || $structure || (bool)array_intersect(array_keys($set), self::BOOKS);
         if (!$booksChange) return null;
-        return 'This receipt is dated ' . $date . ' — in a year that is already filed. It is the same purchase as an entry already in your 2025 books, and approving it would book it again today. Reject it and keep the photo, or ask your accountant.';
+        return ClosedBooks::refusal($date);
     }
 
     /**
@@ -237,8 +239,8 @@ class ExpenseGate
             return self::result((int)$expenseId, 'none', [], true);
         }
         // A receipt dated in a filed year never reaches the books (see closedYearProblem()); an explicit override exists for history builders.
-        if (!$delete && empty($opts['allow_closed_year']) && ($why = self::closedYearProblem($before, $cols, $set, $create, $linesChange || $splitChange))) {
-            throw new Exception($why);
+        if (!$delete && empty($opts['allow_closed_year']) && ($why = self::closedYearProblem(ClosedBooks::before($this->db), $before, $cols, $set, $create, $linesChange || $splitChange))) {
+            throw new ClosedPeriodException($why);
         }
         // GST that can't be right (owner, 2026-10-19: "surely if the gst is obviously wrong the receipt shouldnt
         // save"; #114, a $2.61 coffee read as $5.00 GST, failed the nightly posting for months). TaxCheck:
@@ -431,7 +433,7 @@ class ExpenseGate
         // learning above so the saved values teach first. Not from the filing itself (it is no longer open by then).
         if (!in_array($source, ['file_booked', 'file_undo'], true) && ($create || array_intersect($changed, ['total', 'expense_date', 'status', 'raw_ocr_json']))
             && in_array((string)($after['status'] ?? ''), ['draft', 'pending_approval'], true)
-            && substr((string)($after['expense_date'] ?? ''), 0, 10) !== '' && substr((string)($after['expense_date'] ?? ''), 0, 10) < self::CLOSED_BEFORE) {
+            && ClosedBooks::dateIsClosed($this->db, $after['expense_date'] ?? '')) {
             $this->hooks->closedYear($id);
         }
 
@@ -490,6 +492,11 @@ class ExpenseGate
             $this->hooks->learnConfirmed($id, isset($opts['learn_baseline']) && is_array($opts['learn_baseline']) ? $opts['learn_baseline'] : null);
             // Reconciliation: link it to its ONE exact bank / card line, so the nightly posting books the purchase once.
             $this->hooks->linkBank($id, $after);
+        }
+        // A posted receipt moved to another vendor: what it taught the old one goes back, the new one learns it.
+        if (!$create && !$nowConfirmed && in_array($after['status'] ?? '', self::POSTED, true) && in_array($before['status'] ?? '', self::POSTED, true)
+            && !empty($before['vendor_id']) && !empty($after['vendor_id']) && (int)$before['vendor_id'] !== (int)$after['vendor_id']) {
+            $this->hooks->vendorCorrected($id, (int)$before['vendor_id']);
         }
         // An owner's or manager's phone save is their confirmation: it teaches now, once (claimReceiptLearning).
         if (!$nowConfirmed && $create && !empty($opts['learn_now']) && ($after['status'] ?? '') === 'pending_approval') {

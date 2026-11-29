@@ -155,7 +155,7 @@ class MonthCloseListService
             };
             $cur = $pl($acct->getProfitLoss($ym . '-01', date('Y-m-t', strtotime($ym . '-01'))));
             $pm = date('Y-m', strtotime($ym . '-01 -1 month'));
-            $prior = $pm >= MonthCloseService::FIRST ? $pl($acct->getProfitLoss($pm . '-01', date('Y-m-t', strtotime($pm . '-01')))) : null;
+            $prior = $pm >= (new MonthCloseService($this->db))->firstMonth() ? $pl($acct->getProfitLoss($pm . '-01', date('Y-m-t', strtotime($pm . '-01')))) : null;
             return CloseNarrative::write($ym, $cur, $prior, $blockers);
         } catch (Throwable $e) {
             error_log('[MonthCloseList] narrative: ' . $e->getMessage());

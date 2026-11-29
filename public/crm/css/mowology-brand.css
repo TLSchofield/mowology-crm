@@ -41627,6 +41627,23 @@ body.mw-books {
 .mw-hp-card p { flex: 1 1 auto; margin: 8px 0; font-size: .85rem; line-height: 1.45; }
 .mw-hp-spark { width: 120px; height: 28px; margin: 4px 0 10px; overflow: visible; }
 .mw-hp-spark polyline { fill: none; stroke: var(--mw-green); stroke-width: 2; vector-effect: non-scaling-stroke; }
+/* Receipt reader accuracy panel (Agent Studio › Progress, Penny): two small SVG line charts, same idiom as .mw-hp-spark */
+.mw-rr { padding: 16px; border-bottom: 1px solid var(--mw-ink-200); }
+.mw-rr-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
+.mw-rr-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.mw-rr-fig { margin: 0; min-width: 0; }
+.mw-rr-fig figcaption { font-size: .8rem; font-weight: 600; margin-bottom: 4px; }
+.mw-rr-svg { width: 100%; height: auto; overflow: visible; background: var(--mw-ink-0); border: 1px solid var(--mw-ink-200); border-radius: 6px; }
+.mw-rr-grid { stroke: var(--mw-ink-200); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.mw-rr-base { stroke: var(--mw-ink-400); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.mw-rr-line { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.mw-rr-line--photo { stroke: var(--mw-green); }
+.mw-rr-line--rules { stroke: var(--mw-ink-500); }
+.mw-rr-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; font-size: .78rem; }
+.mw-rr-key { display: inline-block; width: 14px; height: 3px; margin-right: 4px; vertical-align: middle; }
+.mw-rr-key--photo { background: var(--mw-green); }
+.mw-rr-key--rules { background: var(--mw-ink-500); }
+.mw-rr-facts { margin-top: 10px; font-size: .8rem; line-height: 1.5; }
 .mw-hp-section { scroll-margin-top: 16px; }
 .mw-hp-section .card-header { background: var(--mw-light); }
 .mw-hp-table { min-width: max-content; }
