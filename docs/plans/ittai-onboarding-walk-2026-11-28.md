@@ -42,3 +42,10 @@ Finish the unwalked parts above; reset tablet font_scale to 1.0; Tim-To-Do updat
 21. Offline: restart offline keeps the pending receipt, "No signal" banner and copy are clear (good). After the network returned the banner stayed until Refresh was tapped (about 35 s tested). Refresh on reconnect.
 22. Text scale 1.3: no clipping seen on any screen walked (sign-up through Add). Not walked at 1.3: review screen long fields, Money.
 Tablet font_scale reset to 1.0.
+
+## Round 1 re-check on merged build (receipts 466ac58 + onboarding e60b195; onboarding's uncommitted sign-up/welcome work NOT in it)
+Verified on the tablet: camera picture now ends above the control bar and the whole long slip is inside the frame (green outline); "them" only when both taxes unread; duplicate warning appears with Discard / Keep both; Retake then Close keeps the draft; the kept receipt from before was sent once the network returned and shows in the list as Pending / Check.
+23. Cancelled Retake returns to Review with the skeleton again (re-reads the receipt, about 25 s) although nothing changed. Keep the read already on screen.
+24. Duplicate banner says "you already filed" while the first one is still Pending. Say "a receipt you already added".
+25. Total 49.28 against subtotal 49.25 with no taxes read stays amber and cues "Check the total, above", good; the reader still returns 49.28 for a 49.25 slip (reader work, faint print).
+Camera opened and auto-shot straight away with receipt_auto_shoot on: fine on samtest, check the first-use tip does not say "tap the button" when the camera shoots by itself.
