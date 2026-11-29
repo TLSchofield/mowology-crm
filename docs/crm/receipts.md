@@ -714,3 +714,11 @@ of the last 24 h of `charlie_alerts` (what `CharlieUrgentService` already decide
 line — a "+N" for further alerts, and a face chip for each head whose ready state is approval or blocked. The one
 search is top right beside Clock In and Receipt; the sidebar search box is gone. A head click opens her first page
 (Penny → Invoices) with her job strip ready; her card is pinned there.
+
+## Snap an invoice (2026-11-29)
+Penny reads an invoice the owner already has (a supplier's, or one they issued) and proposes services for the Services list.
+`InvoiceReader` (Sonnet; `ops_settings.invoice_reader_model` to change) reads 1-6 photo/PDF pages; `InvoiceLearnService` stores one
+pending row in `invoice_learn_batches` (migration 1464; pages in the deny-all `uploads/invoice-learn` folder; `client_key` makes a
+retried upload one row) and, on confirm, adds only the kept rows through `ProductQuickAddService`. It never creates an invoice, a
+payment or income. API `POST/GET /api/expenses/invoice-learn` (JWT, `billing.edit`). Android: Add > Snap an invoice. Owed: iPhone,
+a web "From your invoices" page, the emailed-invoice route, unit inference, and a check on photographed paper invoices.

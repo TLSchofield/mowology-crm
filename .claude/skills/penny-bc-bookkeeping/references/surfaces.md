@@ -54,3 +54,5 @@ teaches the shared aliases and a Penny lesson. Never creates a catalogue product
 category + doubts, GST, photo), vendor-grouped; tick what you checked → Approve checked. Duplicates keeper-first (green =
 in the books); merge copies into it. API `/crm/api/receipt-review.php` (`mode` approve | merge | not_dupe).
 
+
+**Snap an invoice (2026-11-29).** Android: Add > Snap an invoice (office accounts) captures with the system camera or picker (photo or PDF, up to 6 pages), queues offline, and reviews proposals with Keep/Skip. iPhone and web: owed — same `/api/expenses/invoice-learn` endpoint (upload, list, confirm, discard); the iPhone needs capture, an upload queue, a review screen and the Add-fan item.
