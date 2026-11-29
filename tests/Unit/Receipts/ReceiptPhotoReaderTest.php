@@ -13,7 +13,7 @@ require_once dirname(__DIR__, 3) . '/app/Modules/ChiefOfStaff/Services/PennyBrie
 final class ReceiptPhotoReaderTest extends TestCase
 {
     /** Words an owner must never read in anything Penny shows: there is one Penny; no readers, no second check, no engines. */
-    private const BANNED = '/\\b(old|second|rules?|models?|readers?|engines?|opus|sonnet|haiku|claude)\\b/i';
+    private const BANNED = '/\\b(old|second|check read|rules?|models?|readers?|engines?|opus|sonnet|haiku|claude)\\b/i';
     private const BLOCK = ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => 'image/jpeg', 'data' => 'AAAA']];
 
     private function reply(array $fields, int $in = 1500, int $out = 700): array
@@ -149,7 +149,8 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('2.35', $o2['gst']);
         $this->assertFalse($o2['taxes_unread']);
         $this->assertSame(['TAXES_NOT_READ'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['taxes_not_read']]));
-        $this->assertSame(['TOTAL_CHECK', 'DATE_CHECK'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['rules_total_differs', 'date_differs']]));
+        $this->assertSame([], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['rules_total_differs', 'date_differs']]), 'a disagreement alone raises nothing');
+        $this->assertSame(['TOTAL_CHECK', 'DATE_CHECK'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => ['sums_do_not_add_up', 'no_date']]));
         $this->assertSame([], ReceiptCaptureService::readerFlagCodes([]));
     }
 
@@ -223,17 +224,6 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame(['right' => 1, 'of' => 2], $s['vendor']);
     }
 
-    public function testBriefLineWaitsForTenReadsThenShowsTheBaseline(): void
-    {
-        $this->assertSame('', PennyBriefAdapter::liveReaderLine(['live_receipts' => 9, 'live_total_of' => 9, 'live_total_right' => 9]));
-        $line = PennyBriefAdapter::liveReaderLine(['live_receipts' => 20, 'live_total_of' => 20, 'live_total_right' => 19, 'live_vendor_of' => 20, 'live_vendor_right' => 18, 'live_failed' => 1]);
-        $this->assertStringContainsString('95.0%', $line);
-        $this->assertStringContainsString('was 74.1% before', $line);
-        $this->assertDoesNotMatchRegularExpression(self::BANNED, $line);
-        $this->assertStringContainsString('90.0%', $line);
-        $this->assertStringContainsString('1 could not be read', $line);
-    }
-
     public function testTabletSlipRulesReadTaxLineAsTotal(): void
     {
         // Southlands slip, 2026-11-28: paper total 76.16 (68.00 + GST 3.40 + PST 4.76); the rules reader said 3.40.
@@ -245,9 +235,7 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('rules read a tax line as total', $c['rules_kind']);
         $this->assertContains('date_differs', $c['flags']);
         $notes = ReceiptReadCrossCheck::notes($f, ['total' => '3.40', 'date' => date('Y-m-d')], $c);
-        $this->assertStringNotContainsString('$3.40', $notes[0], 'the other reader\'s number is never shown to the owner');
-        $this->assertSame('Check the date. Penny read 9 Apr 2025.', $notes[1]);
-        $this->assertSame('Check the total. Penny read $76.16.', $notes[0]);
+        $this->assertSame([], $notes, 'sums add up: the photo read is trusted silently, the disagreement is only stored');
         $this->assertFalse(ReceiptReadCrossCheck::shouldEscalate($f, $c), 'sums add up: the model read stands, the owner is told');
     }
 
@@ -425,10 +413,35 @@ final class ReceiptPhotoReaderTest extends TestCase
         foreach ($cases as [$f, $rules]) {
             $texts = array_merge($texts, ReceiptReadCrossCheck::notes($f, $rules, ReceiptReadCrossCheck::check($f, $rules)));
         }
-        $this->assertGreaterThanOrEqual(8, count($texts));
+        $this->assertGreaterThanOrEqual(6, count($texts));
         foreach ($texts as $t) {
             $this->assertDoesNotMatchRegularExpression(self::BANNED, $t, 'owner-facing text must not mention readers or engines: ' . $t);
-            $this->assertStringStartsWith('Check the ', $t);
         }
+    }
+
+    public function testGuardFailureTextAndNoBriefLineForOwners(): void
+    {
+        $f = $this->good(['subtotal' => 3.40, 'gst' => 3.40, 'pst' => 0.0, 'total' => 3.40, 'items' => []]);
+        $notes = ReceiptReadCrossCheck::notes($f, [], ReceiptReadCrossCheck::check($f, []));
+        $this->assertSame('Check the total. Penny read $3.40, but it does not fit the other amounts on the receipt.', $notes[0]);
+        $this->assertFalse(method_exists('PennyBriefAdapter', 'liveReaderLine'), 'no accuracy line in the owner-facing brief: it lives on the admin panel only');
+    }
+
+    public function testTabletFalseAlarmPhotoSumsAddUpIsTrustedSilently(): void
+    {
+        // samtest, 2026-11-28: 44.00 + 2.20 + 3.08 = 49.28; the other reader said 49.25 and the date differed. No amber.
+        $f = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 49.28, 'date' => '2025-04-13', 'items' => []]);
+        $rules = ['total' => '49.25', 'date' => '2025-04-15'];
+        $c = ReceiptReadCrossCheck::check($f, $rules);
+        $this->assertSame('ok', $c['arith']);
+        $this->assertContains('rules_total_differs', $c['flags'], 'stored for the scorecard');
+        $this->assertContains('date_differs', $c['flags']);
+        $this->assertSame([], ReceiptReadCrossCheck::notes($f, $rules, $c));
+        $this->assertSame([], ReceiptCaptureService::readerFlagCodes(['reader_flags' => $c['flags']]));
+        $this->assertFalse(ReceiptReadCrossCheck::shouldEscalate($f, $c));
+        // but sums that do not add up still raise it
+        $bad = $this->good(['subtotal' => 44.0, 'gst' => 2.20, 'pst' => 3.08, 'total' => 59.28, 'items' => []]);
+        $cb = ReceiptReadCrossCheck::check($bad, $rules);
+        $this->assertSame(['Check the total. Penny read $59.28, but it does not fit the other amounts on the receipt.'], ReceiptReadCrossCheck::notes($bad, $rules, $cb));
     }
 }
