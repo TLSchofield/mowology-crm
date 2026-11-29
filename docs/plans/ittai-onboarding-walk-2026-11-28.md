@@ -130,3 +130,9 @@ Works: single dark X (Von Restorff); reach order, six items in one column, no su
 72. Never motion alone: filled indigo circle plus a soft ring; pulse three times then rest as a static fill until the step is done; no pulse under reduced motion. (Selective Attention)
 73. One pulse at a time on screen: no tip bubble or Kaname ring pulses while the fan pulses. (Cognitive load)
 74. Decided by Tim 2026-11-29: the Add fan's next-step item is a filled indigo circle with a white glyph and a soft gold pulse ring (decoration only; the fill carries the state). Supersedes the indigo ring in 72. Any hint label sits clear of the icon it points at.
+
+## Round 8: installed merge 8131c82 (receipts through e1f6ff9), 2026-11-29 on the tablet
+Verified on device: findings 54-57 on the Receipts list. Both Southlands rows show one label "Needs your check ›" (no separate Pending pill), an amber "May be a copy" mark, and "Select" sits in the header (no one-item menu). Back from a camera draft asks Keep for later / Discard, and Discard returned to the list cleanly.
+Still seen on this build (fixed in e64b7ed, not yet in the build): the failed-read screen breaks "View", "Rotate", "Retake" mid-word in the narrow photo column.
+75. Opening the app on Receipts and tapping near the camera button auto-shot a dark photo and opened a junk draft on Review within seconds, with nothing in frame. Auto-shoot should not fire on a black or featureless frame. (Postel, error prevention)
+Not yet seen: the onboarding session's Add fan, Penny banner/page, tab icons (not pushed).
