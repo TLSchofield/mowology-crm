@@ -361,7 +361,7 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertSame('claude-opus-5-5', $seen[1][0], 'thin slip: Opus even though the sums were fine');
         $this->assertGreaterThanOrEqual(4, $seen[0][1], 'whole photo + at least two tiles + the instruction');
         $this->assertTrue($r['escalated']);
-        $this->assertSame('claude-opus-5-5', $r['model']);
+        $this->assertSame('claude-sonnet-5-5', $r['model'], 'Opus read it too, but both agree with the old reader, so the first read stands');
     }
 
     public function testTilesCoverAVeryLongSlipEndToEnd(): void
@@ -387,5 +387,26 @@ final class ReceiptPhotoReaderTest extends TestCase
         $this->assertTrue($r['escalated']);
         $this->assertSame(100.0, $r['fields']['total'], 'the untestable second read must not replace a validated first read');
         $this->assertSame('claude-sonnet-5-5', $r['model']);
+    }
+
+    public function testOneUnreadTaxMakesTheSumsUntestableAndEscalates(): void
+    {
+        $f = $this->good(['subtotal' => 100.0, 'gst' => 5.0, 'pst' => null, 'total' => 105.0, 'items' => []]);
+        $c = ReceiptReadCrossCheck::check($f, []);
+        $this->assertSame('untestable', $c['arith']);
+        $this->assertContains('taxes_not_read', $c['flags']);
+        $this->assertTrue(ReceiptReadCrossCheck::shouldEscalate($f, $c));
+        $this->assertSame(['TAXES_NOT_READ'], ReceiptCaptureService::readerFlagCodes(['reader_flags' => $c['flags']]));
+    }
+
+    public function testThinSlipKeepsAFirstReadTheOldReaderBacks(): void
+    {
+        $tall = $this->tallJpeg(700, 2600);
+        $first = $this->good(['subtotal' => 100.0, 'gst' => 5.0, 'pst' => 0.0, 'total' => 105.0, 'items' => []]);
+        $second = $this->good(['subtotal' => 200.0, 'gst' => 10.0, 'pst' => 0.0, 'total' => 210.0, 'items' => []]);
+        $r = ReceiptReadCrossCheck::readChecked($tall, null, ['total' => '105.00', 'date' => $first['date']], ['transport' => fn(array $b) => $this->reply($b['model'] === 'claude-opus-5-5' ? $second : $first)]);
+        unlink($tall);
+        $this->assertTrue($r['escalated']);
+        $this->assertSame(105.0, $r['fields']['total'], 'first read and old reader agree: a contradicting second read does not replace it');
     }
 }

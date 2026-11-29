@@ -34,14 +34,15 @@ final class ReceiptReadCrossCheck
         $gst = (float)($fields['gst'] ?? 0);
         $pst = (float)($fields['pst'] ?? 0);
         $arith = 'untestable';
-        if ($t !== null && $s !== null) {
+        // An unread tax is not zero: with either tax unread the sums cannot be tested.
+        if ($t !== null && $s !== null && ($fields['gst'] ?? null) !== null && ($fields['pst'] ?? null) !== null) {
             $arith = abs((float)$s + $gst + $pst - (float)$t) <= self::TOLERANCE ? 'ok' : 'fail';
         }
         if ($arith === 'fail') $flags[] = 'sums_do_not_add_up';
         if ($t === null) $flags[] = 'no_total';
         // Unread, not zero: the sums cannot be checked without them.
         if ($t !== null && $s === null) $flags[] = 'subtotal_not_read';
-        if ($t !== null && ($fields['gst'] ?? null) === null && ($fields['pst'] ?? null) === null) $flags[] = 'taxes_not_read';
+        if ($t !== null && (($fields['gst'] ?? null) === null || ($fields['pst'] ?? null) === null)) $flags[] = 'taxes_not_read';
         // The receipt is a small part of the photo (a thin slip lying in a wide shot): the header digits are few pixels.
         if (($fields['receipt_width_share'] ?? null) !== null && (float)$fields['receipt_width_share'] < 0.4) $flags[] = 'receipt_small_in_photo';
 
@@ -172,10 +173,10 @@ final class ReceiptReadCrossCheck
         $filled = static fn(array $f): int => (int)(($f['subtotal'] ?? null) !== null) + (int)(($f['gst'] ?? null) !== null) + (int)(($f['pst'] ?? null) !== null);
         $totalsAgree = ($r['fields']['total'] ?? null) !== null && ($second['fields']['total'] ?? null) !== null
             && abs((float)$r['fields']['total'] - (float)$second['fields']['total']) <= 0.011;
-        // The second (stronger) read replaces the first when: its own sums add up and the first's did not (or the slip is thin);
+        // The second (stronger) read replaces the first when: its own sums add up and the first's did not (or the slip is thin and the old reader did not back the first read);
         // or the first had no total; or the totals agree and it read more of the subtotal / taxes. A worse or untestable
         // second read never displaces a first read whose sums passed.
-        $useSecond = (!$guards2 && $check2['arith'] === 'ok' && ($thin || !$firstClean))
+        $useSecond = (!$guards2 && $check2['arith'] === 'ok' && (!$firstClean || ($thin && ($check['rules_total'] ?? '') !== 'agree')))
             || (($r['fields']['total'] ?? null) === null && ($second['fields']['total'] ?? null) !== null && !$guards2)
             || (!$guards2 && !$firstClean && $totalsAgree && $filled($second['fields']) > $filled($r['fields']));
         if ($useSecond) {
