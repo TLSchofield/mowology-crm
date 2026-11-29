@@ -376,6 +376,8 @@ require_once __DIR__ . '/../app/Modules/Expenses/Services/LineItemBackfillServic
 require_once __DIR__ . '/../app/Modules/Expenses/Services/PennyReadService.php';   // Penny's read on the receipt screens (2026-10-13)
 require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptTrailService.php';
 require_once __DIR__ . '/../app/Modules/Expenses/Services/PennyQuestionService.php';
+require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptPaymentHabits.php';
+require_once __DIR__ . '/../app/Modules/Settings/Services/CompanyDetailsService.php';
 require_once __DIR__ . '/../app/Modules/Expenses/Services/PennyBadgeService.php';
 require_once __DIR__ . '/../app/Modules/Expenses/Services/PennyBrainService.php';
 require_once __DIR__ . '/../app/Modules/Expenses/Services/PennySelfAuditService.php';
@@ -667,6 +669,7 @@ require_once __DIR__ . '/../app/Modules/Ledger/Services/LockExceptionService.php
 require_once __DIR__ . '/../app/Modules/Ledger/Services/AccountantInviteService.php';
 require_once __DIR__ . '/../app/Modules/Ledger/Services/LedgerExport.php';
 require_once __DIR__ . '/../app/Modules/Ledger/Services/FiscalYear.php';
+require_once __DIR__ . '/../app/Modules/Ledger/Services/AccountantExport.php';
 require_once __DIR__ . '/../app/Modules/Ledger/Services/LedgerSite.php';
 // Ledger step 2: comparative TB, GL, QBO journal, XLSX writer
 require_once __DIR__ . '/../app/Services/Spreadsheet/XlsxWriter.php';
@@ -702,6 +705,7 @@ require_once __DIR__ . '/../app/Modules/QuickBooks/Services/QboSyncService.php';
 require_once __DIR__ . '/../app/Modules/QuickBooks/Services/QboExpenseSyncService.php';
 require_once __DIR__ . '/../app/Modules/QuickBooks/Services/QboAutoSetupService.php';
 require_once __DIR__ . '/../app/Modules/QuickBooks/Services/QboClientPayService.php';
+require_once __DIR__ . '/../app/Modules/Expenses/Services/OwnerQuestionService.php';
 require_once __DIR__ . '/../app/Modules/Onboarding/Services/OnboardingService.php';
 require_once __DIR__ . '/../app/Modules/Onboarding/Services/OnboardingApiPresenter.php';
 require_once __DIR__ . '/../app/Modules/Onboarding/Services/OnboardingStepService.php';

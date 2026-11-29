@@ -50,8 +50,8 @@ class LlmGatewayTest extends TestCase
         $this->assertSame('ok', $r['outcome']);
         $this->assertSame(1, $r['attempts']);
         $this->assertSame('Hello', LlmGateway::text($r['body']));
-        // 1000 in * $3/M + 200 out * $15/M = 0.003 + 0.003
-        $this->assertEqualsWithDelta(0.006, $r['cost_usd'], 1e-9);
+        // 1000 in * $2/M + 200 out * $10/M = 0.002 + 0.002
+        $this->assertEqualsWithDelta(0.004, $r['cost_usd'], 1e-9);
         $row = $this->db->query("SELECT * FROM llm_calls")->fetch(PDO::FETCH_ASSOC);
         $this->assertSame('charlie', $row['head']);
         $this->assertSame('ask', $row['skill']);
@@ -64,8 +64,8 @@ class LlmGatewayTest extends TestCase
         $r = LlmGateway::send(['model' => 'claude-sonnet-5-5'], $this->ctx(fn() => self::ok([
             'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_input_tokens' => 1000000, 'cache_creation_input_tokens' => 1000000,
         ])));
-        // read 0.1 * $3 + write 1.25 * $3 = 0.30 + 3.75
-        $this->assertEqualsWithDelta(4.05, $r['cost_usd'], 1e-9);
+        // read 0.1 * $2 + write 1.25 * $2 = 0.20 + 2.50
+        $this->assertEqualsWithDelta(2.7, $r['cost_usd'], 1e-9);
     }
 
     public function testRetriesOnceOnOverloadThenSucceeds(): void

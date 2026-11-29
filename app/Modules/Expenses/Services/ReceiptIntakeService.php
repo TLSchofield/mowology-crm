@@ -83,6 +83,45 @@ class ReceiptIntakeService
         return $currentHourCount >= self::RATE_LIMIT_PER_HOUR;
     }
 
+    /** This business has been charged GST by this vendor before (an approved expense with GST on it). */
+    private function vendorNormallyTaxed(int $vendorId): bool
+    {
+        try {
+            $st = $this->db->prepare("SELECT COUNT(*) FROM expenses WHERE vendor_id = ? AND gst_amount > 0 AND status IN ('approved','forwarded')");
+            $st->execute([$vendorId]);
+            return (int)$st->fetchColumn() >= 1;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * The photo reader (docs/plans/receipt-reader-bakeoff-2026-11-28.md): a vision model reads the photo, the free
+     * checks run, one stronger read happens only when the sums fail, and the read is stored for the nightly scorecard.
+     * Returns null when the old reader is switched back on (ops_settings receipt_reader_engine = rules) or the read failed;
+     * the caller then keeps the rules parse untouched. Never throws.
+     *
+     * @return array{parsed:array, identity:string}|null
+     */
+    private function photoRead(string $filePath, int $mediaId, array $rulesParsed): ?array
+    {
+        try {
+            if (ReceiptPhotoReader::engine($this->db) !== 'model') return null;
+            $abs = is_file($filePath) ? $filePath : '';
+            $r = ReceiptReadCrossCheck::readChecked($abs, $this->db, $rulesParsed);
+            ReceiptModelReadStore::save($this->db, $mediaId, $r, $rulesParsed);
+            if (!$r['ok']) return null;
+            $parsed = ReceiptPhotoReader::overlay($rulesParsed, $r['fields'], $r['model']);
+            $parsed['reader_flags'] = $r['check']['flags'];
+            $parsed['reader_notes'] = ReceiptReadCrossCheck::notes($r['fields'], $rulesParsed, $r['check']);
+            $parsed['reader_escalated'] = $r['escalated'];
+            return ['parsed' => $parsed, 'identity' => ReceiptPhotoReader::identityText($r['fields'])];
+        } catch (Throwable $e) {
+            error_log('Photo reader (non-fatal, rules read kept): ' . $e->getMessage());
+            return null;
+        }
+    }
+
     /**
      * @param int        $userId
      * @param array      $uploadedFile  $_FILES['receipt_photo'] shape (name, tmp_name, size, error)
@@ -93,7 +132,7 @@ class ReceiptIntakeService
      *               'http_code'. On success, includes media_id/file_path/ocr fields/parsed/
      *               suggestions/job_suggestions/field_confidences/gst_validation/duplicate_image.
      */
-    public function intake(int $userId, array $uploadedFile, ?float $lat, ?float $lng, ?int $jobId, ?array $deviceOcr = null): array
+    public function intake(int $userId, array $uploadedFile, ?float $lat, ?float $lng, ?int $jobId, ?array $deviceOcr = null, ?string $capturedAt = null): array
     {
         require_once APP_ROOT . '/Services/Receipts/ReceiptOCR.php';
         require_once APP_ROOT . '/Services/Receipts/ReceiptParser.php';
@@ -103,6 +142,8 @@ class ReceiptIntakeService
         require_once APP_ROOT . '/Services/Receipts/TesseractPreScreen.php';
         require_once APP_ROOT . '/Services/Receipts/DeviceOcrCompare.php';
         require_once APP_ROOT . '/Services/Receipts/ReceiptIntakeRules.php';
+        require_once APP_ROOT . '/Services/Receipts/ReceiptReadCrossCheck.php';
+        require_once APP_ROOT . '/Services/Receipts/ReceiptModelReadStore.php';
 
         // ── Rate limiting: max 20 receipt uploads per user per hour ──────
         // Read-before-write so a rejected upload never permanently consumes a slot.
@@ -271,13 +312,7 @@ class ReceiptIntakeService
             }
         }
 
-        $stmt = $this->db->prepare("
-            INSERT INTO media_assets
-                (original_filename, stored_filename, file_path, file_type, mime_type, file_size,
-                 image_width, image_height, gps_lat, gps_lng, sha256, alt_text, context_type, created_by)
-            VALUES (?, ?, ?, 'image', ?, ?, ?, ?, ?, ?, ?, 'Receipt photo', 'expense', ?)
-        ");
-        $stmt->execute([
+        $mediaRow = [
             $uploadedFile['name'],
             $storedName,
             $webPath,
@@ -289,7 +324,25 @@ class ReceiptIntakeService
             $lng,
             $sha256,
             $userId,
-        ]);
+        ];
+        $capturedAtSql = ReceiptIntakeRules::normalizeCapturedAt($capturedAt);
+        try {
+            $this->db->prepare("
+                INSERT INTO media_assets
+                    (original_filename, stored_filename, file_path, file_type, mime_type, file_size,
+                     image_width, image_height, gps_lat, gps_lng, sha256, alt_text, context_type, created_by, captured_at)
+                VALUES (?, ?, ?, 'image', ?, ?, ?, ?, ?, ?, ?, 'Receipt photo', 'expense', ?, ?)
+            ")->execute(array_merge($mediaRow, [$capturedAtSql]));
+        } catch (PDOException $e) {
+            // A database without media_assets.captured_at (migration 300) must not lose the upload: save without the time.
+            if (stripos($e->getMessage(), 'captured_at') === false) throw $e;
+            $this->db->prepare("
+                INSERT INTO media_assets
+                    (original_filename, stored_filename, file_path, file_type, mime_type, file_size,
+                     image_width, image_height, gps_lat, gps_lng, sha256, alt_text, context_type, created_by)
+                VALUES (?, ?, ?, 'image', ?, ?, ?, ?, ?, ?, ?, 'Receipt photo', 'expense', ?)
+            ")->execute($mediaRow);
+        }
         $mediaId = (int)$this->db->lastInsertId();
 
         // ── Tesseract Pre-Screen ─────────────────────────────────────────
@@ -374,6 +427,8 @@ class ReceiptIntakeService
         $suggestions = [];
         $fieldConfidences = [];
         $gstValidation = null;
+        $photoTried = false;
+        $matchExtra = '';   // identity lines (name, GST number, phone) the photo reader saw, for the vendor matcher only
 
         if ($ocrAvailable && !empty($ocrText)) {
             $rawResponse = $ocrResult['raw_response'] ?? null;
@@ -394,6 +449,10 @@ class ReceiptIntakeService
             // phone's text: the profile shapes how items are split (reusing the profile-less device parse lost it).
             // A phone read carries no Vision response but may carry its line boxes, which pair names with prices.
             $parsed = parseReceiptText($ocrText, $rawResponse ?? ($useDevice ? deviceOcrRaw($deviceOcr) : null), $liProfile);
+            // The photo reader (a vision model) is the first reader; the rules parse above stays as its cross-check and fallback.
+            $mr = $this->photoRead($filePath, $mediaId, $parsed);
+            $photoTried = true;
+            if ($mr !== null) { $parsed = $mr['parsed']; $matchExtra = $mr['identity']; }
 
             // Items don't add up? Escalate Tesseract→Vision, then the LLM tier.
             $enh = enhanceLineItemExtraction([
@@ -423,14 +482,14 @@ class ReceiptIntakeService
             $ocrResult['text']         = $ocrText;
             $ocrResult['raw_response'] = $rawResponse;
 
-            $suggestions = suggestReceiptMeta($ocrText, $lat, $lng, $jobId, $parsed);
+            $suggestions = suggestReceiptMeta($ocrText . $matchExtra, $lat, $lng, $jobId, $parsed);
 
             if (!empty($suggestions['vendor_id'])) {
                 $parsed = applyLearnedPatterns((int)$suggestions['vendor_id'], $parsed, $ocrText);
                 $parsed = matchVendorProducts((int)$suggestions['vendor_id'], $ocrText, $parsed);
 
                 if (!empty($parsed['product_matches']) && empty($suggestions['category_from_line_items'])) {
-                    $enrichedSuggestions = suggestReceiptMeta($ocrText, null, null, null, $parsed);
+                    $enrichedSuggestions = suggestReceiptMeta($ocrText . $matchExtra, null, null, null, $parsed);
                     if (!empty($enrichedSuggestions['category_from_line_items'])) {
                         $suggestions['accounting_category'] = $enrichedSuggestions['accounting_category'];
                         $suggestions['category_confidence'] = $enrichedSuggestions['category_confidence'];
@@ -454,9 +513,11 @@ class ReceiptIntakeService
                 }
             }
 
+            // Nothing local matched: the shared vendor list may know it (by GST number, phone, web address or a header name).
+            if (empty($suggestions['vendor_id'])) $suggestions = kbAdoptVendorIntoSuggestions($ocrText . $matchExtra, $this->db, $suggestions);
             // Gated vendor auto-creation — fuzzy match first to avoid OCR-typo pollution
             if (empty($suggestions['vendor_id']) && !empty($parsed['vendor_hint'])) {
-                $kb = kbCommonsVendorForCreation($ocrText, $this->db);
+                $kb = kbCommonsVendorForCreation($ocrText . $matchExtra, $this->db);
                 $vendorName = kbPickCreationName($parsed['vendor_hint'] ?? null, $kb);
                 if (strlen($vendorName) >= 3) {
                     try {
@@ -475,7 +536,7 @@ class ReceiptIntakeService
                             $suggestions['match_details'][] = $gateResult['reason'];
                         } elseif ($gateResult['action'] === 'create') {
                             $checkStmt = $this->db->prepare("SELECT id FROM vendors WHERE UPPER(name) = ? LIMIT 1");
-                            $checkStmt->execute([$vendorName]);
+                            $checkStmt->execute([strtoupper($vendorName)]);
                             $existingId = $checkStmt->fetchColumn();
 
                             if ($existingId) {
@@ -523,6 +584,16 @@ class ReceiptIntakeService
             }
         }
 
+        // No usable OCR text (a faint or very tall slip the text readers gave up on): the photo reader still gets its turn.
+        if (!$photoTried) {
+            $mr = $this->photoRead($filePath, $mediaId, parseReceiptText(''));
+            if ($mr !== null) {
+                $parsed = $mr['parsed'];
+                $matchExtra = $mr['identity'];
+                if (trim($matchExtra) !== '') $suggestions = suggestReceiptMeta($matchExtra, $lat, $lng, $jobId, $parsed);
+            }
+        }
+
         // Preserve the finalized server result before device total fill mutates the user-facing parse.
         $serverParsed = $parsed;
         $totalSource = 'server';
@@ -545,7 +616,37 @@ class ReceiptIntakeService
                 error_log('Device total fill (non-fatal): ' . $e->getMessage());
             }
         }
+        // A vendor this business has always been charged tax by, now with no tax read: the photo reader may have missed the tax lines.
+        if (($parsed['reader'] ?? '') === 'photo_model' && !empty($suggestions['vendor_id']) && empty($suggestions['vendor_gst_exempt'])
+            && empty($parsed['taxes_unread']) && (float)($parsed['gst'] ?? 0) <= 0 && (float)($parsed['pst'] ?? 0) <= 0
+            && $this->vendorNormallyTaxed((int)$suggestions['vendor_id'])) {
+            $parsed['reader_notes'][] = 'Check the taxes. ' . (($suggestions['vendor_name'] ?? '') !== '' ? $suggestions['vendor_name'] : 'This vendor') . ' normally charges tax, but Penny read none.';
+            $parsed['reader_flags'][] = 'vendor_tax_check';
+        }
         $gstValidation = !empty($parsed) ? validateGstMath($parsed) : null;
+        // The photo reader found something the owner should look at (the total or date is doubtful, or the old reader read
+        // another number): shown through the existing amber tax-math warning, and the field's confidence drops so its badge shows it.
+        if (!empty($parsed['reader_notes'])) {
+            $base = is_array($gstValidation) ? $gstValidation : ['expected_total' => '0.00', 'actual_total' => '0.00', 'diff' => '0.00'];
+            $gstValidation = ['valid' => false, 'message' => trim((empty($base['valid']) ? (string)($base['message'] ?? '') . ' ' : '') . implode(' ', $parsed['reader_notes']))] + $base;
+            // Which field's badge drops: by the reader's own flags (ReceiptCaptureService::readerFlagCodes), not by the wording of the text.
+            require_once __DIR__ . '/ReceiptCaptureService.php';
+            $byCode = ['TOTAL_CHECK' => 'total', 'DATE_CHECK' => 'date', 'TAXES_NOT_READ' => 'gst'];
+            foreach (ReceiptCaptureService::readerFlagCodes($parsed) as $code) $fieldConfidences[$byCode[$code]] = 0.3;
+        }
+
+        // The owner's usual way of paying fills a method the reader did not find (never overwrites one it read).
+        $paymentHabit = null;
+        if (!empty($parsed)) {
+            try {
+                require_once __DIR__ . '/ReceiptPaymentHabits.php';
+                $applied = ReceiptPaymentHabits::apply($this->db, $parsed);
+                $parsed = $applied['parsed'];
+                $paymentHabit = $applied['habit'];
+            } catch (Throwable $e) {
+                error_log('Payment habit (non-fatal): ' . $e->getMessage());
+            }
+        }
 
         $card = $this->lookupCard($parsed['card_last4'] ?? null, $parsed['payment_method'] ?? null);
 
@@ -588,6 +689,7 @@ class ReceiptIntakeService
             'parsed'            => withSuggestedCategory($parsed, $suggestions),
             'total_source'       => $totalSource,
             'card'               => $card,
+            'payment_habit'      => $paymentHabit,
             'suggestions'       => $suggestions,
             'job_suggestions'   => $jobSuggestions,
             'field_confidences' => $fieldConfidences,

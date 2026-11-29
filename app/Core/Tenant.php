@@ -220,6 +220,12 @@ final class Tenant
         return self::key() === self::DEFAULT;
     }
 
+    /** The Driver Portal and its vehicle log exist for the original business only (Tim, 2026-11-28). $isDefault is for tests. */
+    public static function hasDriverPortal(?bool $isDefault = null): bool
+    {
+        return $isDefault ?? self::isDefault();
+    }
+
     /**
      * Only the original business takes cards, from its own customers. Ittai launches no charges for other
      * businesses: their clients pay on QuickBooks' own page (Bank of Canada RPAA scenarios; Tim 2026-11-09).

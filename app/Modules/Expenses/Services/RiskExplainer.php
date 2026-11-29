@@ -19,7 +19,8 @@
 class RiskExplainer
 {
     public const CODES = ['ROUND_NUMBER', 'HIGH_AMOUNT', 'DUPLICATE_DAY', 'NO_RECEIPT', 'CATEGORY_MISMATCH',
-                          'RAPID_SUBMISSION', 'SPLIT_SUSPICION', 'GST_MISMATCH', 'WEEKEND_EXPENSE', 'LOCATION_MISMATCH'];
+                          'RAPID_SUBMISSION', 'SPLIT_SUSPICION', 'GST_MISMATCH', 'WEEKEND_EXPENSE', 'LOCATION_MISMATCH',
+                          'TAXES_NOT_READ', 'TOTAL_CHECK', 'DATE_CHECK'];
 
     private const FUEL_VENDORS = '/\b(esso|shell|chevron|petro[- ]?can(ada)?|husky|mobil|co-?op gas|ultramar|pioneer|fas gas|7-eleven|race trac|domo|super save gas|canadian tire gas|costco gas)\b/i';
 
@@ -91,8 +92,12 @@ class RiskExplainer
             case 'GST_CHECK':
                 return 'The GST is more than our rate on the subtotal. Fine if it was bought in an HST province; otherwise check it.';
             case 'DATE_UNREADABLE':
-                $d = !empty($e['expense_date']) ? date('M j, Y', strtotime((string)$e['expense_date'])) : 'this date';
-                return "I read the date as {$d}, long before it was uploaded — it may be handwritten. Check the date on the paper.";
+                // Two plain sentences, no guess about handwriting: the read carries no evidence of it (printed tickets got it too).
+                if (empty($e['expense_date']) || !strtotime((string)$e['expense_date'])) {
+                    return "I couldn't read the date with confidence, and it looks long before this was uploaded. Check the date on the paper.";
+                }
+                $d = date('M j, Y', strtotime((string)$e['expense_date']));
+                return "I read the date as {$d}, which is long before it was uploaded. Check the date on the paper.";
             case 'DUPLICATE_DAY':
                 return !empty($ctx['same_amount'])
                     ? "There's another {$vendor} receipt that day for the same amount."
@@ -119,6 +124,12 @@ class RiskExplainer
             case 'WEEKEND_EXPENSE':
                 $ts = strtotime((string)($e['expense_date'] ?? ''));
                 return 'Bought on a ' . ($ts ? date('l', $ts) : 'weekend') . '.';
+            case 'TAXES_NOT_READ':
+                return "Check the taxes. Penny couldn't read them from the photo.";
+            case 'TOTAL_CHECK':
+                return "Check the total. The amounts on the receipt don't add up, or Penny couldn't read it clearly.";
+            case 'DATE_CHECK':
+                return "Check the date. Penny couldn't read it clearly from the photo.";
             case 'LOCATION_MISMATCH':
                 return "The photo was taken more than 20 km from {$vendor} and from the job.";
         }

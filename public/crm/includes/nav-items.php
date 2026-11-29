@@ -7,6 +7,7 @@
  * require_once: the badge counts are queried once per page however many menus print it.
  */
 if (!isset($user)) $user = ['name' => 'Admin'];
+if (defined('APP_ROOT') && is_file(APP_ROOT . '/Core/DriverPortalGate.php')) require_once APP_ROOT . '/Core/DriverPortalGate.php';
 if (defined('APP_ROOT') && is_file(APP_ROOT . '/Services/HeadIdentity.php')) require_once APP_ROOT . '/Services/HeadIdentity.php';   // the chief of staff's shown name
 
 // Unread message count for badge (silent fail if messages table not yet created)
@@ -86,7 +87,9 @@ $navItems = [
 
     // ── Fleet ─────────────────────────────────────────────────────────────────
     ['type' => 'header', 'label' => 'Fleet', 'head' => 'otto'],
-    ['key' => 'driver',       'label' => 'Driver Portal',   'icon' => 'truck',       'href' => '/crm/driver-portal.php'],
+    // Driver Portal: original business only (Tenant::hasDriverPortal)
+    ...((!function_exists('driverPortalAvailable') || driverPortalAvailable())
+        ? [['key' => 'driver', 'label' => 'Driver Portal', 'icon' => 'truck', 'href' => '/crm/driver-portal.php']] : []),
     ['key' => 'trip-reports', 'label' => 'Trip Reports',    'icon' => 'clipboard',   'href' => '/crm/trip-reports_appstack.php', 'perm' => 'team.view'],
 
     // ── Communications ────────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 {
-  "_comment": "samtest (Heritage rehearsal for Sam Chapman, 2026-11-26): Sam's real scope only, receipts and ledger. Sign-up, onboarding, camera, receipts and review on; field tools, schedule extras, time clock, GPS setup, quiz, invoice, trips and plants OFF, so the Kaname welcome offers 'Take my first receipt' and not 'Add my first job'. Release pinned. Flip a switch by editing this file only.",
+  "_comment": "samtest (Heritage rehearsal for Sam Chapman, 2026-11-26): Sam's real scope only, receipts and ledger. Sign-up, onboarding, camera, receipts and review on; field tools, schedule extras, time clock, GPS setup, quiz, invoice, trips and plants OFF, so the Kaname welcome offers 'Take my first receipt' and not 'Add my first job'. Release pinned. Flip a switch by editing this file only. 2026-11-28: ML Kit document scanner ON for the receipt camera (steady camera and auto-shoot off) to test a long slip. 2026-11-28 later: scanner OFF, steady camera with edge finder ON, auto-shoot OFF (Tim prefers the edge finder). Auto-shoot ON again (2026-11-28, cool-down and attempt cap built).",
   "android": {
     "version": "1.8.0",
     "build": 22,
@@ -11,7 +11,7 @@
     "native_day": true,
     "webview_shell_disabled": true,
     "native_schedule_header": false,
-    "native_schedule_plus": false,
+    "native_schedule_plus": true,
     "native_timeclock": false,
     "native_offline_start": true,
     "native_queue_safety": true,
@@ -23,15 +23,18 @@
     "native_ai_office": true,
     "native_receipts": true,
     "native_receipt_review": true,
-    "native_field_tools": false,
+    "native_field_tools": true,
     "native_invoice": false,
     "native_trip_report": false,
     "native_plants": false,
     "native_signup": true,
-    "native_crew_schedule": false,
+    "native_crew_schedule": true,
     "native_quiet_choice": true,
     "native_time_carousel": true,
     "welcome_headline": "Hello {first}. You leave every yard spotless.",
-    "welcome_body": "Ittai leaves your books the same.\n\nYour first step: photograph a receipt. Tap Receipts."
+    "welcome_body": "Ittai leaves your books the same.\n\nYour first step: photograph a receipt. Tap Receipts.",
+    "receipt_steady": true,
+    "receipt_auto_shoot": true,
+    "receipt_doc_scanner": false
   }
 }

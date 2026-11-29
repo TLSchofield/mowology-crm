@@ -35,9 +35,9 @@ class ReceiptCaptureService
                                 ?callable $mayUseVisit = null)
     {
         $this->db = $db;
-        $this->intake = $intake ?? function (int $userId, array $file, ?float $lat, ?float $lng, ?array $deviceOcr = null): array {
+        $this->intake = $intake ?? function (int $userId, array $file, ?float $lat, ?float $lng, ?array $deviceOcr = null, ?string $capturedAt = null): array {
             require_once APP_ROOT . '/Modules/Expenses/Services/ReceiptIntakeService.php';
-            return (new ReceiptIntakeService($this->db))->intake($userId, $file, $lat, $lng, null, $deviceOcr);
+            return (new ReceiptIntakeService($this->db))->intake($userId, $file, $lat, $lng, null, $deviceOcr, $capturedAt);
         };
         $this->gate = $gate;
         $this->anomaly = $anomaly ?? function (array $data): array {
@@ -78,6 +78,8 @@ class ReceiptCaptureService
             'lat'      => $lat,
             'lng'      => $lng,
         ];
+        // When the phone took the photo (its own clock), for the at-purchase GPS test; absent for older app versions.
+        if (!empty($post['captured_at'])) $fields['captured_at'] = (string)$post['captured_at'];
         // The phone's own text read, when it sent one (DeviceOcrCompare.php); absent for older app versions.
         if (!empty($post['client_ocr_text'])) {
             require_once APP_ROOT . '/Services/Receipts/DeviceOcrCompare.php';
@@ -194,7 +196,7 @@ class ReceiptCaptureService
                 }
             }
 
-            $res = ($this->intake)($userId, $file, $crew['lat'], $crew['lng'], $crew['device_ocr'] ?? null);
+            $res = ($this->intake)($userId, $file, $crew['lat'], $crew['lng'], $crew['device_ocr'] ?? null, $crew['captured_at'] ?? null);
             if (empty($res['success'])) {
                 $code = (int)($res['http_code'] ?? 500);
                 return ['http' => $code >= 400 ? $code : 500, 'body' => ['success' => false, 'error' => (string)($res['error'] ?? 'Upload failed')]];
@@ -219,6 +221,13 @@ class ReceiptCaptureService
                 $flags = (string)($a['flags'] ?? ''); $score = (int)($a['score'] ?? 0);
             } catch (Throwable $e) {
                 error_log('ReceiptCaptureService anomaly: ' . $e->getMessage());
+            }
+
+            // The photo reader's doubts become review flags (there is no review sheet on Android before the save).
+            $readerCodes = self::readerFlagCodes(is_array($res['parsed'] ?? null) ? $res['parsed'] : []);
+            if ($readerCodes) {
+                $flags = implode(',', array_values(array_unique(array_merge($flags !== '' ? explode(',', $flags) : [], $readerCodes))));
+                $score = max($score, 20);
             }
 
             $ocrd = !empty($input['raw_ocr_json']) && !empty($input['ocr_parsed']);
@@ -246,6 +255,22 @@ class ReceiptCaptureService
         } finally {
             $this->unlock($lock);
         }
+    }
+
+    /**
+     * Review-flag codes (RiskExplainer) for what the photo reader doubted: unread taxes or a vendor that normally charges tax,
+     * a total the amounts or the old reader contradict, a date it could not read or the old reader reads differently. Pure.
+     *
+     * @return list<string>
+     */
+    public static function readerFlagCodes(array $parsed): array
+    {
+        $f = (array)($parsed['reader_flags'] ?? []);
+        $codes = [];
+        if (array_intersect(['taxes_not_read', 'vendor_tax_check'], $f)) $codes[] = 'TAXES_NOT_READ';
+        if (array_intersect(['rules_total_differs', 'sums_do_not_add_up', 'total_below_line', 'total_below_tax', 'total_is_tax_line', 'no_total'], $f)) $codes[] = 'TOTAL_CHECK';
+        if (array_intersect(['no_date', 'date_differs'], $f)) $codes[] = 'DATE_CHECK';
+        return $codes;
     }
 
     /** What the phone shows on its Sent list. */

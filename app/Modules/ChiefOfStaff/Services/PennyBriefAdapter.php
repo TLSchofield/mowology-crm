@@ -100,7 +100,30 @@ class PennyBriefAdapter
         } catch (Throwable $e) {
             error_log('Penny brief (receipt reader): ' . $e->getMessage());
         }
+        // Questions Penny is waiting on (how you pay, company details, accounting software): the top line
+        // and Kaname's list read this brief, so an open question must be in it (Tim, 2026-11-28: "Penny says all clear").
+        try {
+            require_once APP_ROOT . '/Modules/Expenses/Services/OwnerQuestionService.php';
+            $brief = self::withItems($brief, self::questionItems((new OwnerQuestionService($this->db))->open()));
+        } catch (Throwable $e) {
+            error_log('Penny brief (owner questions): ' . $e->getMessage());
+        }
         return $brief;
+    }
+
+    /** Pure: Penny's open owner questions as brief items (OwnerQuestionService::open() shape). */
+    public static function questionItems(array $questions): array
+    {
+        $items = [];
+        foreach ($questions as $q) {
+            $key = (string)($q['key'] ?? '');
+            $title = trim((string)($q['title'] ?? ''));
+            if ($key === '' || $title === '') continue;
+            $items[] = ['key' => 'penny:question:' . $key, 'kind' => 'penny:owner_question', 'priority' => 1, 'yes' => true,
+                        'text' => 'Penny has a question for you: ' . $title, 'url' => '/crm/expenses_appstack.php',
+                        'value' => null];
+        }
+        return $items;
     }
 
     /** Pure: two newest score rows to Penny's brief item, if today's rules call for one. */
@@ -130,10 +153,34 @@ class PennyBriefAdapter
         } else {
             $text .= '.';
         }
+        $text .= self::liveReaderLine($new);
         if ($delta !== null && $delta < 0) $text = 'Warning: ' . lcfirst($text);
         return ['key' => 'penny:receipt_reader', 'kind' => 'penny:receipt_reader',
                 'priority' => $delta !== null && $delta < 0 ? 1 : 3,
                 'text' => $text, 'url' => '/crm/expenses_appstack.php', 'value' => round($newShare, 1)];
+    }
+
+    /** Totals and vendor right on the old reader, 2026-11-28, 317 approved receipts (baseline-current-reader-2026-11-28.json). */
+    public const OLD_READER_TOTAL_PCT  = 74.1;
+    public const OLD_READER_VENDOR_PCT = 56.5;
+
+    /**
+     * Pure: the live (photo) reader's line for the scorecard item, or '' until ten receipts have been read by it.
+     * Shows its totals and vendor names against the old reader's fixed baseline, so the improvement is visible.
+     */
+    public static function liveReaderLine(array $run): string
+    {
+        $n = (int)($run['live_receipts'] ?? 0);
+        $tOf = (int)($run['live_total_of'] ?? 0);
+        if ($n < 10 || $tOf <= 0) return '';
+        $t = 100 * (int)($run['live_total_right'] ?? 0) / $tOf;
+        $line = ' Reading from the photo, Penny gets the total right on ' . number_format($t, 1) . '% of ' . $tOf . ' receipts (was ' . number_format(self::OLD_READER_TOTAL_PCT, 1) . '% before)';
+        $vOf = (int)($run['live_vendor_of'] ?? 0);
+        if ($vOf > 0) {
+            $line .= ', vendor names ' . number_format(100 * (int)($run['live_vendor_right'] ?? 0) / $vOf, 1) . '% (was ' . number_format(self::OLD_READER_VENDOR_PCT, 1) . '%)';
+        }
+        if ((int)($run['live_failed'] ?? 0) > 0) $line .= ', ' . (int)$run['live_failed'] . ' could not be read';
+        return $line . '.';
     }
 
     /** Pure: add items to a brief (count follows). */

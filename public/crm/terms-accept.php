@@ -25,7 +25,7 @@ $user = getCurrentUser();
 
 header('Cache-Control: no-store, no-cache, must-revalidate');
 
-$dest  = !empty($user['is_driver']) ? '/crm/driver-portal.php' : '/crm/app-launch.php';
+$dest  = !empty($user['is_driver']) && (!function_exists('driverPortalAvailable') || driverPortalAvailable()) ? '/crm/driver-portal.php' : '/crm/app-launch.php';
 $terms = new TermsService(getDB());
 $error = '';
 

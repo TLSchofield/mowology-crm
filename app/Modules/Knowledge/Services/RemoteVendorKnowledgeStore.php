@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/VendorKnowledgeStore.php';
 require_once __DIR__ . '/VendorIdentity.php';
+require_once __DIR__ . '/CategoryTaxonomy.php';
 
 final class RemoteVendorKnowledgeStore implements VendorKnowledgeStore
 {
@@ -51,8 +52,38 @@ final class RemoteVendorKnowledgeStore implements VendorKnowledgeStore
 
         $res = $this->http('GET', $this->url . '?mode=resolve&' . http_build_query($q));
         $vendor = ($res && !empty($res['ok']) && !empty($res['vendor'])) ? $res['vendor'] : null;
-        $this->cachePut($cacheKey, $vendor ?: []);   // cache misses too (as [])
+        // A real answer (found or "not known") is cached; a failed call (timeout, 5xx) is not, so an outage heals itself.
+        if ($res !== null && !empty($res['ok'])) $this->cachePut($cacheKey, $vendor ?: []);
         return $vendor;
+    }
+
+    public function search(string $q, int $limit = 8): array
+    {
+        $q = trim($q);
+        if (mb_strlen($q) < 3 || !$this->ready()) return [];
+        $limit = max(1, min(20, $limit));
+        $cacheKey = 'search:' . $limit . ':' . sha1(mb_strtolower($q));
+        $cached = $this->cacheGet($cacheKey);
+        if ($cached !== null) return array_slice($cached['rows'] ?? [], 0, $limit);
+        $res = $this->http('GET', $this->url . '?mode=search&' . http_build_query(['q' => $q]));
+        if (!$res || empty($res['ok'])) return [];   // a failed call is not cached: the next keystroke tries again
+        $rows = [];
+        foreach ((array)($res['vendors'] ?? []) as $r) {
+            if (!is_array($r) || empty($r['id']) || empty($r['display_name'])) continue;
+            $rows[] = ['id' => (int)$r['id'], 'display_name' => (string)$r['display_name'], 'kind' => $r['kind'] ?? null, 'status' => (string)($r['status'] ?? 'shared'),
+                       'category_code' => (isset($r['category_code']) && CategoryTaxonomy::isCode((string)$r['category_code'])) ? (string)$r['category_code'] : null];
+        }
+        $rows = array_slice($rows, 0, $limit);
+        $this->cachePut($cacheKey, ['rows' => $rows], 1);
+        return $rows;
+    }
+
+    public function vendor(int $id): ?array
+    {
+        if ($id <= 0 || !$this->ready()) return null;
+        $res = $this->http('GET', $this->url . '?mode=get&id=' . $id);
+        $v = ($res && !empty($res['ok']) && !empty($res['vendor']) && is_array($res['vendor'])) ? $res['vendor'] : null;
+        return ($v && in_array($v['status'] ?? '', ['shared', 'curated'], true)) ? $v : null;
     }
 
     public function contribute(array $lesson, string $tenantKey)
@@ -97,11 +128,11 @@ final class RemoteVendorKnowledgeStore implements VendorKnowledgeStore
         }
     }
 
-    private function cachePut(string $key, array $payload): void
+    private function cachePut(string $key, array $payload, int $hours = 24): void
     {
         try {
-            $this->db->prepare("REPLACE INTO kb_cache (cache_key, payload_json, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 1 DAY))")
-                ->execute([$key, json_encode($payload, JSON_UNESCAPED_UNICODE)]);
+            $this->db->prepare("REPLACE INTO kb_cache (cache_key, payload_json, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? HOUR))")
+                ->execute([$key, json_encode($payload, JSON_UNESCAPED_UNICODE), $hours]);
         } catch (Throwable $e) { /* cache is optional */ }
     }
 }

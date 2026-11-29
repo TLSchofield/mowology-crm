@@ -50,7 +50,8 @@ try {
 
     $intakeService = new ReceiptIntakeService(getDB());
     require_once APP_ROOT . '/Services/Receipts/DeviceOcrCompare.php';
-    $result = $intakeService->intake($userId, $_FILES['receipt_photo'] ?? [], $lat, $lng, $jobId, cleanDeviceOcr($_POST));
+    $result = $intakeService->intake($userId, $_FILES['receipt_photo'] ?? [], $lat, $lng, $jobId, cleanDeviceOcr($_POST),
+        isset($_POST['captured_at']) && $_POST['captured_at'] !== '' ? (string)$_POST['captured_at'] : null);
 
     if (!empty($result['http_code']) && $result['http_code'] !== 200) {
         http_response_code($result['http_code']);

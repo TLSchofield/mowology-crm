@@ -9,9 +9,20 @@ declare(strict_types=1);
  * that business (usually the `native_*` switches while a build is on trial there). The override is
  * merged key by key under each platform; the original business never reads one, so its feed is the
  * shared file exactly as written.
+ *
+ * A business with no override file of its own gets the new-business feed (2026-11-28): every boolean
+ * `native_*` switch on, except the ones in NEW_BUSINESS_ANDROID (GPS tracking and the quiz stay off
+ * until the owner opts in). Version, build and the other keys stay as the shared file has them.
  */
 final class AppVersionFeed
 {
+    /** Android switches a new business starts with off; every other boolean native_* switch is on. */
+    public const NEW_BUSINESS_ANDROID = [
+        'native_tracking_setup' => false,
+        'native_tracking_v3' => false,
+        'native_quiz' => false,
+    ];
+
     /** The override file for a business, or null for the original business or an unsafe key. */
     public static function overrideFile(string $dir, string $tenantKey, bool $isDefault): ?string
     {
@@ -29,12 +40,25 @@ final class AppVersionFeed
         return $base;
     }
 
-    /** The feed a business sees: the base, with its override merged in when the file exists and parses. */
+    /** The base with every boolean native_* switch on, bar those NEW_BUSINESS_ANDROID holds off. */
+    public static function newBusiness(array $base): array
+    {
+        if (!isset($base['android']) || !is_array($base['android'])) return $base;
+        foreach ($base['android'] as $key => $value) {
+            if (is_bool($value) && strpos((string)$key, 'native_') === 0) $base['android'][$key] = true;
+        }
+        return array_replace($base, ['android' => array_replace($base['android'], self::NEW_BUSINESS_ANDROID)]);
+    }
+
+    /**
+     * The feed a business sees: the original business gets the base as written; a business with a
+     * parsable override file gets the base with it merged in; any other business gets the new-business feed.
+     */
     public static function forTenant(array $base, string $dir, string $tenantKey, bool $isDefault): array
     {
         $file = self::overrideFile($dir, $tenantKey, $isDefault);
-        if ($file === null || !is_file($file)) return $base;
-        $override = json_decode((string)file_get_contents($file), true);
-        return is_array($override) ? self::merge($base, $override) : $base;
+        if ($file === null) return $base;
+        $override = is_file($file) ? json_decode((string)file_get_contents($file), true) : null;
+        return is_array($override) ? self::merge($base, $override) : self::newBusiness($base);
     }
 }

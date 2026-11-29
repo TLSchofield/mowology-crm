@@ -33,10 +33,23 @@ enum ReceiptPhotoPrep {
         var isSkewed: Bool { skewDegrees > ReceiptPhotoPrep.maxSkewDegrees }
         var isSmall: Bool { fill < ReceiptPhotoPrep.minFill }
         var needsHint: Bool { isBlurry || isSkewed || isSmall }
+        /// A long, narrow slip (till roll, fuel pump slip, long invoice): its header digits are only a few hundred pixels wide
+        /// when the whole slip is in one frame, and the first lines were lost at 661 px wide in the 2026-11-28 reader test.
+        var isThinLongSlip: Bool {
+            let w = image.size.width, h = image.size.height
+            let long = max(w, h), short = min(w, h)
+            return short > 0 && long / short >= ReceiptPhotoPrep.longSlipAspect && short < ReceiptPhotoPrep.longSlipMinWidth
+        }
     }
 
+    /// A slip at least this many times longer than it is wide counts as long.
+    static let longSlipAspect: CGFloat = 2.8
+    /// A long slip narrower than this (pixels) is asked for again, closer or in two shots.
+    static let longSlipMinWidth: CGFloat = 900
+
     /// Longest side worked on: enough for the 1920 px upload, far lighter than a 12 MP original.
-    private static let workingMaxDim: CGFloat = 2600
+    // 3600 (was 2600): a long slip is cropped out of a frame whose long side is capped here, so its width was capped too.
+    private static let workingMaxDim: CGFloat = 3600
     private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
     /// `alreadyCropped`: a page from the document camera — its edges and angle are done; only sharpness is checked.
