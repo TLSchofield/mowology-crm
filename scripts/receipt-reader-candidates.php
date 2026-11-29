@@ -44,7 +44,8 @@ printf("%s: %d receipts to run (%d already done), model %s, mode %s, run cap \$%
 $perCallGuess = $o['mode'] === 'photo' ? 0.03 : 0.02;   // worst-case guard per call before the first real numbers; replaced by the running max
 $maxSeen = 0.0;
 while ($ids) {
-    $guard = max($perCallGuess * 0.2, $maxSeen) * (int)$o['batch'];
+    $led = is_file($ledger) ? (json_decode((string)file_get_contents($ledger), true) ?: $led) : $led;   // parallel runs share the ledger
+    $guard = max($perCallGuess * 0.2, $maxSeen) * (int)$o['batch'] * 2;
     if ($spent + $guard > (float)$o['cap-usd'] || $led['total_usd'] + $guard > $totalCap || $calls + (int)$o['batch'] > (int)$o['cap-calls']) { echo "STOP: cap reached (run \$" . round($spent, 4) . ", ledger \$" . round($led['total_usd'], 4) . ", calls $calls)\n"; break; }
     $batch = array_splice($ids, 0, (int)$o['batch']);
     $cfg = ['mode' => $o['mode'], 'model' => $o['model'], 'effort' => $o['effort'], 'ids' => $batch, 'price' => $price, 'max_tokens' => 4000, 'concurrency' => 10];
@@ -55,10 +56,12 @@ while ($ids) {
     $j = json_decode((string)$resp, true);
     if (!is_array($j) || isset($j['_error'])) { echo "batch failed: " . ($j['_error'] ?? 'no/invalid response') . "\n"; break; }
     foreach ($j['results'] as $id => $r) {
-        $bc = (float)($r['cost_usd'] ?? 0); $spent += $bc; $led['total_usd'] += $bc; $calls++; $maxSeen = max($maxSeen, $bc);
+        $bc = (float)($r['cost_usd'] ?? 0); $spent += $bc; $calls++; $maxSeen = max($maxSeen, $bc);
         $runs[(int)$id] = $r;
     }
-    $led['by_label'][$o['label']] = ($led['by_label'][$o['label']] ?? 0) + array_sum(array_map(fn($r) => (float)($r['cost_usd'] ?? 0), $j['results']));
+    $led = is_file($ledger) ? (json_decode((string)file_get_contents($ledger), true) ?: $led) : $led;
+    $bsum = array_sum(array_map(fn($r) => (float)($r['cost_usd'] ?? 0), $j['results']));
+    $led['total_usd'] += $bsum; $led['by_label'][$o['label']] = ($led['by_label'][$o['label']] ?? 0) + $bsum;
     foreach ((array)($j['not_run'] ?? []) as $nid) array_unshift($ids, (int)$nid);
     file_put_contents($outFile, json_encode(['label' => $o['label'], 'model' => $o['model'], 'mode' => $o['mode'], 'effort' => $o['effort'], 'prices_per_mtok' => $price, 'runs' => $runs], JSON_PRETTY_PRINT)); @chmod($outFile, 0600);
     file_put_contents($ledger, json_encode($led, JSON_PRETTY_PRINT)); @chmod($ledger, 0600);
