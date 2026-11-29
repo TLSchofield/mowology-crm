@@ -170,7 +170,7 @@ final class VendorIdentity
      * carry a usable name, and be proven by the paper: the same 9-digit business number, or (a phone or web domain was
      * the way in) the paper also prints the vendor's name. A phone or domain alone never creates a vendor.
      */
-    public static function commonsMayNameVendor(array $kbVendor, string $ocrLower, ?string $gstOnPaper): bool
+    public static function commonsMayNameVendor(array $kbVendor, string $ocrLower, ?string $gstOnPaper, bool $nameLineMatched = false): bool
     {
         if (!in_array($kbVendor['status'] ?? '', ['shared', 'curated'], true)) return false;
         $name = trim((string)($kbVendor['display_name'] ?? ''));
@@ -180,6 +180,9 @@ final class VendorIdentity
             // Two business numbers that disagree are two businesses, whatever else the paper prints.
             return substr($kbGst, 0, 9) === substr($gstOnPaper, 0, 9);
         }
+        // A header line of the paper itself resolved to this vendor by its name key or one of its aliases ("Southlands Nursery"
+        // for "Southlands Supply Depot"): the paper names it. Two disagreeing business numbers already refused above.
+        if ($nameLineMatched) return true;
         return self::namedOnPaper($ocrLower, $name);
     }
 

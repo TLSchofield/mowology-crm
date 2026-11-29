@@ -453,7 +453,7 @@ function kbResolveVendorFromOcr(string $ocrLower, array $ocrPhones, PDO $db): ?a
  * existed, so a vendor whose ticket prints no GST number (the City of Vancouver landfill) was never created from
  * the commons for a new business: the tenant got the first line of the logo ("CITY OF") as a bare vendor.
  */
-function kbCommonsVendorForCreation(string $ocrText, PDO $db): ?array
+function kbCommonsVendorForCreation(string $ocrText, PDO $db, ?VendorKnowledgeService $service = null): ?array
 {
     try {
         $lower = strtolower($ocrText);
@@ -463,7 +463,7 @@ function kbCommonsVendorForCreation(string $ocrText, PDO $db): ?array
         if (!is_file($kbFile)) return null;
         require_once $kbFile;
 
-        $service = new VendorKnowledgeService($db);
+        $service = $service ?? new VendorKnowledgeService($db);
         $vendor = null;
         if ($gst !== null) {
             // Same business number whether printed as 123456789 or 123456789RT0001: compare the 9-digit BN.
@@ -479,7 +479,20 @@ function kbCommonsVendorForCreation(string $ocrText, PDO $db): ?array
             $ident = array_filter(['phone_digits' => $phones[0] ?? null, 'domain' => $domain]);
             if ($ident) $vendor = $service->resolve($ident);
         }
-        if (!$vendor || !VendorIdentity::commonsMayNameVendor($vendor, $lower, $gst)) return null;
+        // Nothing by number, phone or web: the paper's own header lines by name key or alias (the commons knows other spellings).
+        $byName = false;
+        if (!$vendor) {
+            $tried = 0;
+            foreach (preg_split('/\R/', $ocrText) as $line) {
+                $line = trim($line);
+                if ($line === '' || !VendorIdentity::plausibleName($line) || !VendorIdentity::usableAlias($line)) continue;
+                $key = VendorIdentity::nameKey($line);
+                if ($key === null || strlen($key) < 6) continue;
+                if (++$tried > 4) break;
+                if ($vendor = $service->resolve(['name_key' => $key])) { $byName = true; break; }
+            }
+        }
+        if (!$vendor || !VendorIdentity::commonsMayNameVendor($vendor, $lower, $gst, $byName)) return null;
         $bn = substr((string)($vendor['gst_number'] ?? ''), 0, 9);
 
         $name = trim((string)($vendor['display_name'] ?? ''));
@@ -490,7 +503,7 @@ function kbCommonsVendorForCreation(string $ocrText, PDO $db): ?array
             if ($s->fetchColumn()) return null;
         }
 
-        $hasKbVendorId = $db->query("SHOW COLUMNS FROM vendors LIKE 'kb_vendor_id'")->fetchColumn();
+        try { $db->query("SELECT kb_vendor_id FROM vendors WHERE 1 = 0"); $hasKbVendorId = true; } catch (Throwable $e) { $hasKbVendorId = false; }
         if ($hasKbVendorId) {
             $s = $db->prepare("SELECT id FROM vendors WHERE kb_vendor_id = ? AND is_active = 1 LIMIT 1");
             $s->execute([(int)$vendor['id']]);
@@ -511,6 +524,50 @@ function kbCommonsVendorForCreation(string $ocrText, PDO $db): ?array
         error_log('kbCommonsVendorForCreation: ' . $e->getMessage());
         return null;
     }
+}
+
+/**
+ * Nothing local matched: if the commons knows this vendor (by business number, phone, web address, or a header line's
+ * name or alias; shared or curated only, never a candidate, never against a different GST number on the paper), make
+ * the local vendor from it (name, aliases, GST number, phone, bridged category, tax treatment, commons link; one
+ * adoption at a time, an existing hand-typed twin is linked instead) and file the receipt under it. The commons is only
+ * read. Works for a brand-new business with no vendors, and when the header read gave no usable name.
+ * @return array the suggestions, with the vendor set when one was adopted (vendor_from_commons = true)
+ */
+function kbAdoptVendorIntoSuggestions(string $ocrText, PDO $db, array $suggestions, ?VendorKnowledgeService $service = null): array
+{
+    try {
+        $kbFile = APP_ROOT . '/Modules/Knowledge/Services/VendorKnowledgeService.php';
+        if (is_file($kbFile)) require_once $kbFile;
+        $kb = kbCommonsVendorForCreation($ocrText, $db, $service);
+        if ($kb === null || empty($kb['kb_vendor_id'])) return $suggestions;
+        $svc = $service ?? new VendorKnowledgeService($db);
+        $r = $svc->adoptCommonsVendor((int)$kb['kb_vendor_id']);
+        if ($r === null || empty($r['vendor_id'])) return $suggestions;
+        $s = $db->prepare("SELECT id, name, default_accounting_category, default_gbp_category, gst_exempt, pst_exempt FROM vendors WHERE id = ? AND is_active = 1");
+        $s->execute([(int)$r['vendor_id']]);
+        $v = $s->fetch(PDO::FETCH_ASSOC);
+        if (!$v) return $suggestions;
+        $suggestions['vendor_id'] = (int)$v['id'];
+        $suggestions['vendor_name'] = $v['name'];
+        $suggestions['vendor_confidence'] = 85;
+        $suggestions['vendor_gst_exempt'] = !empty($v['gst_exempt']);
+        $suggestions['vendor_pst_exempt'] = !empty($v['pst_exempt']);
+        $suggestions['vendor_from_commons'] = true;
+        $suggestions['vendor_auto_created'] = !empty($r['created']);
+        $suggestions['match_details'][] = 'Known from the shared vendor list: ' . $v['name'];
+        if (!empty($v['default_accounting_category']) && empty($suggestions['accounting_category'])) {
+            $suggestions['accounting_category'] = $v['default_accounting_category'];
+            $suggestions['category_confidence'] = 85;
+        }
+        if (!empty($v['default_gbp_category']) && empty($suggestions['gbp_category'])) {
+            $suggestions['gbp_category'] = $v['default_gbp_category'];
+            $suggestions['gbp_confidence'] = 85;
+        }
+    } catch (Throwable $e) {
+        error_log('kbAdoptVendorIntoSuggestions: ' . $e->getMessage());
+    }
+    return $suggestions;
 }
 
 /** Pick the trusted commons name when present, otherwise retain the OCR fallback. */

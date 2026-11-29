@@ -181,6 +181,8 @@ try {
                     error_log('Vendor location back-fill failed: ' . $le->getMessage());
                 }
             }
+            // Nothing local matched: the shared vendor list may know it (by GST number, phone, web address or a header name).
+            if (empty($suggestions['vendor_id'])) $suggestions = kbAdoptVendorIntoSuggestions($ocrText, getDB(), $suggestions);
             // Gated vendor auto-creation (same logic as main upload path)
             if (empty($suggestions['vendor_id']) && !empty($parsed['vendor_hint'])) {
                 $rescanKb = kbCommonsVendorForCreation($ocrText, getDB());

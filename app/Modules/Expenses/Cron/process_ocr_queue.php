@@ -427,6 +427,8 @@ function processOcrJob(int $mediaId, int $userId, string $webPath, string $mimeT
             $gstValidation = validateGstMath($parsed);
         }
 
+        // Nothing local matched: the shared vendor list may know it (by GST number, phone, web address or a header name).
+        if (empty($suggestions['vendor_id'])) $suggestions = kbAdoptVendorIntoSuggestions($ocrText, $db, $suggestions);
         // Auto-create vendor from OCR hint when no match
         if (empty($suggestions['vendor_id']) && !empty($parsed['vendor_hint'])) {
             $kb = kbCommonsVendorForCreation($ocrText, $db);
