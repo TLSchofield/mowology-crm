@@ -111,3 +111,14 @@ Not re-walked this round (reviewed in rounds 1-4, findings 1-40): sign-up, setup
 58. "Save as: Client + job / Prospect only" comes first, before the owner has said who the client is; it is a decision about what they will do with the form, asked cold. Move to the end or default quietly. (Hick, Tesler)
 59. Property block: "Use my location" looks like a secondary button but is the faster path for on-site owners; put it above the address field and say what it does ("Fill from where I am"). (Tesler, Fitts)
 60. Four labelled boxes of the same size for First name, Last name, Phone, Street: the form is long, with no sign of how much is left. A short line "3 fields to save" or a counter helps. (Goal-gradient)
+
+## Round 6: Laws of UX on the iOS Add fan (screenshot only; AddDial.swift and motion not checked). Applies to Android's new Add and, where marked, iOS.
+Works: single dark X (Von Restorff); reach order, six items in one column, no sub-menus (Fitts, Hick); ~56pt targets at ~67pt pitch; scrim keeps focus (Selective Attention).
+61. The X sits over a label that still says "Add"; label it "Close". (Jakob)
+62. A dark smear at the left edge mid-height looks like a rendering leftover; check scrim vs capture, remove if real. (Aesthetic-Usability)
+63. Job's calendar-plus echoes the Schedule tab (useful); Quote's document icon echoes the Receipts tab (confusing). Give Quote a distinct glyph. (Similarity)
+64. "Task" and "Job" overlap in meaning for a new owner; add a short second line or hide Task until used. (Tesler, Hick)
+65. Make the label part of each button's tap target. (Fitts)
+66. Scan order is top to bottom, reach order bottom to top; keep reach order, write it in the spec. (Serial Position)
+67. iOS tab bar shows Search, Android shows Money: deliberate difference, record it so parity does not drift. (Jakob)
+68. Stagger in under 400 ms, fade when reduced motion is on; Back and scrim tap close it. (Doherty)
