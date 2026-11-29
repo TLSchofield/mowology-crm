@@ -163,6 +163,8 @@ require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptInboxRereadServ
 require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptAttachmentGuard.php';
 require_once __DIR__ . '/../app/Modules/Team/Services/TimesheetWeekService.php';
 require_once __DIR__ . '/../app/Modules/Team/Services/TimesheetReopenService.php';
+require_once __DIR__ . '/../app/Modules/Team/Services/TimesheetOwnerMobileService.php';
+require_once __DIR__ . '/../app/Modules/Team/Services/TimeEntryAdminService.php';
 require_once __DIR__ . '/../app/Modules/Comms/Services/IcloudInboxRouter.php';
 // Tidy iCloud (the one mailbox WRITER, the filing classifier, the tidy service + its IMAP port)
 require_once __DIR__ . '/../app/Services/Mail/ImapWriter.php';
