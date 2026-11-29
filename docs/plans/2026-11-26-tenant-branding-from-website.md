@@ -58,3 +58,11 @@ Each step is code-only except the pending-proposal table in step 3 (additive; dr
 1. Step 1 first, alone and deployed before the rest? Recommend yes (it removes Mowology's logo from tenants' invoices now).
 2. Sam's and Claudia's website addresses for the final test run.
 3. Where in the walkthrough the website step sits (recommend after the first receipt, before the bank upload).
+
+## Step 6: show the branded invoice when the owner looks at invoicing (Tim, 2026-11-29)
+Once the owner has approved their logo and colours, show a sample invoice in their own branding wherever they meet invoicing: the faded "Invoice" item in the Add fan (a tap answers with the preview, see Android findings 69-70), the Money tab's empty invoices block ("Your first invoice will look like this"), and the first-time Invoice screen on iPhone and Android.
+- It is an endowment cue (their logo, their colours, their name): they see the product as already theirs. (Peak-End, Von Restorff, Zeigarnik)
+- It must be plainly a sample: a visible "Sample" mark, invented client and lines, never Mowology's data and never anything that could be sent to a client by mistake. No send or export from the preview.
+- Built from the same `TenantBrand` template the real invoice uses, so what they see is what a client will get. If no logo or colours are approved yet, show the plain Ittai-neutral invoice and a "Add your logo" step, not a fake one.
+- Offline: the preview is a picture the server renders; show the last one saved on the phone, or say it needs signal. Never block the app on it.
+- Wording stays tenant-neutral (house rule); sample lines are generic ("Service", "Product"), not trade words.
