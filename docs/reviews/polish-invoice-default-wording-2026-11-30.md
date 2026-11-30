@@ -42,3 +42,12 @@ Never offered: card payment (Ittai takes none). Not included by default: late fe
 
 Chief verdict: SHIP, 4 lines rewritten.
 Not checked: not read aloud to owners; not rendered on a real invoice yet (that is the next build step).
+
+## The e-Transfer address is a one-screen question (Tim, 2026-11-30: "a big deal")
+Its own screen in onboarding and in Settings, never a field among others. One question, one input, one button.
+- Title: "Where should customers send e-Transfers?" One line under it: "This email goes on every invoice. A mistake sends money to the wrong place."
+- The input is pre-filled with the business email and shows the address large, so a typo is easy to see. Basic format check; no other validation.
+- Buttons: "Use this address" (primary), "Customers will call me instead" (secondary: no e-Transfer line is printed).
+- No money moves and no banking details are asked for, only an email address. (Penny's rule 3.)
+- Changing it later is the risky case, because a changed address redirects customer payments. Changing it asks the owner to confirm, writes who changed it and when, and emails the previous business address. (Decision for Tim: this confirm-and-notify step.)
+- Every platform the same: CRM, iPhone and Android in the same job (memory: design decisions reach native Android too).
