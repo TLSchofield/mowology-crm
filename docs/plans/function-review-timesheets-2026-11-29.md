@@ -185,6 +185,8 @@ Ranked by (risk removed + gap to leaders) over effort. Offline behaviour stated 
 
 ## 7. DECISIONS FOR TIM (max 8, recommendation first)
 
+**Decided 2026-11-30 (Tim): go with the recommendation on all eight.** Decision 6 is revised: use the BC Sunday–Saturday week for pay, overtime and the approval lock (CRA has no say; it works from pay periods). Ask the accountant only to confirm pay-period boundaries. Each build is non-trivial and needs its own plan before code; order: 1, 2, 3 (and the queue block), then 4–6, 8 in parallel, 7 last.
+
 1. **Auto clock-out: stop inventing an end time?** Recommend yes: close at last real activity and ask the person to confirm (idea 2). Today it can understate hours and overtime.
 2. **Keep the old values on every time edit?** Recommend yes, with a required reason (idea 1). Needed for a defensible record of hours.
 3. **Approved weeks: block the cron and force-close too?** Recommend yes, small change (idea 6).
