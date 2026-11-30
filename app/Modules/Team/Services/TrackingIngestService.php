@@ -135,12 +135,12 @@ class TrackingIngestService
      * client told tracking_allowed=false must stop capturing, which is how an
      * auto clock-out or an admin edit finally reaches a phone in someone's pocket.
      */
-    public static function policy(bool $userActive, bool $trackingEnabled, bool $consentOk, bool $clockedIn, ?int $activeVisitId, bool $onBreak = false): array
+    public static function policy(bool $userActive, bool $trackingEnabled, bool $consentOk, bool $clockedIn, ?int $activeVisitId, bool $onBreak = false, bool $consentWithdrawn = false): array
     {
         $reason = null;
         if (!$userActive)          { $reason = 'account_inactive'; }
         elseif (!$trackingEnabled) { $reason = 'tracking_disabled'; }
-        elseif (!$consentOk)       { $reason = 'consent_required'; }
+        elseif (!$consentOk)       { $reason = $consentWithdrawn ? 'consent_withdrawn' : 'consent_required'; }
         elseif (!$clockedIn)       { $reason = 'not_clocked_in'; }
         elseif ($onBreak)          { $reason = 'on_break'; }   // the break button pauses sharing (2026-10-13)
 
@@ -235,11 +235,22 @@ class TrackingIngestService
      */
     public function consentOk(int $userId): bool
     {
+        require_once __DIR__ . '/TrackingConsentService.php';
+        $consent = new TrackingConsentService($this->db);
+        if (TrackingConsentService::isWithdrawn($consent->latest($userId))) {
+            return false;
+        }
         if (!function_exists('getTimeClockSetting') || getTimeClockSetting('tracking_consent_required', '0') !== '1') {
             return true;
         }
-        require_once __DIR__ . '/TrackingConsentService.php';
-        return (new TrackingConsentService($this->db))->hasCurrentConsent($userId);
+        return $consent->hasCurrentConsent($userId);
+    }
+
+    /** The single answer to whether this person's account is currently trackable. */
+    public function trackingOnFor(int $userId): bool
+    {
+        $flags = $this->userFlags($userId);
+        return $flags['active'] && $flags['tracking'] && $this->consentOk($userId);
     }
 
     /**

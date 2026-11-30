@@ -147,7 +147,9 @@ try {
             // Under the same per-user lock as clockIn() (Codex review 2026-10-14), so a clock-in
             // tapped at the same moment can't open a second shift.
             if (!isset($db)) $db = getDB();
-            $autoClockIn = withTimeclockUserLock('clock', (int)$userId, function () use ($db, $userId, $tapped, $lat, $lng) {
+            require_once APP_ROOT . '/Modules/Team/Services/StartLocationRule.php';
+            list($ciLat, $ciLng) = StartLocationRule::storable(StartLocationRule::trackingOn($db, (int)$userId), $lat, $lng);
+            $autoClockIn = withTimeclockUserLock('clock', (int)$userId, function () use ($db, $userId, $tapped, $ciLat, $ciLng) {
                 $ckChk = $db->prepare(
                     "SELECT id FROM time_clock_entries
                      WHERE user_id = ? AND status = 'active' AND clock_out IS NULL
@@ -159,7 +161,7 @@ try {
                     "INSERT INTO time_clock_entries
                      (user_id, clock_in, clock_in_lat, clock_in_lng, status, created_at)
                      VALUES (?, COALESCE(?, NOW()), ?, ?, 'active', NOW())"
-                )->execute([$userId, $tapped, $lat, $lng]);
+                )->execute([$userId, $tapped, $ciLat, $ciLng]);
                 return true;
             });
 
