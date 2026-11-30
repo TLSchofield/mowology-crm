@@ -32,13 +32,13 @@ Never offered: card payment (Ittai takes none). Not included by default: late fe
 | Stage | Verdict | Findings |
 |---|---|---|
 | 1 Fit | PASS | Normal, not weird. Reader first (Hero & Guide). |
-| 2 Truth | ⚑ | GST hint rests on CRA GST/HST Memo 8-4 (regions file marks it Research); confirm with Sit Lim. e-Transfer address defaults to the business email, which may not be the one that receives e-Transfers. |
+| 2 Truth | ⚑ | GST hint rests on CRA GST/HST Memo 8-4 (regions file marks it Research); confirm with Sit Lim. e-Transfer address: RESOLVED (Tim, 2026-11-30): ask the owner. When they pick e-Transfer, ask "Which email receives your e-Transfers?", pre-filled with the business email and editable. No address given means the e-Transfer line is left out and the how-to-pay line falls back to "Call {phone}...". Needs one new setting (e.g. etransfer_email) and one onboarding/Settings question. |
 | 3 Words | FIX applied | Top message led with "Thank you for choosing {Business}" (company as subject): rewritten reader-first. "Call us before it passes" read as an order: now "tell us". Cheque line gained "Write the invoice number on it". Hint 1 lost "It saves a phone call" (ours) for "It saves them a call" (theirs). One thank-you only (template drops a second). No exclamation marks, no "please". |
 | 4 Use | PASS | Defaults are real text the owner can edit (Tesler: the system absorbs the work); hints appear on edit, not on load. |
 | 5 Look and feel | n/a | Text only; colours come from the tenant brand. |
 | 6 Safe and robust | PASS | No URLs, no crew names, no financial or tax advice, values escaped by the template (nl2br of esc). Mowology's own fields are not touched. |
 | 7 Real people | prepared | Show an invoice for 5 seconds. Ask "How much is due, by when, and how would you pay it?" and "Who is it from?" Five real customers of a trade business, not friends. |
-| 8 Ship | Tim: pending | Approve the wording and name the e-Transfer address rule. |
+| 8 Ship | Tim: pending | Approve the wording. |
 
 Chief verdict: SHIP, 4 lines rewritten.
 Not checked: not read aloud to owners; not rendered on a real invoice yet (that is the next build step).
