@@ -24,6 +24,7 @@
 require_once __DIR__ . '/CharlieFactAnswerer.php';
 require_once __DIR__ . '/CharliePaymentStory.php';
 require_once __DIR__ . '/CharlieAnswerStyle.php';
+require_once __DIR__ . '/CharlieSupplierAnswer.php';
 require_once dirname(__DIR__, 2) . '/Search/Services/ClientFactAnswerer.php';
 require_once dirname(__DIR__, 3) . '/Services/Llm/LlmGateway.php';
 require_once dirname(__DIR__, 3) . '/Services/HeadIdentity.php';
@@ -81,13 +82,15 @@ TXT;
     private $transport;
     private ?string $today;
     private CharlieFactAnswerer $facts;
+    private CharlieSupplierAnswer $supplier;
 
-    public function __construct(PDO $db, ?callable $transport = null, ?string $today = null, ?CharlieFactAnswerer $facts = null)
+    public function __construct(PDO $db, ?callable $transport = null, ?string $today = null, ?CharlieFactAnswerer $facts = null, ?CharlieSupplierAnswer $supplier = null)
     {
         $this->db = $db;
         $this->transport = $transport;
         $this->today = $today;
         $this->facts = $facts ?? new CharlieFactAnswerer($db, $today);
+        $this->supplier = $supplier ?? new CharlieSupplierAnswer($db);
     }
 
     private function today(): string { return $this->today ?? date('Y-m-d'); }
@@ -144,7 +147,7 @@ TXT;
     // ── Ask ──────────────────────────────────────────────────────────────────
 
     /** @return array{ok: bool, answer?: string, message?: string, source?: string, left: int, capped?: bool} */
-    public function ask(string $question, int $userId): array
+    public function ask(string $question, int $userId, ?callable $canSeePrices = null): array
     {
         if (!$this->ready()) return ['ok' => false, 'message' => 'Ask ' . HeadIdentity::chiefName() . ' needs migration 1215.', 'left' => 0];
         $question = self::cleanQuestion($question);
@@ -190,10 +193,28 @@ TXT;
         // A cached answer is only valid while the facts behind it are the same (a reminder going out or a payment landing changes them).
         $reuseKey = $matched + ($story ? ['story' => substr(md5(json_encode(array_column($story, 'signals'))), 0, 8)] : []);
 
+        // A plant or product on a supplier list, every word of the question a whole word of it: answer from the lists
+        // for free, even when a word also matched something in the CRM ("japanese maple #5" vs the Maple St properties).
+        // With nothing in the CRM, also "no supplier has it on a current list" for a known plant (2026-11-30).
+        try {
+            $prices = $canSeePrices !== null
+                ? (bool)$canSeePrices()
+                : (function_exists('userHasAnyPermission') && userHasAnyPermission(['products.view', 'quotes.edit']));
+            $sup = $this->supplier->answer($question, $prices);
+            if ($sup !== null && (!empty($sup['hit']) || array_sum($matched) === 0)) {
+                $answer = $sup['answer'];
+                if (array_sum($matched) > 0) $answer .= "\n(That also matches something in the CRM — ask with a name, a street or a quote number to look that up.)";
+                $this->record($question, $terms, $matched, 'supplier', $answer, null, 0, 0, null, $userId);
+                return ['ok' => true, 'answer' => $answer, 'source' => 'supplier', 'actions' => $sup['actions'] ?? [], 'left' => $this->status()['left']];
+            }
+        } catch (Throwable $e) {
+            error_log('Charlie supplier lists: ' . $e->getMessage());
+        }
+
         // Nothing in the CRM matched: say so for free.
         if (array_sum($matched) === 0) {
             $answer = $terms
-                ? "I can't find anyone or anything matching " . self::quoteList($terms) . " in the CRM. Try a last name, a street, or a quote or invoice number."
+                ? "I can't find anyone or anything matching " . self::quoteList($terms) . " in the CRM or the supplier lists. Try a last name, a street, a quote or invoice number, or a plant or product name."
                 : "I need a name, a street, or a quote or invoice number to look up. Who is this about?";
             $this->record($question, $terms, $matched, 'none', $answer, null, 0, 0, null, $userId);
             return ['ok' => true, 'answer' => $answer, 'source' => 'none', 'left' => $this->status()['left']];
