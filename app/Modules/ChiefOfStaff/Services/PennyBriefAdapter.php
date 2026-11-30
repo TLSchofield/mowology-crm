@@ -100,6 +100,16 @@ class PennyBriefAdapter
         } catch (Throwable $e) {
             error_log('Penny brief (receipt reader): ' . $e->getMessage());
         }
+        // Invoices she read from photos, waiting for the owner to keep or drop the services she found (Snap an invoice).
+        try {
+            $il = APP_ROOT . '/Modules/Expenses/Services/InvoiceLearnService.php';
+            if (is_file($il)) {
+                require_once $il;
+                $brief = self::withItems($brief, (new InvoiceLearnService($this->db))->briefItems());
+            }
+        } catch (Throwable $e) {
+            error_log('Penny brief (invoice learn): ' . $e->getMessage());
+        }
         // Questions Penny is waiting on (how you pay, company details, accounting software): the top line
         // and Kaname's list read this brief, so an open question must be in it (Tim, 2026-11-28: "Penny says all clear").
         try {
