@@ -232,6 +232,7 @@
 		CE8B19ACC901A0A4EAA5B079 /* InvoiceSnapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96C566CCC4330E31D6056287 /* InvoiceSnapView.swift */; };
 		73D386DC9743DEA2A4E1FA21 /* InvoiceSnapStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E53DED9FEEFF5638856A88B4 /* InvoiceSnapStore.swift */; };
 		911181BDBD093584C4065B5E /* InvoiceSnapSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C5DEE610E3CEF49D1B81B7C /* InvoiceSnapSender.swift */; };
+		EBB1AE1AAD395AC10EB77E31 /* InvoicePageThumb.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49D5F3E52648D02889B545AB /* InvoicePageThumb.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -462,6 +463,7 @@
 		96C566CCC4330E31D6056287 /* InvoiceSnapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceSnapView.swift; sourceTree = "<group>"; };
 		E53DED9FEEFF5638856A88B4 /* InvoiceSnapStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceSnapStore.swift; sourceTree = "<group>"; };
 		0C5DEE610E3CEF49D1B81B7C /* InvoiceSnapSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceSnapSender.swift; sourceTree = "<group>"; };
+		49D5F3E52648D02889B545AB /* InvoicePageThumb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoicePageThumb.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -910,6 +912,7 @@
 				5451ED2A1F42D5FEF5A9A11D /* InvoiceScannerView.swift */,
 				3E3F5E222DEE5B248E1F9FFC /* InvoiceSnapViewModel.swift */,
 				96C566CCC4330E31D6056287 /* InvoiceSnapView.swift */,
+				49D5F3E52648D02889B545AB /* InvoicePageThumb.swift */,
 			);
 			path = Invoices;
 			sourceTree = "<group>";
@@ -1204,6 +1207,7 @@
 				CE8B19ACC901A0A4EAA5B079 /* InvoiceSnapView.swift in Sources */,
 				73D386DC9743DEA2A4E1FA21 /* InvoiceSnapStore.swift in Sources */,
 				911181BDBD093584C4065B5E /* InvoiceSnapSender.swift in Sources */,
+				EBB1AE1AAD395AC10EB77E31 /* InvoicePageThumb.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

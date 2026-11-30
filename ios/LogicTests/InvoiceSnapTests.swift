@@ -40,6 +40,7 @@ expect(L.readLine(nil) == "", "no notes")
 // Edits and confirm
 var edits = L.editsFor(batch!.rows)
 expect(edits.count == 2 && edits[0].price == "45.50" && edits[0].keep, "edits start kept with two decimals")
+edits[0].variesByClient = false   // "Lawn cut" starts as per-client; this check is about a fixed price
 edits[1].keep = false
 expect(L.keptCount(edits) == 1, "one kept")
 edits[0].price = "$1,200.5"
@@ -51,6 +52,18 @@ expect(keep.count == 1 && keep[0]["name"] as? String == "Lawn cut" && keep[0]["p
 edits[0].price = "abc"
 expect(L.keptCount(edits) == 0, "bad price is not kept")
 expect(L.priceOrNil("-1") == nil && L.priceOrNil("1000000") == nil && L.priceOrNil("0") == 0, "price bounds")
+
+// Per-client services (Tim, 2026-11-30: lawn-cut prices vary per client)
+expect(L.looksPricedPerClient("BI-WEEKLY LAWN CUT") && L.looksPricedPerClient("14 Day Lawn Cut Service") && !L.looksPricedPerClient("Mulch, 3 yards"), "per-client guess")
+var pc = L.editsFor([L.Row(id: "r1", name: "BI-WEEKLY LAWN CUT", price: 162.75, unit: "", timesSeen: 1)])
+expect(pc[0].variesByClient && pc[0].readPrice == 162.75, "lawn cut starts on per-client")
+let pcKeep = L.confirmBody(batchId: 2, edits: pc)["keep"] as? [[String: Any]] ?? []
+expect(pcKeep.count == 1 && pcKeep[0]["price"] as? Double == 0.02, "per-client saves at the placeholder, not one client's price")
+pc[0].price = "abc"
+expect(L.keptCount(pc) == 1, "per-client needs no price")
+pc[0].variesByClient = false
+expect(L.keptCount(pc) == 0, "fixed price still needs a price")
+expect(L.perClientWords(L.editsFor([L.Row(id: "r1", name: "x", price: 162.75, unit: "", timesSeen: 1)])[0]).contains("$0.02") && L.perClientWords(pc[0]).contains("$162.75"), "per-client words")
 
 // Keys, files
 expect(L.newKey(ownerId: 5, nowMs: 100, rand: 35) == "i5-100-z", "key shape")

@@ -92,7 +92,8 @@ struct InvoiceSnapView: View {
                 .font(appStyle.font(.subheadline, weight: .semibold))
                 .foregroundStyle(appStyle.text)
             ForEach(Array(vm.draft.enumerated()), id: \.element.id) { i, page in
-                HStack {
+                HStack(spacing: 12) {
+                    InvoicePageThumb(source: .data(page.data), isPDF: page.isPDF)
                     Text("Page \(i + 1)\(page.isPDF ? " (PDF)" : "")")
                         .font(appStyle.font(.subheadline))
                         .foregroundStyle(appStyle.text)
@@ -168,6 +169,13 @@ struct InvoiceSnapView: View {
 
     private func waitingRow(_ snap: InvoiceSnapStore.Snap) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(snap.pages, id: \.self) { url in
+                        InvoicePageThumb(source: .file(url), isPDF: url.pathExtension.lowercased() == "pdf", size: 48)
+                    }
+                }
+            }
             Text(InvoiceSnapLogic.waitingWords(state: snap.state, detail: snap.detail, online: sender.online)
                  + " (\(InvoiceSnapLogic.pageCountWords(snap.pages.count)))")
                 .font(appStyle.font(.subheadline))
@@ -220,11 +228,20 @@ struct InvoiceSnapView: View {
                     if e.keep {
                         HStack(spacing: 8) {
                             TextField("Name", text: $e.name).textFieldStyle(.roundedBorder)
-                            TextField("Price", text: $e.price).textFieldStyle(.roundedBorder)
-                                .keyboardType(.decimalPad)
-                                .frame(width: 110)
+                            if !e.variesByClient {
+                                TextField("Price", text: $e.price).textFieldStyle(.roundedBorder)
+                                    .keyboardType(.decimalPad)
+                                    .frame(width: 110)
+                            }
                         }
                         TextField("Unit (optional)", text: $e.unit).textFieldStyle(.roundedBorder)
+                        Toggle("Price varies by client", isOn: $e.variesByClient)
+                            .font(appStyle.font(.subheadline))
+                            .foregroundStyle(appStyle.text)
+                            .tint(appStyle.tenant)
+                        if e.variesByClient {
+                            Text(InvoiceSnapLogic.perClientWords(e)).font(appStyle.font(.caption)).foregroundStyle(appStyle.meta)
+                        }
                     }
                     if let seen = InvoiceSnapLogic.seenWords(e) {
                         Text(seen).font(appStyle.font(.caption)).foregroundStyle(appStyle.meta)
