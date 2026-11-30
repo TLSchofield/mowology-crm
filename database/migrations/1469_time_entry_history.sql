@@ -1,4 +1,4 @@
--- Migration 1468: Keep an audit history of changes to employee time entries.
+-- Migration 1469: Keep an audit history of changes to employee time entries.
 
 CREATE TABLE IF NOT EXISTS time_entry_history (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
