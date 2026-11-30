@@ -77,6 +77,47 @@ class ExpenseApprovalServiceTest extends TestCase
         $svc->approve(42, ['id' => 5]);
     }
 
+    /**
+     * One-step "File receipt" for the account owner (Tim, 2026-11-26/29): expense-save.php asks for owner_self_file only after
+     * ReceiptSelfFiling::decide() said yes. The owner's per-user flag is off by default, so without this option approve()
+     * would throw and the receipt would never file. The audit source says who approved it: the submitter.
+     */
+    public function test_owner_self_file_option_lets_the_submitter_approve_and_audits_the_source(): void
+    {
+        $db = $this->createMock(PDO::class);
+        ClosedBooks::pretend($db, null);
+        // Only the existence check is queried: with the option the per-user flag is never read.
+        $db->expects($this->once())->method('prepare')->willReturn($this->makeStmt(['id' => 42, 'status' => 'pending_approval', 'created_by' => 5]));
+
+        $gate = new ExpenseGateSpy();
+        $result = (new ExpenseApprovalService($db, $gate))->approve(42, ['id' => 5], ['source' => 'self_file', 'owner_self_file' => true]);
+
+        $this->assertTrue($result['success']);
+        $this->assertCount(1, $gate->calls);
+        $this->assertSame('approved', $gate->calls[0]['changes']['status']);
+        $this->assertSame(5, $gate->calls[0]['changes']['approved_by']);
+        $this->assertSame('self_file', $gate->calls[0]['source']);
+        $this->assertSame('approve', $gate->calls[0]['opts']['transition']);
+    }
+
+    public function test_self_approval_is_still_blocked_without_the_owner_self_file_option(): void
+    {
+        $s = $this->makeStmt(['id' => 42, 'status' => 'pending_approval', 'created_by' => 5]);
+        $s->method('fetchColumn')->willReturn(0);   // the per-user exemption is off
+        $db = $this->createMock(PDO::class);
+        $db->method('prepare')->willReturn($s);
+        $gate = new ExpenseGateSpy();
+
+        try {
+            // A source name alone, or any other option, never lifts the rule.
+            (new ExpenseApprovalService($db, $gate))->approve(42, ['id' => 5], ['source' => 'self_file']);
+            $this->fail('self-approval must stay blocked unless the server passes owner_self_file');
+        } catch (Exception $e) {
+            $this->assertSame('Cannot approve your own expense', $e->getMessage());
+        }
+        $this->assertCount(0, $gate->calls);
+    }
+
     public function test_approve_succeeds_for_a_different_approver(): void
     {
         $checkStmt = $this->makeStmt(['id' => 42, 'status' => 'draft', 'created_by' => 5]);
