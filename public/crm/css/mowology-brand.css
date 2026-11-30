@@ -42292,3 +42292,8 @@ body.mw-books {
 .mw-itt-swatch { width: 84px; height: 54px; border-radius: 6px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .2); cursor: pointer; color: #fff; text-shadow: 0 0 3px rgba(0,0,0,.6); }
 .mw-itt-swatch small { font-size: 11px; }
 @media (max-width: 991px) { .mw-itt-split { flex-direction: column; } .mw-itt-preview { position: static; width: 100%; } }
+.mw-itt-q { display: block; font-style: normal; font-size: 11px; margin-top: 2px; }
+.mw-itt-q-good { color: var(--mw-green); }
+.mw-itt-q-ok { color: var(--mw-orange); }
+.mw-itt-q-low { color: var(--mw-orange); font-weight: 600; }
+.mw-itt-advice { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--mw-orange); background: var(--mw-light); font-size: 13px; color: var(--mw-forest); }

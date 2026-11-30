@@ -91,4 +91,14 @@ HTML;
         $this->assertGreaterThan(array_search('https://heritagetreeservice.ca/own-icon.png', $r['logo_urls']),
             array_search('https://heritagetreeservice.ca/uploads/ISAlogo1.jpg', $r['logo_urls']));
     }
+
+    public function testLogoQualityGrades(): void
+    {
+        $this->assertSame('good', $this->svc->assessLogo(500, 470)['quality']);   // crisp
+        $this->assertSame('ok', $this->svc->assessLogo(150, 118)['quality']);     // fine on screen, soft in print
+        $low = $this->svc->assessLogo(16, 16);                                    // favicon
+        $this->assertSame('low', $low['quality']);
+        $this->assertStringContainsString('Upload', $low['advice']);
+        $this->assertSame('good', $this->svc->assessLogo(1200, 300)['quality']);  // wide wordmark
+    }
 }

@@ -388,7 +388,7 @@ if ($modern && $invoiceFooterText !== '' && !$dropFooterText) {
             ?>
             <img src="<?php echo $logoPath; ?>" alt="<?php echo $esc($bizName); ?>" style="max-height: 30px; margin-bottom: 3px;">
             <?php elseif (!empty($brand['logoFile'])): ?>
-            <img src="<?php echo $esc($brand['logoFile']); ?>" alt="<?php echo $esc($brand['logoAlt'] !== '' ? $brand['logoAlt'] : $bizName); ?>" style="max-height: 30px; margin-bottom: 3px;">
+            <img src="<?php echo $esc($brand['logoFile']); ?>" alt="<?php echo $esc($brand['logoAlt'] !== '' ? $brand['logoAlt'] : $bizName); ?>" style="max-height: 64px; max-width: 190px; margin-bottom: 4px;">
             <?php endif; ?>
             <div class="brand-name"><?php echo $esc(strtoupper($bizName)); ?></div>
             <?php if ($bizTagline !== ''): ?>

@@ -74,7 +74,9 @@ class BrandScrapeService
                 $notes[] = 'Skipped a logo that is not a JPG/PNG/GIF/WebP image: ' . $lu;
                 continue;
             }
-            $logos[] = ['source' => $lu, 'data_uri' => $png['data_uri'], 'width' => $png['w'], 'height' => $png['h']];
+            $q = $this->assessLogo($png['orig_w'], $png['orig_h']);
+            $logos[] = ['source' => $lu, 'data_uri' => $png['data_uri'], 'width' => $png['orig_w'], 'height' => $png['orig_h'],
+                        'quality' => $q['quality'], 'advice' => $q['advice']];
             // Dominant colours from the first usable logo join the candidates.
             if (count($logos) === 1) {
                 // Logo colours are the strongest brand signal: they go first.
@@ -89,6 +91,7 @@ class BrandScrapeService
             }
         }
         if (!$logos) { $notes[] = 'No usable logo found. Upload one instead.'; }
+        elseif ($logos[0]['quality'] !== 'good') { $notes[] = 'The best logo found is ' . ($logos[0]['quality'] === 'low' ? 'too small' : 'on the small side') . '. ' . $logos[0]['advice']; }
         if (!$colours) { $notes[] = 'No brand colours found. Pick one by hand.'; }
 
         return [
@@ -318,6 +321,7 @@ class BrandScrapeService
         if (!$im) { return null; }
         if (function_exists('imagepalettetotruecolor')) { imagepalettetotruecolor($im); }
         $w = imagesx($im); $h = imagesy($im);
+        $origW = $w; $origH = $h;
         if ($w < 16 || $h < 16) { return null; }
         if ($w > 500) {
             $nh = (int)round($h * 500 / $w);
@@ -352,7 +356,28 @@ class BrandScrapeService
             if (count($dominant) >= 3) { break; }
         }
         ob_start(); imagepng($im); $png = ob_get_clean();
-        return ['data_uri' => 'data:image/png;base64,' . base64_encode((string)$png), 'w' => $w, 'h' => $h, 'dominant' => $dominant];
+        return ['data_uri' => 'data:image/png;base64,' . base64_encode((string)$png), 'w' => $w, 'h' => $h, 'orig_w' => $origW, 'orig_h' => $origH, 'dominant' => $dominant];
+    }
+
+    /**
+     * How a logo of this pixel size will print on the invoice, where it sits in a 190 x 64 px box.
+     * Pure. ratio = native pixels per displayed pixel: 2 or more prints crisp, 1 to 2 is fine on screen
+     * but soft on paper, under 1 is upscaled and blurry.
+     * @return array{quality:string,advice:string,ratio:float}
+     */
+    public function assessLogo(int $w, int $h): array
+    {
+        $w = max(1, $w); $h = max(1, $h);
+        $displayScale = min(190 / $w, 64 / $h);
+        $ratio = round(1 / $displayScale, 2);
+        if ($ratio >= 2) { return ['quality' => 'good', 'advice' => '', 'ratio' => $ratio]; }
+        $needH = 128;
+        $needW = (int)ceil($needH * $w / $h);
+        $size = 'about ' . $needW . ' x ' . $needH . ' pixels';
+        if ($ratio >= 1) {
+            return ['quality' => 'ok', 'advice' => "It looks fine on screen but may print slightly soft. A PNG of $size or larger would be sharper. Upload one if you have it.", 'ratio' => $ratio];
+        }
+        return ['quality' => 'low', 'advice' => "It is too small and will look blurry on an invoice. Upload a larger logo, a PNG of $size or more.", 'ratio' => $ratio];
     }
 
     // ------------------------------------------------------------------ utils

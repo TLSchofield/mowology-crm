@@ -122,6 +122,7 @@ $csrf = generateCSRFToken();
     <section class="mw-itt-stage">
       <h2><span class="mw-itt-num">2</span> Logo</h2>
       <div id="logoChoices" class="mw-itt-logos"><span class="text-muted">Read a site, or upload one.</span></div>
+      <div id="logoAdvice" class="mw-itt-advice" hidden></div>
       <div class="mw-itt-row">
         <input type="file" id="logoFile" accept="image/png,image/jpeg,image/gif" class="form-control-file">
         <button type="button" class="btn btn-outline-secondary btn-sm" id="logoClear">No logo</button>
@@ -219,9 +220,29 @@ $csrf = generateCSRFToken();
     var f = e.target.files[0]; if (!f) return;
     if (f.size > 1500000) { alert('Logo is over 1.5 MB.'); return; }
     var fr = new FileReader();
-    fr.onload = function () { state.logo_src = fr.result; queue(); };
+    fr.onload = function () {
+      var im = new Image();
+      im.onload = function () { var g = gradeUpload(im.width, im.height); advise(g[0], g[1]); };
+      im.src = fr.result;
+      state.logo_src = fr.result; queue();
+    };
     fr.readAsDataURL(f);
   });
+
+  function advise(q, text) {
+    var el = $('logoAdvice');
+    el.hidden = (q === 'good' || !text);
+    el.className = 'mw-itt-advice mw-itt-advice-' + q;
+    el.textContent = text;
+  }
+  // Same grading as the server (BrandScrapeService::assessLogo): logo sits in a 190 x 64 box.
+  function gradeUpload(w, h) {
+    var ratio = 1 / Math.min(190 / w, 64 / h);
+    var needW = Math.ceil(128 * w / h);
+    if (ratio >= 2) { return ['good', '']; }
+    if (ratio >= 1) { return ['ok', 'It looks fine on screen but may print slightly soft. A PNG of about ' + needW + ' x 128 pixels or larger would be sharper.']; }
+    return ['low', 'It is too small and will look blurry on an invoice. Upload a PNG of about ' + needW + ' x 128 pixels or more.'];
+  }
 
   function showResult(d) {
     var msg = [];
@@ -235,12 +256,12 @@ $csrf = generateCSRFToken();
     var missing = ['name', 'phone', 'email', 'address'].filter(function (k) { return !state[k]; });
     state.website = (d.url || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
 
-    var lc = $('logoChoices'); lc.innerHTML = '';
+    var lc = $('logoChoices'); lc.innerHTML = ''; advise('good', '');
     (d.logos || []).forEach(function (l, i) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'mw-itt-logo';
-      b.innerHTML = '<img alt="logo option"><small>' + l.width + '×' + l.height + '</small>';
+      b.innerHTML = '<img alt="logo option"><small>' + l.width + '×' + l.height + '</small><em class="mw-itt-q mw-itt-q-' + l.quality + '">' + ({good:'Sharp', ok:'Small', low:'Too small'})[l.quality] + '</em>';
       b.firstChild.src = l.data_uri;
-      b.addEventListener('click', function () { state.logo_src = l.data_uri; lc.querySelectorAll('.mw-itt-logo').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); queue(); });
+      b.addEventListener('click', function () { advise(l.quality, l.advice); state.logo_src = l.data_uri; lc.querySelectorAll('.mw-itt-logo').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); queue(); });
       lc.appendChild(b);
       if (i === 0) { b.click(); }
     });
