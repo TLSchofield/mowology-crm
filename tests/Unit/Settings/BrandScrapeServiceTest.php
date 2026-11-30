@@ -78,4 +78,17 @@ HTML;
         $r = $this->svc->analyzeHtml($html, 'https://example.com/');
         $this->assertSame('', $r['phone']);
     }
+
+    public function testCertificationBadgesNeverBeatTheBusinessOwnLogo(): void
+    {
+        $html = '<html><head><title>Heritage Tree Service</title><link rel="apple-touch-icon" href="/own-icon.png"></head><body>'
+              . '<img class="logo-image" src="/uploads/ISAlogo1.jpg" alt="ISA certified arborist">'
+              . '<header><a href="/"><img src="/uploads/heritage-mark.png" alt="Heritage Tree Service"></a></header>'
+              . '<footer><img src="/uploads/bbb-logo.png" alt="BBB accredited"></footer></body></html>';
+        $r = $this->svc->analyzeHtml($html, 'https://heritagetreeservice.ca/');
+        $this->assertSame('https://heritagetreeservice.ca/uploads/heritage-mark.png', $r['logo_urls'][0]);
+        $this->assertSame('https://heritagetreeservice.ca/own-icon.png', $r['logo_urls'][1]);
+        $this->assertGreaterThan(array_search('https://heritagetreeservice.ca/own-icon.png', $r['logo_urls']),
+            array_search('https://heritagetreeservice.ca/uploads/ISAlogo1.jpg', $r['logo_urls']));
+    }
 }

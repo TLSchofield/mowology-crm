@@ -129,30 +129,62 @@ class BrandScrapeService
             $name = trim((string)preg_split('/\s[|\x{2013}\x{2014}-]\s/u', $title)[0]);
         }
 
-        // Logo candidates, best first
-        $logos = [];
-        foreach ($xp->query('//img') as $img) {
-            $hay = strtolower($img->getAttribute('src') . ' ' . $img->getAttribute('alt') . ' ' . $img->getAttribute('class') . ' ' . $img->getAttribute('id'));
-            if (strpos($hay, 'logo') !== false && $img->getAttribute('src') !== '') {
-                $logos[] = $img->getAttribute('src');
-            }
-        }
+        // Logo candidates, scored. Certification / membership badges (ISA, BBB, "certified"...) are often
+        // tagged "logo" by themes, so they are pushed to the bottom; the site's own header logo, its declared
+        // schema.org logo, and images named after the business rise.
+        $host = strtolower((string)parse_url($baseUrl, PHP_URL_HOST));
+        $hostLabel = preg_replace('/^www\./', '', $host);
+        $hostLabel = explode('.', $hostLabel)[0];
+        $tokens = [];
+        foreach (preg_split('/[^a-z0-9]+/', strtolower($name)) as $w) { if (strlen($w) >= 4) { $tokens[] = $w; } }
+        if (strlen($hostLabel) >= 4) { $tokens[] = $hostLabel; }
+        $badge = '/(^|[^a-z])(isa|tcia|bbb|certif|member|badge|award|accredit|affiliat|associat|partner|insured|wcb|worksafe|google|facebook|instagram|twitter|linkedin|youtube|yelp|trustpilot|houzz|homestars|verified|seal|guarantee)/';
         $jsonLd = $this->jsonLd($xp);
+        $cands = [];   // url => score
+        $add = function (string $u, int $score, string $hay) use (&$cands, $badge, $tokens, $baseUrl) {
+            $u = trim($u);
+            if ($u === '') { return; }
+            $h = strtolower($hay . ' ' . $u);
+            if (preg_match($badge, $h)) { $score -= 100; }
+            foreach ($tokens as $t) { if (strpos($h, $t) !== false) { $score += 15; break; } }
+            $abs = $this->absoluteUrl($u, $baseUrl);
+            if ($abs === null) { return; }
+            $cands[$abs] = max($cands[$abs] ?? -1000, $score);
+        };
+        foreach ($xp->query('//img') as $img) {
+            $src = $img->getAttribute('src');
+            if ($src === '') { $src = $img->getAttribute('data-src'); }
+            $hay = $img->getAttribute('alt') . ' ' . $img->getAttribute('class') . ' ' . $img->getAttribute('id') . ' ' . $img->getAttribute('title');
+            $isLogo = stripos($src . ' ' . $hay, 'logo') !== false;
+            $score = $isLogo ? 10 : 0;
+            if (preg_match('/custom-logo|site-logo|navbar-brand|brand-logo|header-logo/i', $hay)) { $score += 25; }
+            for ($p = $img->parentNode; $p instanceof DOMElement; $p = $p->parentNode) {
+                $tag = strtolower($p->nodeName);
+                if (in_array($tag, ['header', 'nav'], true) || preg_match('/(^|\s)(site-header|header|navbar|masthead|logo)(\s|$|-)/i', $p->getAttribute('class'))) { $score += 20; break; }
+                if ($tag === 'footer') { $score -= 15; break; }
+            }
+            $a = $img->parentNode;
+            if ($a instanceof DOMElement && strtolower($a->nodeName) === 'a') {
+                $href = trim($a->getAttribute('href'));
+                $abs = $this->absoluteUrl($href, $baseUrl);
+                if ($href === '/' || $abs === rtrim($baseUrl, '/') . '/' || $abs === $baseUrl) { $score += 20; }
+            }
+            if ($isLogo || $score > 0) { $add($src, $score, $hay); }
+        }
         foreach ($jsonLd as $node) {
             if (!empty($node['logo'])) {
-                $logos[] = is_array($node['logo']) ? (string)($node['logo']['url'] ?? '') : (string)$node['logo'];
+                $lu = is_array($node['logo']) ? (string)($node['logo']['url'] ?? '') : (string)$node['logo'];
+                $add($lu, 40, 'schema logo');
             }
         }
-        foreach ($xp->query("//link[contains(@rel,'apple-touch-icon')]/@href") as $a) { $logos[] = $a->nodeValue; }
-        foreach ($xp->query("//link[contains(@rel,'icon')]/@href") as $a) { $logos[] = $a->nodeValue; }
-        $og = $meta('property', 'og:image');   // usually a hero photo, so last resort
-        if ($og !== '') { $logos[] = $og; }
+        foreach ($xp->query("//link[contains(@rel,'apple-touch-icon')]/@href") as $a) { $add($a->nodeValue, 20, 'apple-touch-icon'); }
+        foreach ($xp->query("//link[contains(@rel,'icon')]/@href") as $a) { $add($a->nodeValue, 5, 'icon'); }
+        $og = $meta('property', 'og:image');   // usually a hero photo: last resort
+        if ($og !== '') { $add($og, 0, 'og:image'); }
+        arsort($cands);
         $logoUrls = [];
-        foreach ($logos as $l) {
-            $abs = $this->absoluteUrl(trim((string)$l), $baseUrl);
-            if ($abs !== null && !in_array($abs, $logoUrls, true) && !preg_match('/\.svg(\?|$)/i', $abs)) {
-                $logoUrls[] = $abs;
-            }
+        foreach (array_keys($cands) as $abs) {
+            if (!preg_match('/\.svg(\?|$)/i', $abs)) { $logoUrls[] = $abs; }
         }
 
         // CSS
