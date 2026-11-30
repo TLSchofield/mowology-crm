@@ -1174,6 +1174,8 @@ function _createMailer(): ?\PHPMailer\PHPMailer\PHPMailer
         $mail->CharSet    = 'UTF-8';
         $mail->Encoding   = '8bit';
         $mail->XMailer    = _idFromName() . ' CRM';
+        // PHPMailer waits 300 seconds by default: a stuck mail server froze the sign-up request for five minutes.
+        $mail->Timeout    = 15;
 
         $mail->setFrom(_idFromEmail(), _idFromName());
         $mail->addReplyTo(_idReplyTo(), _idFromName());
@@ -1183,6 +1185,23 @@ function _createMailer(): ?\PHPMailer\PHPMailer\PHPMailer
         error_log("_createMailer error: " . $e->getMessage());
         return null;
     }
+}
+
+/** Readable plain text from an HTML email: block ends become line breaks, tags and style/script blocks go. */
+function _plainTextOf(string $html): string
+{
+    $t = preg_replace('#<(style|script|head)\b[^>]*>.*?</\1>#is', '', $html);
+    $t = preg_replace('#<\s*br\s*/?>|</(p|div|tr|h[1-6]|li)>#i', "\n", (string)$t);
+    $t = html_entity_decode(strip_tags((string)$t), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $t = preg_replace("/[ \t]+/", ' ', $t);
+    return trim((string)preg_replace("/\n\s*\n+/", "\n\n", (string)$t));
+}
+
+/** True when a PHPMailer error means the connection or login failed before any message was accepted. */
+function _smtpConnectFailed(string $message): bool
+{
+    return stripos($message, 'SMTP connect() failed') !== false
+        || stripos($message, 'Could not connect to SMTP host') !== false;   // not 'timed out': that can come after DATA was accepted
 }
 
 /**
@@ -1213,14 +1232,30 @@ function _sendViaPhpMailer(
         $mail->Subject = $subject;
         $mail->isHTML(true);
         $mail->Body = $htmlBody;
+        // A plain-text part beside the HTML: mail with HTML only is a common junk-filter signal (2026-11-30).
+        $mail->AltBody = _plainTextOf($htmlBody);
 
         if ($attachmentPath) {
             $mail->addAttachment($attachmentPath, basename($attachmentPath));
         }
 
-        $result = $mail->send();
+        try {
+            $result = $mail->send();
+        } catch (\PHPMailer\PHPMailer\Exception $first) {
+            // One fast retry, only when the connection itself failed (nothing was accepted yet, so no double send).
+            if (!_smtpConnectFailed($first->getMessage())) throw $first;
+            error_log('PHPMailer: connect failed, retrying once — ' . $first->getMessage());
+            usleep(500000);
+            $result = $mail->send();
+        }
 
-        logEmailAttempt($to, $subject, $htmlBody, 'PHPMailer SMTP (' . ($mail->Host ?? '') . ')', $result);
+        $handoff = isset($_SERVER['REQUEST_TIME_FLOAT']) ? max(0.0, microtime(true) - (float)$_SERVER['REQUEST_TIME_FLOAT']) : null;
+        $queueRef = '';
+        if ($result && method_exists($mail, 'getSMTPInstance')) {
+            $smtp = $mail->getSMTPInstance();
+            $queueRef = ($smtp && method_exists($smtp, 'getLastTransactionID')) ? (string)$smtp->getLastTransactionID() : '';
+        }
+        logEmailAttempt($to, $subject, $htmlBody, 'PHPMailer SMTP (' . ($mail->Host ?? '') . ')', $result, $handoff, $queueRef);
 
         if ($result) {
             error_log("PHPMailer: sent to {$to}");

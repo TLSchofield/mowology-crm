@@ -45,6 +45,7 @@ require_once __DIR__ . '/../app/Modules/Accounting/Services/YardiEftInboxService
 require_once __DIR__ . '/../app/Modules/Accounting/Services/ClientCreditService.php';
 require_once __DIR__ . '/../app/Services/Messaging/EmailWrapper.php';
 require_once __DIR__ . '/../app/Services/Messaging/EmailLog.php';
+require_once __DIR__ . '/../app/Services/Messaging/EmailDeliveryHealth.php';
 
 // Quotes
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteService.php';

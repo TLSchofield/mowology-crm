@@ -35,20 +35,28 @@ final class EmailLog
     }
 
     /** One tab-separated line: time, sent/failed, recipient, subject, transport, size of the email. Never its text. */
-    public static function line(string $to, string $subject, string $headers, bool $ok, int $bodyLength, int $now): string
+    public static function line(string $to, string $subject, string $headers, bool $ok, int $bodyLength, int $now, ?float $handoffSeconds = null, string $queueRef = ''): string
     {
-        return implode("\t", [
+        $fields = [
             date('Y-m-d H:i:s', $now),
             $ok ? 'sent' : 'failed',
             self::clean($to, 200),
             self::clean($subject, 150),
             self::transport($headers),
             $bodyLength . ' bytes',
-        ]) . "\n";
+        ];
+        // 2026-11-30 (slow sign-up codes): seconds from the start of the request to the mail server accepting the
+        // message, and the mail server's own queue id ("1vPxyz-0001AB-2C") so the cPanel Track Delivery page can
+        // show what happened after hand-off. Both are optional; older lines have neither.
+        if ($handoffSeconds !== null) {
+            $fields[] = 'handoff=' . number_format(max(0.0, $handoffSeconds), 2, '.', '') . 's';
+            if ($queueRef !== '') $fields[] = 'queue=' . self::clean($queueRef, 60);
+        }
+        return implode("\t", $fields) . "\n";
     }
 
     /** Append one attempt to today's file for this business; start-of-day also prunes old files. Returns the file, or null if nothing was written. */
-    public static function record(string $to, string $subject, string $headers, bool $ok, int $bodyLength, ?string $root = null, ?int $now = null): ?string
+    public static function record(string $to, string $subject, string $headers, bool $ok, int $bodyLength, ?string $root = null, ?int $now = null, ?float $handoffSeconds = null, string $queueRef = ''): ?string
     {
         $root = $root ?? (defined('STORAGE_ROOT') ? STORAGE_ROOT : '');
         if ($root === '') return null;
@@ -59,7 +67,7 @@ final class EmailLog
 
         $file = $dir . '/email-' . date('Y-m-d', $now) . '.log';
         $newDay = !is_file($file);
-        if (@file_put_contents($file, self::line($to, $subject, $headers, $ok, $bodyLength, $now), FILE_APPEND | LOCK_EX) === false) {
+        if (@file_put_contents($file, self::line($to, $subject, $headers, $ok, $bodyLength, $now, $handoffSeconds, $queueRef), FILE_APPEND | LOCK_EX) === false) {
             return null;
         }
         if ($newDay) {
