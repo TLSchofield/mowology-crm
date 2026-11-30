@@ -54,7 +54,8 @@ class InvoiceWordingTest extends TestCase
     {
         $db = new PDO('sqlite::memory:');
         $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $db->exec("CREATE TABLE business_settings (id INTEGER PRIMARY KEY, company_phone TEXT, company_email TEXT, etransfer_email TEXT,
+        $db->exec("CREATE TABLE ops_settings (setting_key TEXT, setting_value TEXT, description TEXT)");
+        $db->exec("CREATE TABLE business_settings (id INTEGER PRIMARY KEY, company_phone TEXT, company_email TEXT,
             invoice_message_header TEXT, invoice_payment_instructions TEXT, invoice_terms_text TEXT, invoice_footer_text TEXT)");
         $db->exec("INSERT INTO business_settings (id, company_phone, company_email, invoice_message_header, invoice_payment_instructions)
             VALUES (1, '778 316 6065', 'hi@x.ca', 'My own thanks', NULL)");

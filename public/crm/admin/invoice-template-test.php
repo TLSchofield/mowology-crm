@@ -223,12 +223,14 @@ $csrf = generateCSRFToken();
   function queue() { clearTimeout(timer); timer = setTimeout(function () { render(); loadWording(false); }, 250); }
 
   // Suggested wording and hints come from the server (InvoiceWording), the same text the apps will use.
+  var wseq = 0;
   function loadWording(fill) {
+    var mine = ++wseq;
     return fetch(location.href, { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin',
       body: JSON.stringify({ csrf:CSRF, action:'wording', brand:state }) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        if (!d.ok) { return; }
+        if (!d.ok || (mine !== wseq && !fill)) { return; }
         if (fill) { Object.keys(d.defaults).forEach(function (k) { state[k] = d.defaults[k]; }); syncInputs(); }
         document.querySelectorAll('[data-hint]').forEach(function (el) {
           var h = d.hints[el.dataset.hint] || [];

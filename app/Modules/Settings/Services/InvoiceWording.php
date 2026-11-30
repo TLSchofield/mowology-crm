@@ -102,6 +102,14 @@ final class InvoiceWording
             return [];
         }
         if (!$row || !isset($row['id'])) { return []; }
+        // The owner's confirmed address lives in ops_settings (BusinessIdentity's store). Unset = no e-Transfer line.
+        try {
+            $st = $db->prepare("SELECT setting_value FROM ops_settings WHERE setting_key = 'etransfer_email'");
+            $st->execute();
+            $row['etransfer_email'] = trim((string)$st->fetchColumn());
+        } catch (Throwable $e) {
+            $row['etransfer_email'] = '';
+        }
         $written = [];
         foreach (self::defaults($row) as $field => $text) {
             if (!array_key_exists($field, $row) || trim((string)$row[$field]) !== '') { continue; }
