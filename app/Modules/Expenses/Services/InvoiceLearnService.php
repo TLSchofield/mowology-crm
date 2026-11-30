@@ -43,7 +43,8 @@ class InvoiceLearnService
     public function ready(): bool
     {
         try {
-            $this->db->query('SELECT 1 FROM invoice_learn_batches LIMIT 1');
+            $this->db->query('SELECT claim_token FROM invoice_learn_batches LIMIT 1');
+            $this->db->query('SELECT 1 FROM invoice_learn_usage LIMIT 1');
             return true;
         } catch (Throwable $e) {
             return false;
@@ -56,9 +57,10 @@ class InvoiceLearnService
      */
     public function submit(int $userId, string $clientKey, array $files): array
     {
-        if (!$this->ready()) return ['success' => false, 'error' => 'Invoice reading needs migration 1465.', 'http_code' => 503];
+        if (!$this->ready()) return ['success' => false, 'error' => 'Invoice reading needs migrations 1465 and 1466.', 'http_code' => 503];
         // The key is the phone's own opaque id for this invoice: kept exactly or refused (never trimmed into another invoice's key).
         // No key = a one-off upload with a key of its own.
+        $this->purgeOld();   // expiry runs on every upload (and on every open), never only on some path
         if ($clientKey === '') $clientKey = 'srv-' . bin2hex(random_bytes(10));
         if (!preg_match('/^[A-Za-z0-9_-]{1,64}$/', $clientKey)) return ['success' => false, 'error' => 'Bad upload key.', 'http_code' => 400];
         if ($clientKey !== '') {
@@ -73,7 +75,6 @@ class InvoiceLearnService
                 return $this->readBatch($userId, (int)$id);
             }
         }
-        $this->purgeOld();
         $files = array_values($files);
         if (!$files) return ['success' => false, 'error' => 'No pages were sent.', 'http_code' => 400];
         if (count($files) > self::MAX_PAGES) return ['success' => false, 'error' => 'An invoice can have up to ' . self::MAX_PAGES . ' pages.', 'http_code' => 400];
@@ -98,7 +99,9 @@ class InvoiceLearnService
             $total += $size;
             if ($total > self::MAX_TOTAL_BYTES) return $fail('Those pages add up to too much (24 MB at most).', 413);
             // The limit is on PAGES, not files: a PDF counts every page it holds.
-            $pageTotal += $type === 'application/pdf' ? self::pdfPages((string)$f['tmp_name']) : 1;
+            $pp = $type === 'application/pdf' ? self::pdfPages((string)$f['tmp_name']) : 1;
+            if ($pp === null) return $fail("I couldn't count the pages in that PDF. Photograph the pages instead.", 400);
+            $pageTotal += $pp;
             if ($pageTotal > self::MAX_PAGES) return $fail('An invoice can have up to ' . self::MAX_PAGES . ' pages.', 400);
             $name = 'u' . $userId . '-' . bin2hex(random_bytes(8)) . '-p' . ($i + 1) . '.' . self::TYPES[$type];
             $ok = is_uploaded_file((string)$f['tmp_name']) ? move_uploaded_file((string)$f['tmp_name'], $dir . '/' . $name)
@@ -107,7 +110,7 @@ class InvoiceLearnService
             $names[] = $name;
         }
         $ins = $this->db->prepare("INSERT INTO invoice_learn_batches (user_id, client_key, status, page_count, pages_json) VALUES (?, ?, 'pending', ?, ?)");
-        $ins->execute([$userId, $clientKey, count($names), json_encode($names)]);
+        $ins->execute([$userId, $clientKey, $pageTotal, json_encode($names)]);
         return $this->readBatch($userId, (int)$this->db->lastInsertId());
     }
 
@@ -120,10 +123,18 @@ class InvoiceLearnService
     {
         $row = $this->row($userId, $id);
         if (!$row) return ['success' => false, 'error' => 'Not found.', 'http_code' => 404];
-        if ($this->atDailyLimit($userId)) return ['success' => false, 'error' => self::LIMIT_TEXT, 'http_code' => 422];
-        $claim = $this->db->prepare("UPDATE invoice_learn_batches SET status = 'reading', read_count = read_count + 1 WHERE id = ? AND user_id = ? AND (status IN ('pending','failed') OR (status = 'reading' AND " . $this->olderThanSql('updated_at', self::STALE_READING_SECONDS) . "))");
-        $claim->execute([$id, $userId]);
-        if ($claim->rowCount() < 1) return ['success' => true, 'batch' => $this->view($userId, $id)];   // someone else is reading it (or it is done): same answer
+        // 1. Claim the batch with a token of our own. Only the holder of the token may finish it, so a read that was taken over
+        //    after it stalled can never overwrite the newer answer (and a second request can never read at the same time).
+        $token = bin2hex(random_bytes(8));
+        $claim = $this->db->prepare("UPDATE invoice_learn_batches SET status = 'reading', claim_token = ?, read_count = read_count + 1 WHERE id = ? AND user_id = ? AND (status IN ('pending','failed') OR (status = 'reading' AND " . $this->olderThanSql('updated_at', self::STALE_READING_SECONDS) . "))");
+        $claim->execute([$token, $id, $userId]);
+        if ($claim->rowCount() < 1) return $this->answer($userId, $id);   // someone else is reading it (or it is done): same answer
+        // 2. Take one of today's reads in a single statement (check and count together, so two requests cannot both pass).
+        if (!$this->takeRead($userId)) {
+            $back = in_array($row['status'], ['pending', 'failed'], true) ? $row['status'] : 'failed';
+            $this->db->prepare("UPDATE invoice_learn_batches SET status = ?, claim_token = NULL WHERE id = ? AND claim_token = ?")->execute([$back, $id, $token]);
+            return ['success' => false, 'error' => self::LIMIT_TEXT, 'http_code' => 422];
+        }
         $dir = $this->dir ?? uploadsDir('invoice-learn');
         $paths = [];
         foreach ((array)json_decode((string)$row['pages_json'], true) as $n) $paths[] = $dir . '/' . basename((string)$n);
@@ -134,15 +145,24 @@ class InvoiceLearnService
             $r = ['ok' => false, 'error' => 'exception'];
         }
         if (empty($r['ok'])) {
-            $this->db->prepare("UPDATE invoice_learn_batches SET status = 'failed', error = ? WHERE id = ?")->execute([substr((string)($r['error'] ?? 'read_failed'), 0, 80), $id]);
+            $done = $this->db->prepare("UPDATE invoice_learn_batches SET status = 'failed', error = ?, claim_token = NULL WHERE id = ? AND claim_token = ?");
+            $done->execute([substr((string)($r['error'] ?? 'read_failed'), 0, 80), $id, $token]);
         } else {
             $res = self::proposals((array)$r['fields']);
             $status = $res['rows'] ? 'ready' : 'nothing';
-            $this->db->prepare('UPDATE invoice_learn_batches SET status = ?, error = NULL, result_json = ?, model = ?, cost_usd = ? WHERE id = ?')
-                ->execute([$status, json_encode($res), substr((string)($r['model'] ?? ''), 0, 64), (float)($r['cost_usd'] ?? 0), $id]);
-            $this->deleteFiles($row);
+            $done = $this->db->prepare('UPDATE invoice_learn_batches SET status = ?, error = NULL, result_json = ?, model = ?, cost_usd = ?, claim_token = NULL WHERE id = ? AND claim_token = ?');
+            $done->execute([$status, json_encode($res), substr((string)($r['model'] ?? ''), 0, 64), (float)($r['cost_usd'] ?? 0), $id, $token]);
+            if ($done->rowCount() > 0) $this->deleteFiles($row);   // only the holder of the claim cleans up
         }
-        return ['success' => true, 'batch' => $this->view($userId, $id)];
+        return $this->answer($userId, $id);
+    }
+
+    /** The reply for a batch: a failed read is an error answer (with the batch, so the phone can say why and offer a retry). */
+    private function answer(int $userId, int $id): array
+    {
+        $b = $this->view($userId, $id);
+        if ($b && $b['status'] === 'failed') return ['success' => false, 'error' => (string)($b['error'] ?? "I couldn't read that one. Try again."), 'batch' => $b];
+        return ['success' => true, 'batch' => $b];
     }
 
     public const LIMIT_TEXT = "That's a lot of invoices for one day. Try again tomorrow.";
@@ -157,14 +177,25 @@ class InvoiceLearnService
         return "I couldn't read that one. Try again.";
     }
 
-    /** Pages in a PDF. Counted from the file itself; a PDF whose page list is packed away counts as a full invoice. */
-    public static function pdfPages(string $path): int
+    /**
+     * Pages in a PDF, counted from the file itself (page objects, or the page tree's /Count; page lists packed inside compressed
+     * object streams are unpacked first). Null when the count cannot be determined: the upload is then refused, never guessed.
+     */
+    public static function pdfPages(string $path): ?int
     {
         $c = (string)@file_get_contents($path);
-        $n = (int)preg_match_all('#/Type\s*/Page(?![A-Za-z])#', $c);
+        $scan = $c;
+        if (preg_match_all('#/Type\s*/ObjStm.{0,400}?stream\r?\n(.*?)endstream#s', $c, $m)) {
+            foreach (array_slice($m[1], 0, 200) as $z) {
+                $d = @gzuncompress($z, 8 * 1024 * 1024);
+                if ($d !== false) $scan .= "\n" . $d;
+                else return null;   // an object stream we cannot open (another filter): its pages are hidden, so refuse rather than guess
+            }
+        }
+        $n = (int)preg_match_all('#/Type\s*/Page(?![A-Za-z])#', $scan);
         if ($n > 0) return $n;
-        if (preg_match_all('#/Count\s+(\d+)#', $c, $m) && $m[1]) return max(1, (int)max(array_map('intval', $m[1])));
-        return self::MAX_PAGES;
+        if (preg_match_all('#/Count\s+(\d+)#', $scan, $m) && $m[1]) return max(1, (int)max(array_map('intval', $m[1])));
+        return null;
     }
 
     private function sqlite(): bool
@@ -179,12 +210,26 @@ class InvoiceLearnService
         return $this->sqlite() ? "(strftime('%s','now') - strftime('%s', $col)) > $seconds" : "TIMESTAMPDIFF(SECOND, $col, NOW()) > $seconds";
     }
 
-    /** Reads (paid model calls) this person has used in the last day. */
+    /** True when this person has used today's reads (read only; takeRead is the one that counts). */
     private function atDailyLimit(int $userId): bool
     {
-        $st = $this->db->prepare('SELECT COALESCE(SUM(read_count), 0) FROM invoice_learn_batches WHERE user_id = ? AND NOT (' . $this->olderThanSql('created_at', 86400) . ')');
-        $st->execute([$userId]);
+        $st = $this->db->prepare('SELECT used FROM invoice_learn_usage WHERE user_id = ? AND usage_day = ?');
+        $st->execute([$userId, date('Y-m-d')]);
         return (int)$st->fetchColumn() >= self::USER_DAILY_READS;
+    }
+
+    /** Takes one of today's reads. The check and the count are ONE statement, so concurrent requests cannot both pass. */
+    private function takeRead(int $userId): bool
+    {
+        $day = date('Y-m-d');
+        try {
+            $this->db->prepare('INSERT INTO invoice_learn_usage (user_id, usage_day, used) VALUES (?, ?, 0)')->execute([$userId, $day]);
+        } catch (Throwable $e) {
+            // the day's row already exists
+        }
+        $st = $this->db->prepare('UPDATE invoice_learn_usage SET used = used + 1 WHERE user_id = ? AND usage_day = ? AND used < ?');
+        $st->execute([$userId, $day, self::USER_DAILY_READS]);
+        return $st->rowCount() > 0;
     }
 
     /** Deletes the stored photos of a batch. Safe to call twice. */
@@ -198,7 +243,7 @@ class InvoiceLearnService
     public function purgeOld(): void
     {
         try {
-            $q = "SELECT * FROM invoice_learn_batches WHERE (status IN ('pending','failed','reading') AND " . $this->olderThanSql('updated_at', self::UNREAD_KEEP_DAYS * 86400)
+            $q = "SELECT * FROM invoice_learn_batches WHERE (status IN ('pending','failed','reading','confirming') AND " . $this->olderThanSql('updated_at', self::UNREAD_KEEP_DAYS * 86400)
                . ") OR (status IN ('ready','nothing') AND " . $this->olderThanSql('updated_at', self::READY_KEEP_DAYS * 86400) . ') LIMIT 50';
             foreach ($this->db->query($q)->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $this->deleteFiles($row);
@@ -278,6 +323,7 @@ class InvoiceLearnService
     /** This user's batches still waiting for them (ready or nothing found), newest first, so a review survives a closed app. */
     public function open(int $userId): array
     {
+        $this->purgeOld();
         $st = $this->db->prepare("SELECT id FROM invoice_learn_batches WHERE user_id = ? AND status IN ('ready','nothing','failed') ORDER BY id DESC LIMIT 20");
         $st->execute([$userId]);
         return array_values(array_filter(array_map(fn($id) => $this->view($userId, (int)$id), $st->fetchAll(PDO::FETCH_COLUMN))));
@@ -289,14 +335,19 @@ class InvoiceLearnService
      */
     public function confirm(int $userId, int $id, array $keep, ?int $actorId = null): array
     {
+        $none = ['added' => 0, 'already' => 0, 'skipped' => 0, 'results' => []];
         $b = $this->row($userId, $id);
-        if (!$b) return ['success' => false, 'error' => 'Not found.', 'http_code' => 404, 'added' => 0, 'already' => 0, 'skipped' => 0, 'results' => []];
-        if ($b['status'] === 'confirmed') {
-            // A retry after a lost answer: the same result as the first time, nothing written again.
-            $k = (array)json_decode((string)$b['kept_json'], true);
-            return ['success' => true, 'repeat' => true, 'added' => (int)($k['added'] ?? 0), 'already' => (int)($k['already'] ?? 0), 'skipped' => (int)($k['skipped'] ?? 0), 'results' => []];
+        if (!$b) return ['success' => false, 'error' => 'Not found.', 'http_code' => 404] + $none;
+        if ($b['status'] === 'confirmed') return $this->confirmedReply($b);   // a retry after a lost answer: the first answer again
+        // Claim the batch before any service is written: two confirms at once (or a double tap) cannot both write.
+        $claim = $this->db->prepare("UPDATE invoice_learn_batches SET status = 'confirming', claim_token = ? WHERE id = ? AND user_id = ? AND (status = 'ready' OR (status = 'confirming' AND " . $this->olderThanSql('updated_at', self::STALE_READING_SECONDS) . '))');
+        $token = bin2hex(random_bytes(8));
+        $claim->execute([$token, $id, $userId]);
+        if ($claim->rowCount() < 1) {
+            $now = $this->row($userId, $id);
+            if ($now && $now['status'] === 'confirmed') return $this->confirmedReply($now);
+            return ['success' => false, 'error' => 'Nothing to confirm on this one.', 'http_code' => 409] + $none;
         }
-        if ($b['status'] !== 'ready') return ['success' => false, 'error' => 'Nothing to confirm on this one.', 'http_code' => 409, 'added' => 0, 'already' => 0, 'skipped' => 0, 'results' => []];
         $res = (array)json_decode((string)$b['result_json'], true);
         $known = [];
         foreach ((array)($res['rows'] ?? []) as $r) $known[(string)$r['id']] = $r;
@@ -304,9 +355,13 @@ class InvoiceLearnService
         $units = $this->unitTypes();
         $added = $already = 0;
         $results = [];
+        $seen = [];
         foreach ($keep as $k) {
             $rid = (string)($k['id'] ?? '');
-            if (!isset($known[$rid])) continue;   // only what was proposed
+            if (!isset($known[$rid]) || isset($seen[$rid])) continue;   // only what was proposed, and each proposal once
+            $seen[$rid] = true;
+            // A confirm taken over after it stalled must stop: only the holder of the claim writes.
+            if (!$this->holdsConfirm($id, $token)) return $this->lostConfirm($userId, $id, $none);
             $base = $known[$rid];
             $unit = trim((string)($k['unit'] ?? $base['unit'] ?? ''));
             $r = $svc->create([
@@ -321,13 +376,36 @@ class InvoiceLearnService
         }
         $failed = count(array_filter($results, static fn($x) => !$x['ok'] && !$x['duplicate']));
         if ($failed > 0) {
-            // A kept service did not save: the batch stays 'ready' so the owner can try again (rows already added come back as "already").
+            // A kept service did not save: the batch goes back to 'ready' so the owner can try again (rows already added come back as "already").
+            $this->db->prepare("UPDATE invoice_learn_batches SET status = 'ready' WHERE id = ? AND status = 'confirming' AND claim_token = ?")->execute([$id, $token]);
             return ['success' => false, 'error' => 'Some services could not be saved. Try again.', 'http_code' => 502, 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results), 'results' => $results];
         }
-        $this->db->prepare("UPDATE invoice_learn_batches SET status = 'confirmed', kept_json = ?, confirmed_at = CURRENT_TIMESTAMP WHERE id = ?")
-            ->execute([json_encode(['ids' => array_map(static fn($x) => $x['id'], $results), 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results)]), $id]);
+        $fin = $this->db->prepare("UPDATE invoice_learn_batches SET status = 'confirmed', kept_json = ?, confirmed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'confirming' AND claim_token = ?");
+        $fin->execute([json_encode(['ids' => array_map(static fn($x) => $x['id'], $results), 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results)]), $id, $token]);
+        if ($fin->rowCount() < 1) return $this->lostConfirm($userId, $id, $none);
         $this->deleteFiles($b);
         return ['success' => true, 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results), 'results' => $results];
+    }
+
+    private function holdsConfirm(int $id, string $token): bool
+    {
+        $st = $this->db->prepare("SELECT 1 FROM invoice_learn_batches WHERE id = ? AND status = 'confirming' AND claim_token = ?");
+        $st->execute([$id, $token]);
+        return (bool)$st->fetchColumn();
+    }
+
+    /** This confirm lost its claim to a newer one: give the newer answer if there is one, else say it is in hand. */
+    private function lostConfirm(int $userId, int $id, array $none): array
+    {
+        $now = $this->row($userId, $id);
+        if ($now && $now['status'] === 'confirmed') return $this->confirmedReply($now);
+        return ['success' => false, 'error' => 'Nothing to confirm on this one.', 'http_code' => 409] + $none;
+    }
+
+    private function confirmedReply(array $b): array
+    {
+        $k = (array)json_decode((string)$b['kept_json'], true);
+        return ['success' => true, 'repeat' => true, 'added' => (int)($k['added'] ?? 0), 'already' => (int)($k['already'] ?? 0), 'skipped' => (int)($k['skipped'] ?? 0), 'results' => []];
     }
 
     public function discard(int $userId, int $id): bool

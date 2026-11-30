@@ -46,8 +46,13 @@ final class SchemaUpdater
 {
     public const FIRST_AUTOMATIC = 1445;
 
-    /** Older files the updater also owns (checked against production by the main session). */
-    public const ADOPTED = [];
+    /**
+     * Older files the updater also owns (checked against production by the main session).
+     * 1434 creates receipt_parser_runs (CREATE TABLE IF NOT EXISTS, safe to run twice). It was run by hand on mowology, so the
+     * newer businesses (rehearsal, testcompany) never got the table, and 1463 (ALTERs it) failed there every tick and blocked
+     * 1464 and everything after it. Adopted 2026-11-30 so it runs before 1463 on every business; on mowology it is a no-op.
+     */
+    public const ADOPTED = ['1434_receipt_parser_runs.sql'];
 
     /** MySQL errors that mean "already there": table exists, duplicate column, duplicate key name, cannot drop. */
     public const TOLERATED = [1050, 1060, 1061, 1091];

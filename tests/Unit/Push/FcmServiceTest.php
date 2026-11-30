@@ -52,6 +52,35 @@ class FcmServiceTest extends TestCase
         $this->assertStringNotContainsString('/', $encoded);
     }
 
+    public function testNormalMessageKeepsTheNotificationBlockAndFace(): void
+    {
+        $m = FcmService::buildMessage('tok', 'Sam [Sales]', 'Linda opened QUO-1', ['head' => 'sam', 'image_url' => 'https://x.test/sam.jpg', 'quote_id' => 5])['message'];
+        $this->assertSame(['title' => 'Sam [Sales]', 'body' => 'Linda opened QUO-1', 'image' => 'https://x.test/sam.jpg'], $m['notification']);
+        $this->assertSame('5', $m['data']['quote_id']);
+        $this->assertArrayNotHasKey('lock_title', $m['data']);   // the Mowology crew app's message is exactly as before
+    }
+
+    public function testDataOnlyMessageCarriesPrivateLockScreenFieldsAndNoNotificationBlock(): void
+    {
+        $m = FcmService::buildMessage('tok', 'Sam [Sales]', 'Linda Park opened QUO-1 ($4,200.00)', ['open' => 'team', 'quote_id' => 5, 'image_url' => 'https://x.test/sam.jpg'], ['data_only' => true])['message'];
+        $this->assertArrayNotHasKey('notification', $m);
+        $this->assertSame('high', $m['android']['priority']);
+        $this->assertSame('Sam [Sales]', $m['data']['title']);
+        $this->assertSame('sam', $m['data']['head']);                       // inferred from the title for the app's channel
+        $this->assertSame('Sam', $m['data']['lock_title']);
+        $this->assertSame('A quote needs you', $m['data']['lock_body']);
+        $this->assertStringNotContainsString('Linda', $m['data']['lock_title'] . $m['data']['lock_body']);
+        $this->assertStringNotContainsString('4,200', $m['data']['lock_title'] . $m['data']['lock_body']);
+        foreach ($m['data'] as $v) $this->assertIsString($v);               // FCM v1: every data value a string
+    }
+
+    public function testDataOnlyWithNoRecognisableHeadStillHasAGenericLockLine(): void
+    {
+        $m = FcmService::buildMessage('tok', 'Heads up', 'Linda owes 300', [], ['data_only' => true])['message'];
+        $this->assertSame('Something needs you', $m['data']['lock_body']);
+        $this->assertSame('Linda owes 300', $m['data']['body']);
+    }
+
     /**
      * @param mixed[] $args
      * @return mixed

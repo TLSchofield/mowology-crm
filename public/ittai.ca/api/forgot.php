@@ -59,7 +59,9 @@ ob_start();
 resetReplyThenContinue();
 $master = defined('BLUEMOON_JWT_SECRET') ? (string)BLUEMOON_JWT_SECRET : '';
 // The directory's own hourly limit (30 per phone address, 3 per email): over it, the phone still hears "ok" and nothing is forwarded.
-$allowed = ResetForwardThrottle::take(sys_get_temp_dir() . '/ittai-reset-forward.json', $ip, $email, time());
+$store = ResetForwardThrottle::privateFile($master);
+if ($store === null) error_log('Reset forward: no private folder for the limit - nothing forwarded');
+$allowed = $store !== null && ResetForwardThrottle::take($store, $ip, $email, time(), ResetForwardThrottle::PER_IP, ResetForwardThrottle::PER_EMAIL, substr(hash_hmac('sha256', 'reset-forward-salt', $master), 0, 32));
 if ($allowed && strlen($master) >= 32) {
     $jobs = [];
     foreach (Tenant::businesses() as $b) {

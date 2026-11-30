@@ -149,6 +149,16 @@ class PushDispatcher
                 $claim->execute([$row['id'], (int)$row['attempts']]);
                 if ($claim->rowCount() !== 1) continue;
 
+                // A push queued for the phone's last owner never goes to the next person who signed in on it.
+                if (!class_exists('DeviceTokenService')) require_once __DIR__ . '/DeviceTokenService.php';
+                try {
+                    if (!DeviceTokenService::ownedBy($db, (string)$row['device_token'], (int)$row['user_id'])) {
+                        $db->prepare("UPDATE push_queue SET status='failed', error_message=? WHERE id=?")->execute(['Token no longer belongs to this user', $row['id']]);
+                        $counts['failed']++;
+                        continue;
+                    }
+                } catch (Throwable $e) { /* cannot tell: send as before rather than drop */ }
+
                 $result = self::sendOne($row);
 
                 if ($result['success']) {
@@ -195,12 +205,25 @@ class PushDispatcher
             if (!class_exists('FcmService')) {
                 require_once __DIR__ . '/FcmService.php';
             }
+            // The Ittai app (ca.ittai.crew) gets a data-only push and draws it itself, private on the lock screen;
+            // every other Android token (the Mowology crew app) keeps the notification message it always had.
+            if (!class_exists('DeviceTokenService')) {
+                require_once __DIR__ . '/DeviceTokenService.php';
+            }
+            try {
+                $dataOnly = DeviceTokenService::appIdFor(getDB(), (string)$row['device_token']) === DeviceTokenService::APP_ITTAI;
+            } catch (Throwable $e) {
+                // Fail closed: an Ittai push must never fall back to a notification block (it would show the client on the lock
+                // screen). The queue retries (up to MAX_ATTEMPTS) once the lookup works.
+                return ['success' => false, 'http_code' => 0, 'error' => 'app lookup failed', 'unregistered' => false];
+            }
             return FcmService::send(
                 $row['device_token'],
                 $row['title'],
                 $row['body'],
                 $data,
-                (int)$row['badge']
+                (int)$row['badge'],
+                ['data_only' => $dataOnly]
             );
         }
 
