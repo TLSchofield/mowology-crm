@@ -53,6 +53,8 @@ final class PushHeads
             foreach (array_unique([self::name($slug), $h[0], $slug === HeadIdentity::CHIEF_KEY ? 'Charlie' : $h[0]]) as $nm) {
                 if (stripos($title, $nm . ':') === 0 || strcasecmp(trim($title), $nm) === 0) return $slug;
             }
+            // Already branded ("Sam [Sales]"): a stored push is branded before it is sent.
+            if (strpos($title, (string)self::label($slug)) === 0 && $title !== '') return $slug;
         }
         return null;
     }
@@ -72,5 +74,31 @@ final class PushHeads
         if (strcasecmp($lead, $name) === 0) $lead = '';
         $newBody = $lead === '' ? $body : ($body === '' ? $lead : $lead . ' — ' . $body);
         return [$label, $newBody];
+    }
+
+    /**
+     * What a lock screen may say about a push from this head: no client, no amount (Tim, 2026-11-29: private by
+     * default). Same words as the Android app's PushLogic.lockLine, which is its fallback for older pushes.
+     */
+    public static function lockLine(?string $head): string
+    {
+        switch ($head) {
+            case 'sam':   return 'A quote needs you';
+            case 'otto':  return 'The day needs a look';
+            case 'penny': return 'Something about money needs you';
+            case 'mia':   return 'A thank-you is ready';
+            case 'yui':   return 'A client wrote in';
+            case 'ada':   return 'The app needs a look';
+            default:      return 'Something needs you';
+        }
+    }
+
+    /** The lock-screen fields for a data-only push: lock_title (the head's name) and lock_body (lockLine). */
+    public static function lockFields(?string $head): array
+    {
+        return [
+            'lock_title' => $head !== null ? self::name($head) : self::name(HeadIdentity::CHIEF_KEY),
+            'lock_body'  => self::lockLine($head),
+        ];
     }
 }

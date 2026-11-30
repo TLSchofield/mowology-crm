@@ -9,7 +9,12 @@
  * the same trigger — Android has no JWT to send, so this endpoint accepts
  * either auth scheme via requireLoginOrJwt().
  *
- * Body (JSON): { "device_token": "<hex or fcm token>", "platform": "ios"|"android" }
+ * Body (JSON): { "device_token": "<hex or fcm token>", "platform": "ios"|"android",
+ *                 "device_id"?: "<id the app made for this install>", "app_id"?: "ca.ittai.crew",
+ *                 "remove"?: true }
+ *   device_id: one active token per user per DEVICE (phone and tablet both get pushes); absent = the old
+ *              one-per-platform rule (iOS, the Mowology crew app).
+ *   remove:    unregister — sign-out or leaving a business on this phone; only the caller's own row is touched.
  * Response 200: { "success": true }
  */
 declare(strict_types=1);
@@ -65,7 +70,8 @@ try {
     }
 
     // The phone belongs to whoever registered it last (Fable review 2026-10-12).
-    DeviceTokenService::register($db, $userId, $deviceToken, $platform);
+    DeviceTokenService::register($db, $userId, $deviceToken, $platform,
+        isset($input['device_id']) ? (string)$input['device_id'] : null, isset($input['app_id']) ? (string)$input['app_id'] : null);
 
     // Web/Android (session) sign-out retires this token too: logoutUser() reads it from the session.
     $viaJwt = str_starts_with((string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''), 'Bearer ');
