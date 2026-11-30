@@ -63,6 +63,8 @@ struct MainTabView: View {
     @State private var selectedTab: Tab
     /// The AddDial is open: the bead sits on Add (showing ×) while the screen underneath stays as it was.
     @State private var addOpen = false
+    /// Add > Snap an invoice, or Kaname's "Penny read an invoice" row.
+    @State private var showInvoiceSnap = false
     /// The Schedule bead's view, and its long-press picker (Tim, 2026-11-07).
     @ObservedObject private var scheduleViews = ScheduleViewStore.shared
     @State private var showScheduleViews = false
@@ -281,6 +283,7 @@ struct MainTabView: View {
         .itAppScreen()
         .task {
             await ClockChipStore.shared.refresh(authSession: authSession)
+            if authSession.user?.isAdmin == true { InvoiceSnapSender.shared.configure(authSession: authSession) }
             if authSession.user?.isAdmin == true && ittaiDesignEnabled {
                 await readyBriefStore.refresh(authSession: authSession)
             }
@@ -290,12 +293,19 @@ struct MainTabView: View {
                 Button(kind == scheduleViews.kind ? "\(kind.title) (showing)" : kind.title) { scheduleViews.kind = kind }
             }
         }
+        .sheet(isPresented: $showInvoiceSnap) {
+            InvoiceSnapView(authSession: authSession)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .mwOpenInvoiceSnap)) { _ in
+            if authSession.user?.isAdmin == true { showInvoiceSnap = true }
+        }
         .sheet(item: $pullForward.offer, onDismiss: { pullForward.sheetDismissed() }) { offer in
             PullForwardSheet(coordinator: pullForward, offer: offer)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 pullForward.appBecameActive(authSession: authSession)
+                Task { await InvoiceSnapSender.shared.drain() }
                 checkDriverQuestion()
                 Task { await ClockChipStore.shared.refresh(authSession: authSession) }
             }
@@ -405,6 +415,10 @@ struct MainTabView: View {
     /// bar switches there and asks it to open — no new root-level sheet (those blocked other sheets, 2026-10-08).
     private func add(_ item: AddDialItem) {
         addOpen = false
+        if item == .snapInvoice {
+            showInvoiceSnap = true
+            return
+        }
         if item == .product {
             // Products are added from a photo, and the photo machinery lives on Receipts: bring it forward, then ask.
             selectedTab = .receipts
@@ -645,6 +659,8 @@ extension Notification.Name {
     static let mwKanameHome = Notification.Name("ca.mowology.kanameHome")
     /// Job or Client was picked from the bar's Add dial: Schedule opens "Add a job" (userInfo `startWithNewClient`).
     static let mwAddFromBar = Notification.Name("ca.mowology.addFromBar")
+    /// Open Snap an invoice: Kaname's "Penny read an invoice" row (the web page is not the place for it on the phone).
+    static let mwOpenInvoiceSnap = Notification.Name("ca.mowology.openInvoiceSnap")
 }
 
 /// Breadcrumb "mainTab invalidated by <object>", at most 3 per object per minute, so the diagnostics log can show what drives the tab redraw bursts.

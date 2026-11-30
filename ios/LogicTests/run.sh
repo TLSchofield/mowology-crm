@@ -28,6 +28,10 @@ run formreasons "$SRC/Core/Design/Ittai/FormReasonRules.swift" "$OUT/main.swift"
 cp "$ROOT/ios/LogicTests/ReceiptCompareTests.swift" "$OUT/main.swift"
 run receiptcompare "$SRC/Core/Models/BookkeeperModels.swift" "$OUT/main.swift"
 
+# Snap an invoice (2026-11-30): outcomes, proposals, confirm body and wording.
+cp "$ROOT/ios/LogicTests/InvoiceSnapTests.swift" "$OUT/main.swift"
+run invoicesnap "$SRC/Features/Invoices/InvoiceSnapLogic.swift" "$OUT/main.swift"
+
 # Receipts list: conservative detection of OCR text that is not a merchant name.
 cp "$ROOT/ios/LogicTests/ReceiptRowTests.swift" "$OUT/main.swift"
 run receiptrow "$SRC/Features/Receipts/ReceiptRowRules.swift" "$OUT/main.swift"
