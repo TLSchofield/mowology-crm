@@ -374,6 +374,18 @@ function startJobTimer($jobId, $userId, $lat = null, $lng = null, $autoStarted =
     });
 }
 
+/** A start refused because the phone sent no location: HTTP 422 + code 'location_required', so an app shows a prompt instead of retrying a 5xx forever. */
+if (!class_exists('LocationRequiredException', false)) {
+    class LocationRequiredException extends Exception
+    {
+        public function __construct(string $message = 'Location is required to start a job timer. Enable location services and try again.')
+        {
+            parent::__construct($message, 422);
+        }
+        public function errorCode(): string { return 'location_required'; }
+    }
+}
+
 function startJobTimerLocked($jobId, $userId, $lat = null, $lng = null, $autoStarted = false, $at = null, $gpsOptional = false) {
     $db = getDB();
 
@@ -382,7 +394,7 @@ function startJobTimerLocked($jobId, $userId, $lat = null, $lng = null, $autoSta
     if (!$autoStarted && !$gpsOptional
         && getTimeClockSetting('require_gps_for_job_start', '1') === '1'
         && ($lat === null || $lng === null)) {
-        throw new Exception('Location is required to start a job timer. Enable location services and try again.');
+        throw new LocationRequiredException();
     }
 
     // Check visit exists and is assigned to this user (or user is admin/manager)

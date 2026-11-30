@@ -82,7 +82,10 @@ class ExpenseApprovalService
         // Queried fresh rather than trusted from $currentUser: the session copy
         // (getCurrentUser()) would be stale until re-login, and the JWT payload
         // in receipt-actions.php only ever carries ['id' => ...].
-        if ($this->selfApprovalBlocked((int)$expense['created_by'], (int)$currentUser['id'])) {
+        // $opts['owner_self_file'] is set ONLY by app/Modules/Expenses/Api/expense-save.php after ReceiptSelfFiling::decide() said
+        // yes (the account owner, or someone holding the Team-management exemption, with the approve permission). The phone's
+        // one-step "File receipt" (Tim, 2026-11-26/29) would otherwise be refused here for an owner whose per-user flag is off.
+        if (empty($opts['owner_self_file']) && $this->selfApprovalBlocked((int)$expense['created_by'], (int)$currentUser['id'])) {
             throw new Exception('Cannot approve your own expense');
         }
 
