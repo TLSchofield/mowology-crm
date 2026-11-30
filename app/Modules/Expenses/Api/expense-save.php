@@ -32,6 +32,7 @@ function selfFileReceipt(PDO $db, int $userId, array $jwtUser, array $input, int
 {
     $out   = ['status' => null, 'self_filed' => false, 'reason' => null, 'approver_name' => null];
     $asked = array_key_exists('file_own', $input);
+    $lockName = null;
     try {
         require_once APP_ROOT . '/Modules/Expenses/Services/AccountOwner.php';
         require_once APP_ROOT . '/Modules/Expenses/Services/ReceiptSelfFiling.php';
@@ -47,6 +48,19 @@ function selfFileReceipt(PDO $db, int $userId, array $jwtUser, array $input, int
         $fileOwn = ($input['file_own'] ?? false) === true;   // a real JSON boolean only: not 1, not "true"
 
         if ($asked && $fileOwn && (int)($row['created_by'] ?? 0) === $userId) {
+            // Two requests for the same photo at once (a double replay) must not both approve: one waits here, then sees "approved".
+            $lockName = 'mw_self_file_' . $expenseId;
+            $got = $db->prepare('SELECT GET_LOCK(?, 5)');
+            $got->execute([$lockName]);
+            if ((int)$got->fetchColumn() !== 1) {
+                $lockName = null;
+                $out['reason'] = 'busy';
+                $row = [];
+            } else {
+                $row = $read();
+            }
+        }
+        if ($asked && $fileOwn && $row !== [] && (int)($row['created_by'] ?? 0) === $userId) {
             if (($row['status'] ?? '') === 'approved' && (int)($row['approved_by'] ?? 0) === $userId) {
                 // The first request got through and only its answer was lost: nothing to do, say so.
                 $out['self_filed'] = true;
@@ -60,7 +74,8 @@ function selfFileReceipt(PDO $db, int $userId, array $jwtUser, array $input, int
                     'has_approve_permission' => jwtUserHasPermission($jwtUser, 'expenses.approve'),
                     'is_account_owner'       => AccountOwner::userId($db) === $userId,
                     'approve_own_flag'       => (bool)$ownFlag->fetchColumn(),
-                    'payment_method'         => (string)($row['payment_method'] ?? ''),
+                    // The gate's own check: a word it would refuse at approval counts as "no payment chosen" here, so the answer is honest.
+                    'payment_method'         => ExpenseGate::paymentMethodProblem($row['payment_method'] ?? '') === null ? (string)($row['payment_method'] ?? '') : '',
                     'closed_period'          => ClosedBooks::isClosed(ClosedBooks::before($db), (string)($row['expense_date'] ?? '')),
                 ]);
                 $out['reason'] = $decision['reason'];
@@ -97,6 +112,14 @@ function selfFileReceipt(PDO $db, int $userId, array $jwtUser, array $input, int
         $out['self_filed'] = false;
         $out['reason']     = $asked ? 'error' : null;
         error_log('expense-save self-file block failed for expense ' . $expenseId . ': ' . $e->getMessage());
+    } finally {
+        if ($lockName !== null) {
+            try {
+                $rel = $db->prepare('SELECT RELEASE_LOCK(?)');
+                $rel->execute([$lockName]);
+                $rel->fetchColumn();
+            } catch (Throwable $e) { /* the lock goes with the connection anyway */ }
+        }
     }
     return $out;
 }
