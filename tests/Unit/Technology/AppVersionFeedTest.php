@@ -1,0 +1,109 @@
+<?php
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+final class AppVersionFeedTest extends TestCase
+{
+    private array $base = [
+        'android' => ['version' => '1.8.0', 'native_signup' => false, 'native_receipts' => true],
+        'ios' => ['version' => '1.0.0'],
+    ];
+
+    public function testOriginalBusinessNeverReadsAnOverride(): void
+    {
+        $this->assertNull(AppVersionFeed::overrideFile('/x', 'mowology', true));
+    }
+
+    public function testOverrideFileIsNamedAfterTheBusinessAndRejectsUnsafeKeys(): void
+    {
+        $this->assertSame('/x/app-version.testcompany.json', AppVersionFeed::overrideFile('/x/', 'testcompany', false));
+        $this->assertNull(AppVersionFeed::overrideFile('/x', '../etc', false));
+        $this->assertNull(AppVersionFeed::overrideFile('/x', 'Up', false));
+    }
+
+    public function testMergeReplacesOnlyTheKeysTheOverrideNames(): void
+    {
+        $out = AppVersionFeed::merge($this->base, ['android' => ['native_signup' => true, 'native_auth' => true], 'web' => ['x' => 1]]);
+        $this->assertTrue($out['android']['native_signup']);
+        $this->assertTrue($out['android']['native_auth']);
+        $this->assertTrue($out['android']['native_receipts']);
+        $this->assertSame('1.8.0', $out['android']['version']);
+        $this->assertSame(['version' => '1.0.0'], $out['ios']);
+        $this->assertArrayNotHasKey('web', $out);
+    }
+
+    private function withDir(callable $fn): void
+    {
+        $dir = sys_get_temp_dir() . '/avf-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        try {
+            $fn($dir);
+        } finally {
+            foreach (glob($dir . '/*') ?: [] as $f) @unlink($f);
+            @rmdir($dir);
+        }
+    }
+
+    private function feed(): array
+    {
+        return [
+            'android' => [
+                'version' => '2.2.23', 'build' => 55, 'min_version' => '2.2.23', 'min_build' => 55,
+                'force_update' => false, 'apk_url' => '/x.apk', 'welcome_title' => 'Hi',
+                'native_receipts' => true, 'native_visit' => false, 'native_invoice' => false,
+                'native_tracking_setup' => true, 'native_tracking_v3' => true, 'native_quiz' => true,
+            ],
+            'ios' => ['version' => '1.0.0'],
+        ];
+    }
+
+    public function testNewBusinessWithNoFileGetsEverythingOnExceptTrackingAndQuiz(): void
+    {
+        $this->withDir(function (string $dir) {
+            $base = $this->feed();
+            $a = AppVersionFeed::forTenant($base, $dir, 'newco', false)['android'];
+            $this->assertTrue($a['native_receipts']);
+            $this->assertTrue($a['native_visit']);
+            $this->assertTrue($a['native_invoice']);
+            $this->assertFalse($a['native_tracking_setup']);
+            $this->assertFalse($a['native_tracking_v3']);
+            $this->assertFalse($a['native_quiz']);
+            foreach (['version', 'build', 'min_version', 'min_build', 'force_update', 'apk_url', 'welcome_title'] as $k) {
+                $this->assertSame($base['android'][$k], $a[$k]);
+            }
+            $this->assertSame($base['ios'], AppVersionFeed::forTenant($base, $dir, 'newco', false)['ios']);
+        });
+    }
+
+    public function testTenantWithAnOverrideFileGetsBasePlusOverrideOnly(): void
+    {
+        $this->withDir(function (string $dir) {
+            file_put_contents($dir . '/app-version.testcompany.json', '{"android":{"native_signup":true}}');
+            $base = $this->feed();
+            $out = AppVersionFeed::forTenant($base, $dir, 'testcompany', false);
+            $this->assertSame(AppVersionFeed::merge($base, ['android' => ['native_signup' => true]]), $out);
+            $this->assertFalse($out['android']['native_visit']);
+            $this->assertTrue($out['android']['native_quiz']);
+        });
+    }
+
+    public function testDefaultBusinessAndUnsafeKeyGetTheBaseExactly(): void
+    {
+        $this->withDir(function (string $dir) {
+            file_put_contents($dir . '/app-version.mowology.json', '{"android":{"native_visit":true}}');
+            $this->assertSame($this->feed(), AppVersionFeed::forTenant($this->feed(), $dir, 'mowology', true));
+            $this->assertSame($this->feed(), AppVersionFeed::forTenant($this->feed(), $dir, '../etc', false));
+        });
+    }
+
+    public function testUnparsableOverrideFallsToTheNewBusinessFeed(): void
+    {
+        $this->withDir(function (string $dir) {
+            file_put_contents($dir . '/app-version.newco.json', '{not json');
+            $a = AppVersionFeed::forTenant($this->feed(), $dir, 'newco', false)['android'];
+            $this->assertTrue($a['native_visit']);
+            $this->assertFalse($a['native_quiz']);
+        });
+    }
+}

@@ -1,0 +1,59 @@
+# Android onboarding walk, samtest, 2026-11-28 (findings and tenant journey)
+
+Build: full merge (1,581 tests green), fresh samtest tenant, Samsung SM-T227U. Laws of UX used to inform, not dictate.
+Walked so far: splash, create login, password, email code, terms/quiet hours, company, books (Penny), accountant, set-up, Kaname card, Receipts first use, camera, first review. NOT yet walked: Add tab, Search tab, offline, restart mid-flow, text scale 1.3, Back from every step.
+
+## Findings (place, what, law, fix)
+1. Sign-up: "Set up my business" looks disabled before it is. Continue always looks enabled; errors shift the form so taps land on the wrong field; two identical "Tick the box" messages. (Postel, Doherty) Keep the layout still when errors appear, one message, show the real state of the button.
+2. Show / Copy on the password step read as plain text. (Jakob) Make them look tappable.
+3. "Cell number" wording; email step offers "Autofill code from messages" though the code is emailed. (Postel) Say phone / drop the hint.
+4. Quiet hours: good (four plain choices, one suggested). The step list makes it feel long (six steps plus Review); good as a goal-gradient, keep it.
+5. Company, Books, Accountant: clear, one decision each. Books step only introduces Penny (fine). Accountant "Not now" shows a dash, good.
+6. Setup finish: the checklist ends with no moment of arrival (Peak-End). Add one warm line and go straight to the next step, not a blank list plus a hint.
+7. Kaname hint bubble: its tail and pulse rings sit on the Kaname icon and the icon turns gold with a dark glyph (Tim, 2026-11-28). Place the bubble clear of the icon; keep the icon legible.
+8. "You're set up, Sam" card: copy says "photograph a receipt. Tap Receipts", main button says "Add my first job", and there is no bubble on Receipts, only a faint ring (Tim, 2026-11-28). One goal per screen (Hick): main button "Photograph a receipt" going to Receipts, "Later" stays; same bubble style on Receipts, clear of the icon.
+9. "You leave every yard spotless." is landscaping wording on a business that never said its trade (house rule: no trade words). Use neutral copy or ask the trade at sign-up.
+10. Receipts first use: Penny intro is strong (says what she will ask after receipt 1 and 3). The empty state repeats it; trim one of the two lines.
+11. Camera: system permission prompt arrives with no warm-up line; two stacked overlays at first open ("Snap all your receipts…" with Got it, plus "Fit the whole receipt…"). Show one at a time (Cognitive load). Edge finder works; the bottom of a long slip hides behind the control bar.
+12. Review: skeleton then fill works; Back asks Keep / Discard, good. "Penny couldn't read them from the photo" is wrong for a single tax: say "it". Amber marks and "Retake closer" are clear.
+13. One first attempt returned to the camera with 0 receipts and nothing filed after the read finished (server had the read, flags receipt_small_in_photo). A second attempt worked. Not reproduced; check whether "receipt small" sends the owner back silently. Must never lose a draft silently.
+14. Bottom tab bar sits tight against the tablet taskbar (device-specific; check phones).
+
+## Tenant journey (proposed, for Tim's yes)
+1. Sign up (as now) → 2. Quiet hours, company, books, accountant (as now) → 3. Arrival moment, one next step: photograph a receipt (not "add a job").
+4. After receipt 1: Penny asks how you pay; after 3: company details (already built). 5. Day 2-3: Kaname suggests adding a client and a job, then an invoice. 6. First-use card on each tab, once, dismissible, never over the icon it points at.
+Each step names its offline behaviour: receipts queue and send later; client/job/invoice need signal (say so).
+
+## Search to Kaname, new Money tab (Tim's direction)
+- Search becomes a box at the top of Kaname. The freed tab becomes "Money": prime items only, shown only when the feature is on:
+  sales this month and year to date; money owed and overdue invoices (tap to send a reminder); invoices list; expenses by category; GST summary (report only, no advice); accountant export.
+- Needs: phone endpoints for each number (server session), tab swap and Kaname search box (onboarding session). Not started.
+
+## Owed
+Finish the unwalked parts above; reset tablet font_scale to 1.0; Tim-To-Do update; session briefs for onboarding, receipts and a server session.
+
+## Second pass: Add, Search, Kaname, Schedule, restart, offline, text scale (all walked at 1.3 text)
+15. "Keep for later" shows "Receipt saved. Saved — it will be sent for review." and the list says "Your first receipt is on its way", but a kept receipt is NOT sent until the owner files it. Say "Kept on this device. File it when you're ready." Owner wording, not crew wording.
+16. First-use tips are two styles: dark bubble on Kaname's first tap, white cards with Not now / Got it on Schedule, Search, Kaname and Receipts. One style, one dismiss. On Receipts the tip covers the "On this device (1)" row and hides Penny's intro.
+17. Search tip says "Find any client, job or receipt" but the box says "Client, address, building, phone…". Match them (or make receipts searchable).
+18. New client form: the Job fields sit inside it (Hick); disabled button with the reason "Add the client's first name to save this" is good. "e.g. Sam" is the owner's own name. "Use my location" looks like plain text. Add client tip says "Otto places them on the map": Otto is never introduced. Say "Your schedule places them on the map" or introduce Otto once.
+19. Schedule empty state: primary button is "Add a job" while there is no client (a job needs one). Make "Add your first client" primary.
+20. Kaname is empty ("Nothing needs you right now") for a new owner who has a receipt waiting and a client to add. It should lead with the next step (Zeigarnik) instead of going blank after "Later".
+21. Offline: restart offline keeps the pending receipt, "No signal" banner and copy are clear (good). After the network returned the banner stayed until Refresh was tapped (about 35 s tested). Refresh on reconnect.
+22. Text scale 1.3: no clipping seen on any screen walked (sign-up through Add). Not walked at 1.3: review screen long fields, Money.
+Tablet font_scale reset to 1.0.
+
+## Round 1 re-check on merged build (receipts 466ac58 + onboarding e60b195; onboarding's uncommitted sign-up/welcome work NOT in it)
+Verified on the tablet: camera picture now ends above the control bar and the whole long slip is inside the frame (green outline); "them" only when both taxes unread; duplicate warning appears with Discard / Keep both; Retake then Close keeps the draft; the kept receipt from before was sent once the network returned and shows in the list as Pending / Check.
+23. Cancelled Retake returns to Review with the skeleton again (re-reads the receipt, about 25 s) although nothing changed. Keep the read already on screen.
+24. Duplicate banner says "you already filed" while the first one is still Pending. Say "a receipt you already added".
+25. Total 49.28 against subtotal 49.25 with no taxes read stays amber and cues "Check the total, above", good; the reader still returns 49.28 for a 49.25 slip (reader work, faint print).
+Camera opened and auto-shot straight away with receipt_auto_shoot on: fine on samtest, check the first-use tip does not say "tap the button" when the camera shoots by itself.
+
+## Round 2 (merged b340fdb: receipts 8ce34cc + onboarding): Penny question page
+Verified: after the first receipt a "Penny needs your attention / Review" banner appears on Receipts and leads to Penny's page with "How do you pay for the business?" (credit, debit, cash, e-Transfer toggles).
+26. Two stacked headers on Penny's page ("Kaname" bar plus "Back / Penny"); one is enough.
+27. The question card's small label shows "Waiti" (clipped "Waiting now"); fix the clipping or drop the label, the timeline already says "Waiting now".
+28. The banner "Penny needs your attention" has no hint of what it is about; say "Penny has 1 question".
+29. A receipt open on Review when the app is killed becomes sendable by the worker (hold is memory only; found by the receipts session). Persist the hold.
+Not yet re-walked in round 2: Keep for later after restart, reconnect banner refresh (the scripted taps landed on the new banner layout).

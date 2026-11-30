@@ -38,6 +38,38 @@ final class ScheduleCache {
         return stops
     }
 
+    /// Quote visits for the day (2026-10-15) — their own file beside the stops, same key.
+    func saveAppointments(_ appointments: [Appointment], forDate dateString: String) {
+        guard let data = try? JSONEncoder().encode(appointments) else { return }
+        try? data.write(to: cacheDir.appendingPathComponent("appointments-\(dateString).json"))
+    }
+
+    func loadAppointments(forDate dateString: String) -> [Appointment]? {
+        guard let data = try? Data(contentsOf: cacheDir.appendingPathComponent("appointments-\(dateString).json")) else { return nil }
+        return try? JSONDecoder().decode([Appointment].self, from: data)
+    }
+
+    // MARK: - Owner (shared phones)
+
+    /// Everything cached here belongs to whoever signed in last. Sign-out empties it, and signing in as a
+    /// different person empties it too (a crash or a 401 can skip sign-out), so on a shared phone nobody sees
+    /// the previous person's offline schedule.
+    func clear() {
+        let fm = FileManager.default
+        if let items = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil) {
+            for url in items { try? fm.removeItem(at: url) }
+        }
+        UserDefaults.standard.removeObject(forKey: Self.ownerKey)
+    }
+
+    func claim(for userId: Int) {
+        let defaults = UserDefaults.standard
+        if ScheduleCacheOwner.shouldClear(recordedOwner: defaults.object(forKey: Self.ownerKey) as? Int, signingIn: userId) { clear() }
+        defaults.set(userId, forKey: Self.ownerKey)
+    }
+
+    private static let ownerKey = "mw.scheduleCache.ownerId"
+
     // MARK: - Maintenance
 
     /// Deletes cached files older than `days`. Safe to call from any context.

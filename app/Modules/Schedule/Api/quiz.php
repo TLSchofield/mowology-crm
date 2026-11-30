@@ -34,7 +34,10 @@ header('X-Content-Type-Options: nosniff');
 
 try {
     require_once APP_ROOT . '/Core/config.php';
+    require_once APP_ROOT . '/Core/ApiResponse.php'; // generic errors to the user, details to the log
     require_once APP_ROOT . '/Core/Auth/JwtAuth.php';
+    require_once APP_ROOT . '/Modules/Quiz/Services/PreshiftGate.php';
+    require_once APP_ROOT . '/Modules/Quiz/Services/MandatoryCourseQuizService.php';
 
     $jwtUser   = requireJwt();
     $userId    = (int)$jwtUser['id'];
@@ -266,6 +269,21 @@ try {
 
     $method = $_SERVER['REQUEST_METHOD'];
 
+    // GET ?mode=status — is the pre-shift quiz on for this crew member, and is today's done?
+    // The apps gate the schedule on this, so a switched-on quiz with no questions never blocks anyone.
+    // `mode` (not `action`): under /api/ the .htaccess QSA rewrite owns `action`, so ?action=status was answered
+    // by the clock endpoint (2026-11-18 log: the quiz status returned clocked_in, not enabled). `action` kept for old builds.
+    if ($method === 'GET' && (($_GET['mode'] ?? $_GET['action'] ?? '') === 'status')) {
+        $enabled = PreshiftGate::isRequiredFor($db, $userId);
+        $done    = false;
+        if ($enabled) {
+            $doneStmt = $db->prepare("SELECT id FROM quiz_preshift_log WHERE user_id=? AND log_date=CURDATE()");
+            $doneStmt->execute([$userId]);
+            $done = (bool)$doneStmt->fetch();
+        }
+        mOk(['enabled' => $enabled, 'done' => $done]);
+    }
+
     // GET with session_id+q = fetch a question
     if ($method === 'GET' && isset($_GET['session_id'], $_GET['q'])) {
         $sessionId = (int)$_GET['session_id'];
@@ -302,6 +320,12 @@ try {
         $options = $ostmt->fetchAll(PDO::FETCH_ASSOC);
         shuffle($options);
 
+        // Every picture with its caption (our own site photos say where they grow — 2026-10-16); image_path stays for older apps.
+        $istmt = $db->prepare("SELECT image_path, COALESCE(caption, '') AS caption FROM quiz_question_images WHERE question_id = ? ORDER BY sort_order, id");
+        $istmt->execute([$questionId]);
+        $images = $istmt->fetchAll(PDO::FETCH_ASSOC);
+        if (!$images && !empty($question['image_path'])) $images = [['image_path' => $question['image_path'], 'caption' => '']];
+
         $meta = mMasteryMeta();
         mOk([
             'question_num' => $qNum,
@@ -309,7 +333,8 @@ try {
             'question'     => [
                 'id'              => (int)$question['id'],
                 'text'            => $question['question_text'],
-                'image_path'      => $question['image_path'],
+                'image_path'      => $question['image_path'] ?: ($images[0]['image_path'] ?? null),
+                'images'          => $images,
                 'difficulty'      => $question['difficulty'],
                 'category_name'   => $question['category_name'],
                 'category_colour' => $question['category_colour'],
@@ -340,7 +365,23 @@ try {
             $sessionLength = (int)($input['session_length'] ?? 10);
             if (!in_array($sessionLength, [3, 5, 10], true)) $sessionLength = 10;
 
-            if ($mode === 'random') {
+            // Daily quiz = the required Hydrangea Masterclass until this person has mastered it.
+            // Only the daily/any-category seasonal round; a category picked in the Quiz hub is left alone.
+            // Fails open: any problem leaves $qids empty and the normal picker runs.
+            $mandatoryCourse = null;
+            $qids            = [];
+            if ($categoryId === null && $mode !== 'random') {
+                $mandatoryCourse = MandatoryCourseQuizService::pendingCourseId($db, $userId);
+                if ($mandatoryCourse !== null) {
+                    $sessionLength = MandatoryCourseQuizService::lengthFor($mandatoryCourse, $sessionLength);
+                    $qids = MandatoryCourseQuizService::questionIds($db, $userId, $mandatoryCourse, $sessionLength);
+                    if (!$qids) $mandatoryCourse = null;
+                }
+            }
+
+            if ($mandatoryCourse !== null) {
+                // questions already chosen above
+            } elseif ($mode === 'random') {
                 if ($categoryId !== null) {
                     $stmt = $db->prepare(
                         "SELECT id FROM quiz_questions WHERE category_id=? AND is_active=1
@@ -361,13 +402,25 @@ try {
                 $qids = mSelectSeasonalQuestions($db, $userId, $categoryId, $sessionLength);
             }
 
+            // Our own plant photos from today's sites first (SitePlantQuizService, 2026-10-16) — any-category or plant/weed quizzes.
+            // Not while the hydrangea course is the daily quiz: that round stays pure.
+            try {
+                if ($mandatoryCourse === null && ($categoryId === null || in_array((int)$categoryId, [1, 2], true)) && is_file(APP_ROOT . '/Modules/Quiz/Services/SitePlantQuizService.php')) {
+                    require_once APP_ROOT . '/Modules/Quiz/Services/SitePlantQuizService.php';
+                    $__site = (new SitePlantQuizService($db))->todaySiteQuestionIds((int)$userId, null, 4, $categoryId !== null ? (int)$categoryId : null);
+                    if ($__site) $qids = SitePlantQuizService::mergeSiteFirst($qids, $__site, (int)$sessionLength);
+                }
+            } catch (Throwable $__e) { error_log('quiz today sites: ' . $__e->getMessage()); }
+
             if (count($qids) < 1) {
                 mErr('No questions available yet. Ask an admin to add some.');
             }
 
             $questionCount = count($qids);
             $questionIds   = implode(',', $qids);
-            $seasonCtx     = mGetSeasonContext();
+            $seasonCtx     = $mandatoryCourse !== null
+                ? MandatoryCourseQuizService::label()
+                : mGetSeasonContext();
 
             $ins = $db->prepare(
                 "INSERT INTO quiz_sessions (user_id, category_id, question_ids, questions_count, month_year)
@@ -486,5 +539,5 @@ try {
 
 } catch (Throwable $e) {
     http_response_code(500);
-    echo json_encode(['success' => false, 'error' => 'Server error: ' . $e->getMessage()]);
+    echo json_encode(['success' => false, 'error' => 'Server error: ' . ApiResponse::message($e, 'quiz')]);
 }
