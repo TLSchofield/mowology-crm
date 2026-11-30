@@ -98,7 +98,13 @@ function clockInLocked($userId, $lat = null, $lng = null, $enforceGpsRequirement
         throw new Exception('Already clocked in since ' . $existing['clock_in']);
     }
 
+    // GPS-off rule A: a user whose own tracking is off sends no coordinate and stores none.
+    require_once __DIR__ . '/StartLocationRule.php';
+    $trackingOn = StartLocationRule::trackingOn(getDB(), (int)$userId);
+    list($lat, $lng) = StartLocationRule::storable($trackingOn, $lat, $lng);
+
     if ($enforceGpsRequirement
+        && $trackingOn
         && getTimeClockSetting('require_gps_for_clock_in', '0') === '1'
         && ($lat === null || $lng === null)) {
         throw new Exception('Couldn\'t get a GPS fix for this clock-in. Move into the open and try again.');
@@ -203,6 +209,8 @@ function clockOut($userId, $lat = null, $lng = null, $notes = null, $at = null) 
     }
 
     $db = getDB();
+    require_once __DIR__ . '/StartLocationRule.php';
+    list($lat, $lng) = StartLocationRule::storable(StartLocationRule::trackingOn($db, (int)$userId), $lat, $lng);
     // Compute clock_out + duration entirely DB-side. The PDO bootstrap (Core/config.php)
     // sets the MySQL session time_zone to PHP's Pacific offset, so NOW() and PHP date()
     // agree — do NOT reintroduce PHP-side arithmetic on stored timestamps.
@@ -391,11 +399,15 @@ function startJobTimerLocked($jobId, $userId, $lat = null, $lng = null, $autoSta
 
     // Geofence auto-starts already imply a real GPS fix (that's what triggered them) —
     // only enforce this on a manual start, where the setting previously did nothing.
-    if (!$autoStarted && !$gpsOptional
-        && getTimeClockSetting('require_gps_for_job_start', '1') === '1'
-        && ($lat === null || $lng === null)) {
+    // GPS-off rule A: the start location is required only when THIS user's tracking is on.
+    // With tracking off no coordinate is stored (start_lat/lng, crew_location_history).
+    require_once __DIR__ . '/StartLocationRule.php';
+    $trackingOn = StartLocationRule::trackingOn($db, (int)$userId);
+    if (StartLocationRule::refusesMissingLocation($trackingOn, (bool)$autoStarted, (bool)$gpsOptional,
+            (string)getTimeClockSetting('require_gps_for_job_start', '1'), $lat, $lng)) {
         throw new LocationRequiredException();
     }
+    list($lat, $lng) = StartLocationRule::storable($trackingOn, $lat, $lng);
 
     // Check visit exists and is assigned to this user (or user is admin/manager)
     $stmt = $db->prepare("SELECT jv.id, jv.assigned_crew_id, jv.status FROM job_visits jv WHERE jv.id = ?");
@@ -472,7 +484,9 @@ function startJobTimerLocked($jobId, $userId, $lat = null, $lng = null, $autoSta
  */
 function stopJobTimer($jobId, $userId, $lat = null, $lng = null, $notes = null, $completeJob = true, $at = null) {
     require_once APP_ROOT . '/Modules/Team/Services/VisitTimerStopPolicy.php';
+    require_once __DIR__ . '/StartLocationRule.php';
     $db = getDB();
+    list($lat, $lng) = StartLocationRule::storable(StartLocationRule::trackingOn($db, (int)$userId), $lat, $lng);
 
     $stmt = $db->prepare("
         SELECT id, user_id FROM job_time_entries
@@ -519,7 +533,16 @@ function stopJobTimer($jobId, $userId, $lat = null, $lng = null, $notes = null, 
     foreach ($plan['stop'] as $entryId) {
         $isOwn = ($entryId === $plan['own']);
         $entryNotes = $isOwn ? $notes : trim(($notes ? $notes . ' — ' : '') . $takeoverNote);
-        $stopStmt->execute([$at, $at, $lat, $lng, $entryNotes, $entryId]);
+        // Coordinates go only onto entries whose OWNER has tracking on (completing a shared visit
+        // ends other crew members' timers too); the caller's own entry uses the caller's flag.
+        $ownerId = $userId;
+        foreach ($activeEntries as $ae) {
+            if ((int)$ae['id'] === (int)$entryId) { $ownerId = (int)$ae['user_id']; break; }
+        }
+        list($eLat, $eLng) = ((int)$ownerId === (int)$userId)
+            ? [$lat, $lng]
+            : StartLocationRule::storable(StartLocationRule::trackingOn($db, (int)$ownerId), $lat, $lng);
+        $stopStmt->execute([$at, $at, $eLat, $eLng, $entryNotes, $entryId]);
         if ($stopStmt->rowCount() !== 1) {
             continue;
         }
