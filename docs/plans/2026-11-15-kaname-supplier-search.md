@@ -1,4 +1,4 @@
-# Kaname's ask box looks in the supplier lists — plan (2026-11-15, awaiting Tim's approval)
+# Kaname's ask box looks in the supplier lists — plan (2026-11-15, approved 2026-11-30, LIVE 2026-11-30)
 
 Tim, 2026-11-14, after typing "Impatience" on the iPhone Kaname tab and getting "I can't find anyone or anything matching…":
 "Does the search not look in products availability lists?" … "I thought it was a smart search?"
@@ -45,3 +45,12 @@ the CRM path; mixing the two is a later step. Care-card facts ("when do I cut ba
 1. Spelling fallback as a pure static function + tests (synthetic names). 2. The supplier step in `ask()` + the answer
 wording + tests with a fake search. 3. Codex review (`scripts/codex-review.sh`, sanitised code). 4. Deploy with
 `scripts/deploy-file.sh`; ask Kaname "Impatience" and "japanese maple #5" on production and screenshot the answers.
+
+## As built (2026-11-30)
+- Spelling is corrected only for words of 8+ letters (a 7-letter "weather" is one letter from "heather").
+- Results must contain every question word as a whole word (the supplier search matches parts of words: "bob" → "Bobo").
+- A question about a person or place ("where is…", call, phone, email, address) never gets a supplier answer (Codex review).
+- A whole-word supplier hit answers **before** the model even when a word also matched the CRM: "japanese maple #5" matched four
+  Maple St properties and the model answered "I can't see that". The answer then notes that the CRM also matched.
+- Checked on production: Impatience → "I read that as Impatiens. No supplier has Impatiens on a current list. Newest lists: …";
+  japanese maple #5 → Specimen Trees 158 at $43.00 …; without price permission the same lines with no prices and no link.
