@@ -24,13 +24,15 @@ final class TokenRevocation
             $st->execute([self::hashOf($token)]);
             return $st->fetchColumn() !== false;
         } catch (PDOException $e) {
-            // Only a missing table (migration not run yet) counts as "none revoked". Any other fault is thrown, so the
+            // Deliberate: a missing table fails OPEN during rollout (the migration may not have run on every business yet);
+            // the deploy checks the table first. Pinned by TokenRevocationTest. Only a missing table (migration not run yet) counts as "none revoked". Any other fault is thrown, so the
             // caller answers 503 (try again) instead of letting a signed-out token through while the database struggles.
             if (($e->errorInfo[0] ?? '') === '42S02' || stripos($e->getMessage(), 'no such table') !== false) return false;
             throw $e;
         }
     }
 
+    /** Expired rows are pruned here, on logout. If the table ever grows large, move the prune to the nightly job. */
     /** Record the sign-out. Returns false only when the database could not be written. */
     public static function revoke(PDO $db, string $token, int $userId, int $expiresAt, int $now): bool
     {

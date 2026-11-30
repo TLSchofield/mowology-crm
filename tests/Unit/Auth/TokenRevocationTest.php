@@ -50,4 +50,36 @@ final class TokenRevocationTest extends TestCase
         $this->assertFalse(TokenRevocation::isRevoked($db, 'tok'));
         $this->assertFalse(TokenRevocation::revoke($db, 'tok', 1, 5000, 1000));
     }
+
+    public function testMissingTableFailsOpenOnPurpose(): void
+    {
+        $db = new PDO('sqlite::memory:');
+        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $this->assertFalse(TokenRevocation::isRevoked($db, 'anything'), 'rollout: no table = nothing revoked, by design');
+    }
+
+    public function testOtherDatabaseFaultsAreThrownNotHidden(): void
+    {
+        $db = new PDO('sqlite::memory:');
+        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $db->exec('CREATE TABLE jwt_revoked_tokens (other TEXT)');   // table exists but is wrong: a real fault
+        $this->expectException(PDOException::class);
+        TokenRevocation::isRevoked($db, 'tok');
+    }
+
+    public function testNoPhp8OnlyFunctionsInTheAuthFiles(): void
+    {
+        foreach (['app/Core/Auth/JwtAuth.php', 'app/Core/Auth/TokenRevocation.php', 'public/api/auth/logout.php'] as $f) {
+            $src = (string)file_get_contents(dirname(__DIR__, 3) . '/' . $f);
+            $this->assertDoesNotMatchRegularExpression('/\bstr_(starts_with|ends_with|contains)\s*\(/', preg_replace('#//[^\n]*#', '', $src), $f);
+        }
+    }
+
+    public function testJwtRevokedCheckThrowsWithoutADatabaseFunction(): void
+    {
+        if (function_exists('getDB')) $this->markTestSkipped('getDB exists in this process');
+        require_once dirname(__DIR__, 3) . '/app/Core/Auth/JwtAuth.php';
+        $this->expectException(RuntimeException::class);
+        jwtTokenRevoked('tok');
+    }
 }
