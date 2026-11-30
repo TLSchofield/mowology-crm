@@ -58,6 +58,7 @@ $hasCostFactors = !empty($costFactorsByType['labor']) || !empty($costFactorsByTy
               </a>
               <h1 class="h3 mb-0">Products &amp; Services Management</h1>
               <p class="text-muted mb-0">Manage your service offerings, materials, and bundled packages</p>
+              <a href="from-invoices.php" class="small">Add services from your invoices</a>
             </div>
           </div>
 

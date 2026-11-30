@@ -1,13 +1,13 @@
 <?php
 /**
- * Android/iPhone: "Snap an invoice" — Penny reads an invoice the owner already has and proposes what she learned. JWT.
+ * Android/iPhone/web: "Snap an invoice" — Penny reads an invoice the owner already has and proposes what she learned. JWT.
  *
  * POST /api/expenses/invoice-learn   multipart: pages[] (1-6 JPEG/PNG/PDF), client_key (idempotency; the phone's own id for this invoice)
  *      -> {success, batch:{id,status,rows[],notes,...}}   (reads synchronously: 10-40 s; the phone times out at 90 s and retries with the same client_key)
  * GET  /api/expenses/invoice-learn?id=N  -> one batch;  GET (no id) -> {batches:[...]} still waiting for this user's review
  * POST /api/expenses/invoice-learn   action=confirm id=N keep=[{id,name?,price?,unit?}] (form or JSON body) -> writes only the kept services
  * POST /api/expenses/invoice-learn   action=discard id=N
- * Auth: Bearer JWT, billing.edit (the same key as Add > Service) or admin. Reference data only: no invoice, payment or income is ever created.
+ * Auth: Bearer JWT (phones) or the CRM web session + csrf_token on POST (web page); billing.edit (the same key as Add > Service) or admin. Reference data only: no invoice, payment or income is ever created.
  */
 declare(strict_types=1);
 
@@ -33,13 +33,37 @@ try {
     require_once CRM_INCLUDES . '/functions.php';
     require_once APP_ROOT . '/Modules/Expenses/Services/InvoiceLearnService.php';
 
-    $jwtUser = requireJwt();
-    if (!jwtUserHasPermission($jwtUser, 'billing.edit')) {
+    // Two ways in, same permission: Bearer JWT (the phones, no csrf) or the CRM web session (the "From your invoices" page, csrf on POST).
+    $viaJwt = extractBearerToken() !== '';
+    if ($viaJwt) {
+        $jwtUser = requireJwt();
+        $uid = (int)$jwtUser['id'];
+        $allowed = InvoiceLearnService::mayUse((string)($jwtUser['role'] ?? ''), jwtUserHasPermission($jwtUser, 'billing.edit'));
+    } else {
+        $sessionUser = isLoggedIn() ? getCurrentUser() : null;
+        if (!$sessionUser) {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'error' => 'Please sign in again.', 'code' => 'signed_out']);
+            exit;
+        }
+        $uid = (int)$sessionUser['id'];
+        $allowed = InvoiceLearnService::mayUse((string)($sessionUser['role'] ?? ''), userHasPermission('billing.edit'));
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            $token = (string)($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+            if (!verifyCSRFToken($token)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'error' => 'Your session expired. Reload the page and try again.']);
+                exit;
+            }
+        }
+        // A read takes up to 40 s: let go of the session lock so the owner's other tabs keep working.
+        session_write_close();
+    }
+    if (!$allowed) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => 'Office accounts only.']);
         exit;
     }
-    $uid = (int)$jwtUser['id'];
     $svc = new InvoiceLearnService(getDB());
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 

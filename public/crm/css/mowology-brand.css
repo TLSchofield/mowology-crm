@@ -42238,6 +42238,36 @@ body.mw-books {
     font-size: 16px !important;
   }
 }
+
+/* ============================================================
+   From your invoices (Snap an invoice, web) — products/from-invoices.php
+   ============================================================ */
+.mw-il-hidden { display: none !important; }
+.mw-il-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.mw-il-drop {
+  border: 2px dashed var(--mw-light);
+  border-radius: var(--mw-radius-md);
+  padding: var(--mw-space-4);
+  text-align: center;
+  background: var(--mw-light);
+  transition: border-color var(--mw-dur-fast) var(--mw-ease-out);
+}
+.mw-il-drop-on { border-color: var(--mw-green); }
+.mw-il-page { display: flex; align-items: center; justify-content: space-between; padding: 0.25rem 0; border-bottom: 1px solid var(--mw-light); }
+.mw-il-page-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mw-il-row {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem;
+  padding: 0.75rem 0; border-bottom: 1px solid var(--mw-light);
+}
+.mw-il-row-off { opacity: 0.5; }
+.mw-il-keep { margin: 0 0.25rem 0.4rem 0; min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
+.mw-il-keep-box { width: 1.25rem; height: 1.25rem; accent-color: var(--mw-green); }
+.mw-il-name-box { flex: 1 1 14rem; }
+.mw-il-price-box { flex: 0 0 7rem; }
+.mw-il-unit-box { flex: 0 0 7rem; }
+.mw-il-seen { flex: 1 0 100%; }
+.mw-il-wait { margin-bottom: 0.5rem; }
+.mw-il-actions .btn { min-height: 44px; margin-right: 0.5rem; }
 /* ==========================================================================
    Invoice Template Test Bench (admin) — 50/50 form + live preview
    ========================================================================== */

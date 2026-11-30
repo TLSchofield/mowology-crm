@@ -47,13 +47,14 @@ try {
     $ingest  = new TrackingIngestService($db);
     $consent = new TrackingConsentService($db);
 
-    $policy = static function () use ($ingest, $userId): array {
+    $policy = static function () use ($ingest, $consent, $userId): array {
         $flags = $ingest->userFlags($userId);
         $timer = getLiveJobTimer($userId);
+        $withdrawn = $consent->withdrawnAt($userId) !== null;
         return TrackingIngestService::policy(
             $flags['active'], $flags['tracking'], $ingest->consentOk($userId),
             (bool)getActiveClockEntry($userId), $timer ? (int)$timer['visit_id'] : null,
-            $ingest->onBreak($userId)
+            $ingest->onBreak($userId), $withdrawn
         );
     };
 
@@ -79,6 +80,7 @@ try {
                     $biz = (string)($row['company_name'] ?? $row['business_name'] ?? '');
                 } catch (Throwable $e) { /* fall back to generic wording */ }
                 $latest = $consent->latest($userId);
+                $withdrawnAt = TrackingConsentService::isWithdrawn($latest) ? (string)$latest['withdrawn_at'] : null;
                 echo json_encode([
                     'success'    => true,
                     'disclosure' => TrackingConsentService::disclosure($biz),
@@ -86,6 +88,8 @@ try {
                         'current'      => TrackingConsentService::isCurrent($latest),
                         'consented_at' => TrackingConsentService::isCurrent($latest) ? $latest['consented_at'] : null,
                         'required'     => getTimeClockSetting('tracking_consent_required', '0') === '1',
+                        'withdrawn'    => $withdrawnAt !== null,
+                        'withdrawn_at' => $withdrawnAt,
                     ],
                 ]);
                 break;
@@ -138,11 +142,16 @@ try {
             break;
 
         case 'withdraw':
-            $consent->withdraw($userId);
-            if (function_exists('logActivity')) {
+            $didWithdraw = $consent->withdraw($userId);
+            if ($didWithdraw && function_exists('logActivity')) {
                 logActivity($userId, null, 'Tracking consent', 'Withdrew location tracking consent');
             }
-            echo json_encode(['success' => true, 'policy' => $policy()]);
+            $withdrawnAt = $consent->withdrawnAt($userId);
+            echo json_encode([
+                'success' => true,
+                'policy'  => $policy(),
+                'consent' => ['current' => false, 'withdrawn' => true, 'withdrawn_at' => $withdrawnAt],
+            ]);
             break;
 
         default:

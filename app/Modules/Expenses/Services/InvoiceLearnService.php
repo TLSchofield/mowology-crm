@@ -40,6 +40,12 @@ class InvoiceLearnService
         $this->dir = $dir;
     }
 
+    /** Who may use Snap an invoice: an admin, or anyone with billing.edit (the same key as Add > Service). */
+    public static function mayUse(string $role, bool $hasBillingEdit): bool
+    {
+        return $role === 'admin' || $hasBillingEdit;
+    }
+
     public function ready(): bool
     {
         try {
