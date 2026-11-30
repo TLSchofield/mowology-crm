@@ -7,8 +7,8 @@
  */
 require_once dirname(__DIR__) . '/../loginAuth/auth.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
-require_once dirname(__DIR__, 3) . '/app/Modules/Settings/Services/BrandScrapeService.php';
-require_once dirname(__DIR__, 3) . '/app/Modules/Settings/Services/TenantBrand.php';
+require_once APP_ROOT . '/Modules/Settings/Services/BrandScrapeService.php';
+require_once APP_ROOT . '/Modules/Settings/Services/TenantBrand.php';
 
 requireLogin();
 $user = getCurrentUser();
