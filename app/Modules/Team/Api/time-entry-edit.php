@@ -178,14 +178,15 @@ try {
             UPDATE time_clock_entries
             SET clock_in = ?, clock_out = ?, total_minutes = ?,
                 notes = ?, status = ?, edited_by = ?, edited_at = NOW()
-            WHERE id = ? AND status = ?
+            WHERE id = ? AND status = ? AND clock_in = ? AND clock_out <=> ?
         ");
-        $stmt->execute([$clockIn, $clockOut, $totalMin, $notes ?: null, $status, $actor['id'], $entryId, $entry['status']]);
+        $stmt->execute([$clockIn, $clockOut, $totalMin, $notes ?: null, $status, $actor['id'], $entryId, $entry['status'], $entry['clock_in'], $entry['clock_out']]);
         if ($stmt->rowCount() === 0) {
             // Nothing changed: either identical values (no history row needed) or someone changed the entry first (status moved).
-            $now = $db->prepare("SELECT status FROM time_clock_entries WHERE id = ?");
+            $now = $db->prepare("SELECT status, clock_in, clock_out FROM time_clock_entries WHERE id = ?");
             $now->execute([$entryId]);
-            if ((string)$now->fetchColumn() !== (string)$entry['status']) {
+            $cur = $now->fetch(PDO::FETCH_ASSOC);
+            if (!$cur || (string)$cur['status'] !== (string)$entry['status'] || (string)$cur['clock_in'] !== (string)$entry['clock_in'] || (string)$cur['clock_out'] !== (string)$entry['clock_out']) {
                 http_response_code(409);
                 echo json_encode(['success' => false, 'error' => 'This entry was changed by someone else. Reload and try again.']);
                 exit;
