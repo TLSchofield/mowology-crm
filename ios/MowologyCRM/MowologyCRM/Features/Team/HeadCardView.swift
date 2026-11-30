@@ -242,7 +242,12 @@ struct HeadCardView: View {
                 }
                 if it.url != nil {
                     Button(openLabel(it)) {
-                        Task { if let u = await vm.open(it) { openURL(u) } }
+                        Task {
+                            guard let u = await vm.open(it) else { return }
+                            // Penny's "I read an invoice" row opens its own screen on the phone, not the web page.
+                            if InvoiceSnapLogic.isKanameRow(kind: it.kind) { NotificationCenter.default.post(name: .mwOpenInvoiceSnap, object: nil) }
+                            else { openURL(u) }
+                        }
                     }
                     .font(appStyle.font(.caption, weight: .semibold))
                     .buttonStyle(.borderedProminent)
@@ -256,6 +261,7 @@ struct HeadCardView: View {
     /// As action-board.js label(), plus Yui's "Open client".
     func openLabel(_ it: HeadItem) -> String {
         if it.kind == "campaign_reply" || it.kind.hasSuffix(":campaign_reply") { return "Start the quote" }
+        if InvoiceSnapLogic.isKanameRow(kind: it.kind) { return "Review it" }
         if vm.head == "yui" { return "Open client" }
         return "Open in CRM"
     }

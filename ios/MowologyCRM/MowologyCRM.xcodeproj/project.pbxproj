@@ -226,6 +226,12 @@
 		48049FE50AA268C538761277 /* VisitWorkQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DCEE7C71B3DF501A367E5D7 /* VisitWorkQueue.swift */; };
 		7DD7CCF0A06B1A13265786D8 /* VisitWorkQueueLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 241602C8236F958C5CC2C2D9 /* VisitWorkQueueLogic.swift */; };
 		9238406278961A4E85D11967 /* FormReasonRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01170C131BA2DB93D32EB79C /* FormReasonRules.swift */; };
+		4A695BB9A5443995C1E4A6E7 /* InvoiceSnapLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5433FE4BBBDC9B7F3B94CFCA /* InvoiceSnapLogic.swift */; };
+		C068AF522B444376272C6140 /* InvoiceScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5451ED2A1F42D5FEF5A9A11D /* InvoiceScannerView.swift */; };
+		8FF6E16731C2401BBC28A198 /* InvoiceSnapViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E3F5E222DEE5B248E1F9FFC /* InvoiceSnapViewModel.swift */; };
+		CE8B19ACC901A0A4EAA5B079 /* InvoiceSnapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96C566CCC4330E31D6056287 /* InvoiceSnapView.swift */; };
+		73D386DC9743DEA2A4E1FA21 /* InvoiceSnapStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E53DED9FEEFF5638856A88B4 /* InvoiceSnapStore.swift */; };
+		911181BDBD093584C4065B5E /* InvoiceSnapSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C5DEE610E3CEF49D1B81B7C /* InvoiceSnapSender.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -450,6 +456,12 @@
 		1DCEE7C71B3DF501A367E5D7 /* VisitWorkQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitWorkQueue.swift; sourceTree = "<group>"; };
 		241602C8236F958C5CC2C2D9 /* VisitWorkQueueLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitWorkQueueLogic.swift; sourceTree = "<group>"; };
 		01170C131BA2DB93D32EB79C /* FormReasonRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormReasonRules.swift; sourceTree = "<group>"; };
+		5433FE4BBBDC9B7F3B94CFCA /* InvoiceSnapLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceSnapLogic.swift; sourceTree = "<group>"; };
+		5451ED2A1F42D5FEF5A9A11D /* InvoiceScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceScannerView.swift; sourceTree = "<group>"; };
+		3E3F5E222DEE5B248E1F9FFC /* InvoiceSnapViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceSnapViewModel.swift; sourceTree = "<group>"; };
+		96C566CCC4330E31D6056287 /* InvoiceSnapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceSnapView.swift; sourceTree = "<group>"; };
+		E53DED9FEEFF5638856A88B4 /* InvoiceSnapStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceSnapStore.swift; sourceTree = "<group>"; };
+		0C5DEE610E3CEF49D1B81B7C /* InvoiceSnapSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceSnapSender.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -476,6 +488,8 @@
 				08BC1067BD7E73A6D65780BE /* ScheduleCacheOwner.swift */,
 				1DCEE7C71B3DF501A367E5D7 /* VisitWorkQueue.swift */,
 				241602C8236F958C5CC2C2D9 /* VisitWorkQueueLogic.swift */,
+				E53DED9FEEFF5638856A88B4 /* InvoiceSnapStore.swift */,
+				0C5DEE610E3CEF49D1B81B7C /* InvoiceSnapSender.swift */,
 			);
 			path = Offline;
 			sourceTree = "<group>";
@@ -662,6 +676,7 @@
 				CC4D45C30CDF9C89F76E1D3E /* Splash */,
 				5ACFA0D8D54243C1A6BAF718 /* Tasks */,
 				4C18CBDF6886F031DD98218C /* Onboarding */,
+				7F692E6C4E65C861CE6C5EE5 /* Invoices */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -886,6 +901,17 @@
 				58374817D2C8AA812F4FFA3A /* OnboardingBarLogic.swift */,
 			);
 			path = Onboarding;
+			sourceTree = "<group>";
+		};
+		7F692E6C4E65C861CE6C5EE5 /* Invoices */ = {
+			isa = PBXGroup;
+			children = (
+				5433FE4BBBDC9B7F3B94CFCA /* InvoiceSnapLogic.swift */,
+				5451ED2A1F42D5FEF5A9A11D /* InvoiceScannerView.swift */,
+				3E3F5E222DEE5B248E1F9FFC /* InvoiceSnapViewModel.swift */,
+				96C566CCC4330E31D6056287 /* InvoiceSnapView.swift */,
+			);
+			path = Invoices;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1172,6 +1198,12 @@
 				48049FE50AA268C538761277 /* VisitWorkQueue.swift in Sources */,
 				7DD7CCF0A06B1A13265786D8 /* VisitWorkQueueLogic.swift in Sources */,
 				9238406278961A4E85D11967 /* FormReasonRules.swift in Sources */,
+				4A695BB9A5443995C1E4A6E7 /* InvoiceSnapLogic.swift in Sources */,
+				C068AF522B444376272C6140 /* InvoiceScannerView.swift in Sources */,
+				8FF6E16731C2401BBC28A198 /* InvoiceSnapViewModel.swift in Sources */,
+				CE8B19ACC901A0A4EAA5B079 /* InvoiceSnapView.swift in Sources */,
+				73D386DC9743DEA2A4E1FA21 /* InvoiceSnapStore.swift in Sources */,
+				911181BDBD093584C4065B5E /* InvoiceSnapSender.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
