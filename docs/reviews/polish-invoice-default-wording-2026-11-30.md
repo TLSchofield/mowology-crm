@@ -44,7 +44,7 @@ Chief verdict: SHIP, 4 lines rewritten.
 Not checked: not read aloud to owners; not rendered on a real invoice yet (that is the next build step).
 
 ## The e-Transfer address is a one-screen question (Tim, 2026-11-30: "a big deal")
-Its own screen in onboarding and in Settings, never a field among others. One question, one input, one button.
+Its own question in onboarding and in Settings, never a field among others. It slides up as a sheet from the bottom (Tim, 2026-11-30), over the screen the owner is on: one question, one input, one button. On the web it is the same panel sliding up. Use the existing Ittai v1.2 sheet pattern and motion tokens; the slide, dismiss and keyboard-open behaviour are checked on the real build, not a mock (polish stage 5), and field mode and dark are checked too.
 - Title: "Where should customers send e-Transfers?" One line under it: "This email goes on every invoice. A mistake sends money to the wrong place."
 - The input is pre-filled with the business email and shows the address large, so a typo is easy to see. Basic format check; no other validation.
 - Buttons: "Use this address" (primary), "Customers will call me instead" (secondary: no e-Transfer line is printed).
