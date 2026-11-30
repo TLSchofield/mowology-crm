@@ -246,3 +246,7 @@ Each: why, law or evidence, effort (S/M/L), apps touched, offline behaviour. Inp
 
 - **Play build and location.** `docs/plans/2026-11-14-android-play-data-audit.md` and `2026-11-14-play-store-answers.md` say the Play build is meant to drop background tracking and keep only foreground location (nearby properties, new client at current location, geotagged photos). They also say no native just-in-time location disclosure was found; the only one lives in the tracking setup screen the Play build removes. If that is still true, it is an offside item for Google Play's prominent-disclosure rule. Not re-verified against the current code in this review. Grade B (a Codex audit, not read in the code by me).
 - **Onboarding walk lines 17 and 18.** Line 18 notes the "Use my location" control on the new-client form looks like plain text (a Fitts/Von Restorff point). Line 17 notes the camera permission prompt comes with no warm-up line. The walk's findings 131-145 are still not in any committed file I could reach.
+
+## 10. Decisions taken
+
+- **2026-11-30, Tim: GPS-off visit-start rule = option A.** The server requires a start location only when that user's tracking is on. When it is off, apps send no start coordinate and the server stores none. A separate "record where visits start" setting (off by default) stays a later, optional step. Not built yet; this is a decision, not a change.
