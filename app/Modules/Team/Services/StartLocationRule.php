@@ -11,12 +11,11 @@
  */
 class StartLocationRule
 {
-    /** True when this user has location tracking switched on. A missing user counts as off. */
+    /** True when this person is currently trackable: active, tracking flag on, consent not withdrawn/missing (TrackingIngestService::trackingOnFor). */
     public static function trackingOn(PDO $db, int $userId): bool
     {
-        $st = $db->prepare("SELECT location_tracking_enabled FROM users WHERE id = ?");
-        $st->execute([$userId]);
-        return (int)$st->fetchColumn() === 1;
+        require_once __DIR__ . '/TrackingIngestService.php';
+        return (new TrackingIngestService($db))->trackingOnFor($userId);
     }
 
     /** Must a manual job start without a coordinate be refused? */

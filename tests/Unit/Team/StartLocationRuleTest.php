@@ -12,8 +12,10 @@ final class StartLocationRuleTest extends TestCase
         }
         $db = new PDO('sqlite::memory:');
         $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $db->exec("CREATE TABLE users (id INTEGER PRIMARY KEY, location_tracking_enabled INT)");
-        $db->exec("INSERT INTO users VALUES (1, $tracking)");
+        $db->exec("CREATE TABLE users (id INTEGER PRIMARY KEY, is_active INT, location_tracking_enabled INT)");
+        $db->exec("CREATE TABLE tracking_consents (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INT, disclosure_version TEXT,
+            consented_at TEXT, withdrawn_at TEXT, platform TEXT, device_id TEXT, app_version TEXT, ip_address TEXT)");
+        $db->exec("INSERT INTO users VALUES (1, 1, $tracking)");
         return $db;
     }
 
@@ -46,6 +48,13 @@ final class StartLocationRuleTest extends TestCase
     {
         $this->assertFalse(StartLocationRule::refusesMissingLocation(true, true, false, '1', null, null));
         $this->assertFalse(StartLocationRule::refusesMissingLocation(true, false, true, '1', null, null));
+    }
+
+    public function test_withdrawn_consent_counts_as_tracking_off(): void
+    {
+        $db = $this->db(1);
+        $db->exec("INSERT INTO tracking_consents (user_id, disclosure_version, consented_at, withdrawn_at) VALUES (1, 'x', '2026-11-01 00:00:00', '2026-11-02 00:00:00')");
+        $this->assertFalse(StartLocationRule::trackingOn($db, 1));
     }
 
     public function test_unknown_user_counts_as_tracking_off(): void
