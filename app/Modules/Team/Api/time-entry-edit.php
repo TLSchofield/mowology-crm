@@ -178,10 +178,19 @@ try {
             UPDATE time_clock_entries
             SET clock_in = ?, clock_out = ?, total_minutes = ?,
                 notes = ?, status = ?, edited_by = ?, edited_at = NOW()
-            WHERE id = ?
+            WHERE id = ? AND status = ?
         ");
-        $stmt->execute([$clockIn, $clockOut, $totalMin, $notes ?: null, $status, $actor['id'], $entryId]);
-        TimeEntryHistoryService::record($db, $entryId, $userId, $entry, [
+        $stmt->execute([$clockIn, $clockOut, $totalMin, $notes ?: null, $status, $actor['id'], $entryId, $entry['status']]);
+        if ($stmt->rowCount() === 0) {
+            // Nothing changed: either identical values (no history row needed) or someone changed the entry first (status moved).
+            $now = $db->prepare("SELECT status FROM time_clock_entries WHERE id = ?");
+            $now->execute([$entryId]);
+            if ((string)$now->fetchColumn() !== (string)$entry['status']) {
+                http_response_code(409);
+                echo json_encode(['success' => false, 'error' => 'This entry was changed by someone else. Reload and try again.']);
+                exit;
+            }
+        } else TimeEntryHistoryService::record($db, $entryId, $userId, $entry, [
             'clock_in' => $clockIn, 'clock_out' => $clockOut,
             'total_minutes' => $totalMin, 'status' => $status,
         ], (int)$actor['id'], 'edit', $reason);
