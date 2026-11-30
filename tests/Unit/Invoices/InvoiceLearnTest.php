@@ -302,4 +302,36 @@ class InvoiceLearnTest extends TestCase
         $this->assertSame('failed', $r['batch']['status']);
         $this->assertSame("I couldn't read that one. Try again.", $r['error']);
     }
+
+    public function test_a_confirm_that_lost_its_claim_stops_writing(): void
+    {
+        $db = $this->db();
+        $svc = new InvoiceLearnService($db, fn() => ['ok' => true, 'fields' => $this->fields(), 'model' => 'm', 'cost_usd' => 0], $this->dir);
+        $id = $svc->submit(7, 'k', $this->page())['batch']['id'];
+        $rows = json_decode((string)$db->query('SELECT result_json FROM invoice_learn_batches')->fetchColumn(), true)['rows'];
+        $this->assertGreaterThan(1, count($rows), 'fixture needs two proposals');
+        // after the first service is written, a newer confirm takes the claim over
+        $db->exec("CREATE TRIGGER steal AFTER INSERT ON products BEGIN UPDATE invoice_learn_batches SET claim_token = 'newer'; END");
+        $r = $svc->confirm(7, $id, array_map(static fn($x) => ['id' => $x['id']], $rows), 7);
+        $this->assertFalse($r['success']);
+        $this->assertSame(409, $r['http_code']);
+        $this->assertCount(1, $db->query('SELECT * FROM products')->fetchAll(), 'the old confirm stopped after it lost the claim');
+        $this->assertSame('confirming', $db->query('SELECT status FROM invoice_learn_batches')->fetchColumn(), 'and did not overwrite the newer one');
+    }
+
+    public function test_pages_are_reported_by_the_count_not_the_files_and_stranded_confirms_expire(): void
+    {
+        $db = $this->db();
+        $svc = new InvoiceLearnService($db, fn() => ['ok' => true, 'fields' => $this->fields(), 'model' => 'm', 'cost_usd' => 0], $this->dir);
+        $pdf = tempnam(sys_get_temp_dir(), 'pdf');
+        file_put_contents($pdf, "%PDF-1.4\n" . str_repeat("<< /Type /Page >>\n", 3) . "%%EOF");
+        $svc->submit(7, 'pdf', [['tmp_name' => $pdf, 'name' => 'a.pdf', 'size' => 100, 'error' => UPLOAD_ERR_OK]]);
+        $this->assertSame(3, (int)$db->query("SELECT page_count FROM invoice_learn_batches WHERE client_key = 'pdf'")->fetchColumn());
+        $db->exec("UPDATE invoice_learn_batches SET status = 'confirming', updated_at = datetime('now','-9 days')");
+        $svc->purgeOld();
+        $this->assertSame('discarded', $db->query('SELECT status FROM invoice_learn_batches')->fetchColumn());
+        $odd = tempnam(sys_get_temp_dir(), 'pdf');
+        file_put_contents($odd, "%PDF-1.5\n5 0 obj<< /Type /ObjStm /Filter [/ASCII85Decode /FlateDecode] >>\nstream\nabc\nendstream endobj\n/Count 2\n%%EOF");
+        $this->assertNull(InvoiceLearnService::pdfPages($odd), 'a stream we cannot open is refused, not guessed');
+    }
 }

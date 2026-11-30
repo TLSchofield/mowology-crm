@@ -110,7 +110,7 @@ class InvoiceLearnService
             $names[] = $name;
         }
         $ins = $this->db->prepare("INSERT INTO invoice_learn_batches (user_id, client_key, status, page_count, pages_json) VALUES (?, ?, 'pending', ?, ?)");
-        $ins->execute([$userId, $clientKey, count($names), json_encode($names)]);
+        $ins->execute([$userId, $clientKey, $pageTotal, json_encode($names)]);
         return $this->readBatch($userId, (int)$this->db->lastInsertId());
     }
 
@@ -189,6 +189,7 @@ class InvoiceLearnService
             foreach (array_slice($m[1], 0, 200) as $z) {
                 $d = @gzuncompress($z, 8 * 1024 * 1024);
                 if ($d !== false) $scan .= "\n" . $d;
+                else return null;   // an object stream we cannot open (another filter): its pages are hidden, so refuse rather than guess
             }
         }
         $n = (int)preg_match_all('#/Type\s*/Page(?![A-Za-z])#', $scan);
@@ -242,7 +243,7 @@ class InvoiceLearnService
     public function purgeOld(): void
     {
         try {
-            $q = "SELECT * FROM invoice_learn_batches WHERE (status IN ('pending','failed','reading') AND " . $this->olderThanSql('updated_at', self::UNREAD_KEEP_DAYS * 86400)
+            $q = "SELECT * FROM invoice_learn_batches WHERE (status IN ('pending','failed','reading','confirming') AND " . $this->olderThanSql('updated_at', self::UNREAD_KEEP_DAYS * 86400)
                . ") OR (status IN ('ready','nothing') AND " . $this->olderThanSql('updated_at', self::READY_KEEP_DAYS * 86400) . ') LIMIT 50';
             foreach ($this->db->query($q)->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $this->deleteFiles($row);
@@ -339,8 +340,9 @@ class InvoiceLearnService
         if (!$b) return ['success' => false, 'error' => 'Not found.', 'http_code' => 404] + $none;
         if ($b['status'] === 'confirmed') return $this->confirmedReply($b);   // a retry after a lost answer: the first answer again
         // Claim the batch before any service is written: two confirms at once (or a double tap) cannot both write.
-        $claim = $this->db->prepare("UPDATE invoice_learn_batches SET status = 'confirming' WHERE id = ? AND user_id = ? AND (status = 'ready' OR (status = 'confirming' AND " . $this->olderThanSql('updated_at', self::STALE_READING_SECONDS) . '))');
-        $claim->execute([$id, $userId]);
+        $claim = $this->db->prepare("UPDATE invoice_learn_batches SET status = 'confirming', claim_token = ? WHERE id = ? AND user_id = ? AND (status = 'ready' OR (status = 'confirming' AND " . $this->olderThanSql('updated_at', self::STALE_READING_SECONDS) . '))');
+        $token = bin2hex(random_bytes(8));
+        $claim->execute([$token, $id, $userId]);
         if ($claim->rowCount() < 1) {
             $now = $this->row($userId, $id);
             if ($now && $now['status'] === 'confirmed') return $this->confirmedReply($now);
@@ -358,6 +360,8 @@ class InvoiceLearnService
             $rid = (string)($k['id'] ?? '');
             if (!isset($known[$rid]) || isset($seen[$rid])) continue;   // only what was proposed, and each proposal once
             $seen[$rid] = true;
+            // A confirm taken over after it stalled must stop: only the holder of the claim writes.
+            if (!$this->holdsConfirm($id, $token)) return $this->lostConfirm($userId, $id, $none);
             $base = $known[$rid];
             $unit = trim((string)($k['unit'] ?? $base['unit'] ?? ''));
             $r = $svc->create([
@@ -373,13 +377,29 @@ class InvoiceLearnService
         $failed = count(array_filter($results, static fn($x) => !$x['ok'] && !$x['duplicate']));
         if ($failed > 0) {
             // A kept service did not save: the batch goes back to 'ready' so the owner can try again (rows already added come back as "already").
-            $this->db->prepare("UPDATE invoice_learn_batches SET status = 'ready' WHERE id = ? AND status = 'confirming'")->execute([$id]);
+            $this->db->prepare("UPDATE invoice_learn_batches SET status = 'ready' WHERE id = ? AND status = 'confirming' AND claim_token = ?")->execute([$id, $token]);
             return ['success' => false, 'error' => 'Some services could not be saved. Try again.', 'http_code' => 502, 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results), 'results' => $results];
         }
-        $this->db->prepare("UPDATE invoice_learn_batches SET status = 'confirmed', kept_json = ?, confirmed_at = CURRENT_TIMESTAMP WHERE id = ?")
-            ->execute([json_encode(['ids' => array_map(static fn($x) => $x['id'], $results), 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results)]), $id]);
+        $fin = $this->db->prepare("UPDATE invoice_learn_batches SET status = 'confirmed', kept_json = ?, confirmed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'confirming' AND claim_token = ?");
+        $fin->execute([json_encode(['ids' => array_map(static fn($x) => $x['id'], $results), 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results)]), $id, $token]);
+        if ($fin->rowCount() < 1) return $this->lostConfirm($userId, $id, $none);
         $this->deleteFiles($b);
         return ['success' => true, 'added' => $added, 'already' => $already, 'skipped' => count($known) - count($results), 'results' => $results];
+    }
+
+    private function holdsConfirm(int $id, string $token): bool
+    {
+        $st = $this->db->prepare("SELECT 1 FROM invoice_learn_batches WHERE id = ? AND status = 'confirming' AND claim_token = ?");
+        $st->execute([$id, $token]);
+        return (bool)$st->fetchColumn();
+    }
+
+    /** This confirm lost its claim to a newer one: give the newer answer if there is one, else say it is in hand. */
+    private function lostConfirm(int $userId, int $id, array $none): array
+    {
+        $now = $this->row($userId, $id);
+        if ($now && $now['status'] === 'confirmed') return $this->confirmedReply($now);
+        return ['success' => false, 'error' => 'Nothing to confirm on this one.', 'http_code' => 409] + $none;
     }
 
     private function confirmedReply(array $b): array
