@@ -334,4 +334,20 @@ class InvoiceLearnTest extends TestCase
         file_put_contents($odd, "%PDF-1.5\n5 0 obj<< /Type /ObjStm /Filter [/ASCII85Decode /FlateDecode] >>\nstream\nabc\nendstream endobj\n/Count 2\n%%EOF");
         $this->assertNull(InvoiceLearnService::pdfPages($odd), 'a stream we cannot open is refused, not guessed');
     }
+
+    public function test_kaname_gets_one_quiet_item_only_while_read_invoices_wait(): void
+    {
+        $this->assertSame([], InvoiceLearnService::briefItemsFor(0));
+        $one = InvoiceLearnService::briefItemsFor(1)[0];
+        $this->assertSame('penny:invoice_learn_ready', $one['key']);
+        $this->assertStringContainsString('an invoice', $one['text']);
+        $this->assertStringContainsString('3 invoices', InvoiceLearnService::briefItemsFor(3)[0]['text']);
+        $db = $this->db();
+        $svc = new InvoiceLearnService($db, fn() => ['ok' => true, 'fields' => $this->fields(), 'model' => 'm', 'cost_usd' => 0], $this->dir);
+        $this->assertSame([], $svc->briefItems());
+        $id = $svc->submit(7, 'k', $this->page())['batch']['id'];
+        $this->assertCount(1, $svc->briefItems(), 'a ready batch shows up');
+        $svc->discard(7, $id);
+        $this->assertSame([], $svc->briefItems(), 'and goes when it is thrown away');
+    }
 }

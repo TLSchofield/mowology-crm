@@ -239,6 +239,29 @@ class InvoiceLearnService
         foreach ((array)json_decode((string)($row['pages_json'] ?? ''), true) as $n) @unlink($dir . '/' . basename((string)$n));
     }
 
+    /** Kaname's list: one quiet Penny item while read invoices wait for the owner's review. Read only; no item when none wait. */
+    public const BRIEF_KIND = 'penny:invoice_learn_ready';
+
+    public function briefItems(): array
+    {
+        try {
+            if (!$this->ready()) return [];
+            $n = (int)$this->db->query("SELECT COUNT(*) FROM invoice_learn_batches WHERE status = 'ready'")->fetchColumn();
+        } catch (Throwable $e) {
+            return [];
+        }
+        return self::briefItemsFor($n);
+    }
+
+    /** Pure. */
+    public static function briefItemsFor(int $ready): array
+    {
+        if ($ready < 1) return [];
+        $text = $ready === 1 ? 'Penny read an invoice and found services for your list. Take a look.'
+            : "Penny read $ready invoices and found services for your list. Take a look.";
+        return [['key' => self::BRIEF_KIND, 'kind' => self::BRIEF_KIND, 'priority' => 2, 'text' => $text, 'url' => '/crm/expenses_appstack.php', 'value' => null]];
+    }
+
     /** Photos not read (or that failed) are deleted after UNREAD_KEEP_DAYS; proposals nobody confirmed are dropped after READY_KEEP_DAYS. Cheap: runs on a new upload. */
     public function purgeOld(): void
     {
