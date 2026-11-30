@@ -226,6 +226,13 @@
 		48049FE50AA268C538761277 /* VisitWorkQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DCEE7C71B3DF501A367E5D7 /* VisitWorkQueue.swift */; };
 		7DD7CCF0A06B1A13265786D8 /* VisitWorkQueueLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 241602C8236F958C5CC2C2D9 /* VisitWorkQueueLogic.swift */; };
 		9238406278961A4E85D11967 /* FormReasonRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01170C131BA2DB93D32EB79C /* FormReasonRules.swift */; };
+		0D1E3CDA2FC8ECCB80B091F5 /* MoneyModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5800AFAFA046384A883895FF /* MoneyModels.swift */; };
+		50986A9F24EE2FFEE47002B3 /* MoneyCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D40C6487FA2011224D6D6AB /* MoneyCache.swift */; };
+		ABF158D6FF4C4ACFC5EDA461 /* MoneyLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 830F9369BF59E6192A41E7C3 /* MoneyLogic.swift */; };
+		8CE481C49412F45A74475E41 /* MoneyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05E24F81675BEB35367E7693 /* MoneyStore.swift */; };
+		58765652C154C0929CA15AF9 /* MoneyDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 136E30CE6BAFEF09446951DF /* MoneyDemo.swift */; };
+		9D7981CA5717166C611865FB /* MoneyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B4A8AD678DDBB7F4965EBB5 /* MoneyView.swift */; };
+		535EF049D18783EB797332C6 /* MoneyExportCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1477B2BB269289475DDF50D8 /* MoneyExportCard.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -450,6 +457,13 @@
 		1DCEE7C71B3DF501A367E5D7 /* VisitWorkQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitWorkQueue.swift; sourceTree = "<group>"; };
 		241602C8236F958C5CC2C2D9 /* VisitWorkQueueLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitWorkQueueLogic.swift; sourceTree = "<group>"; };
 		01170C131BA2DB93D32EB79C /* FormReasonRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormReasonRules.swift; sourceTree = "<group>"; };
+		5800AFAFA046384A883895FF /* MoneyModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyModels.swift; sourceTree = "<group>"; };
+		7D40C6487FA2011224D6D6AB /* MoneyCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyCache.swift; sourceTree = "<group>"; };
+		830F9369BF59E6192A41E7C3 /* MoneyLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyLogic.swift; sourceTree = "<group>"; };
+		05E24F81675BEB35367E7693 /* MoneyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyStore.swift; sourceTree = "<group>"; };
+		136E30CE6BAFEF09446951DF /* MoneyDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyDemo.swift; sourceTree = "<group>"; };
+		0B4A8AD678DDBB7F4965EBB5 /* MoneyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyView.swift; sourceTree = "<group>"; };
+		1477B2BB269289475DDF50D8 /* MoneyExportCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyExportCard.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -476,6 +490,7 @@
 				08BC1067BD7E73A6D65780BE /* ScheduleCacheOwner.swift */,
 				1DCEE7C71B3DF501A367E5D7 /* VisitWorkQueue.swift */,
 				241602C8236F958C5CC2C2D9 /* VisitWorkQueueLogic.swift */,
+				7D40C6487FA2011224D6D6AB /* MoneyCache.swift */,
 			);
 			path = Offline;
 			sourceTree = "<group>";
@@ -662,6 +677,7 @@
 				CC4D45C30CDF9C89F76E1D3E /* Splash */,
 				5ACFA0D8D54243C1A6BAF718 /* Tasks */,
 				4C18CBDF6886F031DD98218C /* Onboarding */,
+				2235442CAC6D128A463BA7EC /* Money */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -702,6 +718,7 @@
 				117A4FD03D24B6E7D73B9346 /* TaskModels.swift */,
 				1982D3108473258C21742AF6 /* YuiJobsModels.swift */,
 				B16E92EF7DABCE06EA88A2F8 /* PhoneContactsModels.swift */,
+				5800AFAFA046384A883895FF /* MoneyModels.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -886,6 +903,18 @@
 				58374817D2C8AA812F4FFA3A /* OnboardingBarLogic.swift */,
 			);
 			path = Onboarding;
+			sourceTree = "<group>";
+		};
+		2235442CAC6D128A463BA7EC /* Money */ = {
+			isa = PBXGroup;
+			children = (
+				830F9369BF59E6192A41E7C3 /* MoneyLogic.swift */,
+				05E24F81675BEB35367E7693 /* MoneyStore.swift */,
+				136E30CE6BAFEF09446951DF /* MoneyDemo.swift */,
+				0B4A8AD678DDBB7F4965EBB5 /* MoneyView.swift */,
+				1477B2BB269289475DDF50D8 /* MoneyExportCard.swift */,
+			);
+			path = Money;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1172,6 +1201,13 @@
 				48049FE50AA268C538761277 /* VisitWorkQueue.swift in Sources */,
 				7DD7CCF0A06B1A13265786D8 /* VisitWorkQueueLogic.swift in Sources */,
 				9238406278961A4E85D11967 /* FormReasonRules.swift in Sources */,
+				0D1E3CDA2FC8ECCB80B091F5 /* MoneyModels.swift in Sources */,
+				50986A9F24EE2FFEE47002B3 /* MoneyCache.swift in Sources */,
+				ABF158D6FF4C4ACFC5EDA461 /* MoneyLogic.swift in Sources */,
+				8CE481C49412F45A74475E41 /* MoneyStore.swift in Sources */,
+				58765652C154C0929CA15AF9 /* MoneyDemo.swift in Sources */,
+				9D7981CA5717166C611865FB /* MoneyView.swift in Sources */,
+				535EF049D18783EB797332C6 /* MoneyExportCard.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

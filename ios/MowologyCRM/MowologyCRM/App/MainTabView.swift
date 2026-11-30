@@ -47,6 +47,8 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var readyBriefStore = ReadyBriefStore()
+    /// Money (owners and managers): the saved figures and whether the server allows this person the tab.
+    @StateObject private var moneyStore = MoneyStore(authSession: AuthSession.shared)
     private let ittaiDesignEnabled = true   // Ittai for everyone from 1.3.56 (Tim, 2026-10-19); the classic look is retired
     @AppStorage("ittai.design.field") private var ittaiFieldEnabled = false
     @AppStorage(ItBarLab.scrollTopKey) private var storedScrollTop = false
@@ -59,7 +61,7 @@ struct MainTabView: View {
     /// Kaname's tab carries the profile row and Sign Out for admins. Time left the bar for the chip at the top of
     /// every tab (TimeChip); its screen is still a page of the TabView, so it keeps its state and the driver
     /// question can still open it. Add is not a page: it opens the AddDial over the current screen.
-    private enum Tab: Hashable { case schedule, time, kaname, search, receipts, account, add }
+    private enum Tab: Hashable { case schedule, time, kaname, search, money, receipts, account, add }
     @State private var selectedTab: Tab
     /// The AddDial is open: the bead sits on Add (showing ×) while the screen underneath stays as it was.
     @State private var addOpen = false
@@ -78,8 +80,14 @@ struct MainTabView: View {
     /// The bar's slots, left to right.
     private var barTabs: [Tab] {
         authSession.user?.isAdmin == true
-            ? [.schedule, .search, .kaname, .receipts, .add]
+            // Owners and managers: Money takes Search's slot (search becomes a box on Kaname). A person the server
+            // refuses Money keeps Search, and sees nothing about it (MoneyLogic.showsMoneyTab).
+            ? [.schedule, showsMoney ? .money : .search, .kaname, .receipts, .add]
             : [.schedule, .search, .receipts, .account, .add]
+    }
+
+    private var showsMoney: Bool {
+        MoneyLogic.showsMoneyTab(isOwnerOrManager: authSession.user?.isAdmin == true, deniedByServer: moneyStore.denied)
     }
 
     /// The TabView's pages: every slot that is a screen, plus Time Clock.
@@ -106,6 +114,7 @@ struct MainTabView: View {
             case .kaname:   return ItMeniscusItem(id: index, title: "Kaname", icon: .image(KanameTabIcon.image), iconScale: 1.35,
                                                   beadColor: UIColor(it.color(.brand)))
             case .search:   return ItMeniscusItem(id: index, title: "Search", icon: .system("magnifyingglass"))
+            case .money:    return ItMeniscusItem(id: index, title: "Money", icon: .system("banknote"))
             // On Receipts the bead becomes the camera: a second tap snaps (Tim, 2026-11-05). Not while Time Clock
             // is showing: the bead is resting there and a tap only goes back (Codex 2026-11-05).
             case .receipts:
@@ -128,8 +137,12 @@ struct MainTabView: View {
         switch tab {
         case .schedule: ScheduleView(authSession: authSession)
         case .time:     TimeClockView(authSession: authSession)
-        case .kaname:   TeamView(authSession: authSession, readyBriefStore: readyBriefStore)
+        case .kaname:   TeamView(authSession: authSession, readyBriefStore: readyBriefStore, showsSearchBox: showsMoney)
         case .search:   SearchView(authSession: authSession)
+        case .money:    MoneyView(store: moneyStore, onOpenReceipts: { addOpen = false; selectedTab = .receipts }, onPhotographReceipt: {
+                            addOpen = false; selectedTab = .receipts
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { NotificationCenter.default.post(name: .mwSnapReceipt, object: nil) }
+                        })
         case .receipts: ReceiptsView(authSession: authSession).environmentObject(authSession)
         case .account:  accountTab
         case .add:      EmptyView()   // never a page: barTabs only
@@ -165,6 +178,7 @@ struct MainTabView: View {
             case "time": firstTab = .time
             case "kaname": firstTab = .kaname
             case "search": firstTab = .search
+            case "money": firstTab = .money
             case "receipts": firstTab = .receipts
             case "account": firstTab = .account
             default: break
@@ -284,6 +298,12 @@ struct MainTabView: View {
             if authSession.user?.isAdmin == true && ittaiDesignEnabled {
                 await readyBriefStore.refresh(authSession: authSession)
             }
+        }
+        // Money: ask once at launch so a person the server refuses never sees the tab; another person signing in starts clean.
+        .task { if authSession.user?.isAdmin == true { await moneyStore.refresh() } }
+        .onChange(of: authSession.user?.id) { _, _ in moneyStore.reload() }
+        .onChange(of: moneyStore.denied) { _, denied in
+            if denied && selectedTab == .money { selectedTab = .schedule }
         }
         .confirmationDialog("Show the day as", isPresented: $showScheduleViews, titleVisibility: .visible) {
             ForEach(ScheduleViewKind.allCases) { kind in

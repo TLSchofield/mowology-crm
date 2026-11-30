@@ -422,6 +422,89 @@ final class APIClient: ObservableObject {
         return json
     }
 
+
+    // MARK: - Money (status kept: 403 means "not for this person", not a fault)
+
+    /// GET /api/money/overview. `status` is the HTTP status, 0 when nothing answered. A 401 signs out like any other call.
+    func moneyOverviewResponse() async -> (status: Int, data: Data?) {
+        guard let url = APIEndpoint.moneyOverview.url else { return (0, nil) }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token = authSession?.token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        do {
+            let (data, response) = try await executeRetryingBusy(request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 401 { logout(for: request, data: data) }
+            return (status, data)
+        } catch {
+            return (0, nil)
+        }
+    }
+
+    /// A file the server sent, kept on the phone.
+    struct DownloadedFile { let url: URL; let bytes: Int64; let suggestedName: String? }
+
+    /// Streams `endpoint` to `directory` (progress when the server says how big it is). `status` of the thrown
+    /// `MoneyDownloadFailure`: 0 no answer, 401, 403, other HTTP codes, -413 too big, -415 not a spreadsheet.
+    func download(_ endpoint: APIEndpoint, into directory: URL, expectedType: String, maxBytes: Int64,
+                  onProgress: @escaping @MainActor (Int64, Int64) -> Void) async throws -> DownloadedFile {
+        guard let url = endpoint.url else { throw MoneyDownloadFailure(status: 0) }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 120
+        if let token = authSession?.token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let label = ErrorDetails.request(request)
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do { (bytes, response) = try await session.bytes(for: request) }
+        catch {
+            if !(error is CancellationError || (error as? URLError)?.code == .cancelled) {
+                AppDiagnostics.shared.record(category: "transport.error", message: "\(label) — \(ErrorDetails.describe(error))")
+            }
+            throw error is CancellationError ? error : MoneyDownloadFailure(status: 0)
+        }
+        guard let http = response as? HTTPURLResponse else { throw MoneyDownloadFailure(status: 0) }
+        if http.statusCode == 401 { logout(for: request, data: nil); throw MoneyDownloadFailure(status: 401) }
+        guard (200..<300).contains(http.statusCode) else {
+            AppDiagnostics.shared.record(category: "http.error", message: "\(label) — HTTP \(http.statusCode)")
+            throw MoneyDownloadFailure(status: http.statusCode)
+        }
+        guard (http.mimeType ?? "").lowercased() == expectedType.lowercased() else {
+            AppDiagnostics.shared.record(category: "http.error", message: "\(label) — expected \(expectedType), got \(http.mimeType ?? "no content type")")
+            throw MoneyDownloadFailure(status: -415)
+        }
+        let total = http.expectedContentLength
+        if total > maxBytes { throw MoneyDownloadFailure(status: -413) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let temp = directory.appendingPathComponent(".incoming-\(UUID().uuidString)")
+        FileManager.default.createFile(atPath: temp.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: temp)
+        var read: Int64 = 0
+        var buffer = Data()
+        do {
+            for try await byte in bytes {
+                buffer.append(byte)
+                if buffer.count >= 32 * 1024 {
+                    try handle.write(contentsOf: buffer); read += Int64(buffer.count); buffer.removeAll(keepingCapacity: true)
+                    if read > maxBytes { throw MoneyDownloadFailure(status: -413) }
+                    await onProgress(read, total)
+                }
+            }
+            if !buffer.isEmpty { try handle.write(contentsOf: buffer); read += Int64(buffer.count) }
+            try handle.close()
+        } catch {
+            try? handle.close(); try? FileManager.default.removeItem(at: temp)
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            if let failure = error as? MoneyDownloadFailure { throw failure }
+            AppDiagnostics.shared.record(category: "transport.error", message: "\(label) — \(ErrorDetails.describe(error))")
+            throw MoneyDownloadFailure(status: 0)
+        }
+        if read > maxBytes { try? FileManager.default.removeItem(at: temp); throw MoneyDownloadFailure(status: -413) }
+        await onProgress(read, read)
+        return DownloadedFile(url: temp, bytes: read, suggestedName: http.value(forHTTPHeaderField: "Content-Disposition"))
+    }
+
     // MARK: - Private Helpers
 
     /// One instrumented transport for generic requests and every multipart upload.
@@ -522,3 +605,6 @@ private extension Data {
         append("\r\n".data(using: .utf8)!)
     }
 }
+
+/// A download that did not complete; `status` as in `APIClient.download`.
+struct MoneyDownloadFailure: Error { let status: Int }

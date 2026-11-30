@@ -83,6 +83,9 @@ struct TeamView: View {
     @State private var path: [String] = []
     /// Shows the profile row + Sign Out; off only for the static render (no AuthSession needed there).
     private let showsAccount: Bool
+    /// Owners with Money on the bar: search is a box up here instead of a tab (Android's layout).
+    private let showsSearchBox: Bool
+    @State private var searchOpen = false
     @ObservedObject private var notificationRouter = NotificationRouter.shared
     /// Bumped when a push asks for a card, so the ScrollViewReader scrolls to it.
     @State private var scrollRequest = 0
@@ -106,10 +109,11 @@ struct TeamView: View {
     init(authSession: AuthSession, readyBriefStore: ReadyBriefStore, api: BookkeeperDeskAPI? = nil, salesAPI: SalesDeskAPI? = nil,
          teamAPI: TeamHeadAPI? = nil, chaseAPI: PennyChaseAPI? = nil, geocoder: AddressGeocoder = AppleAddressGeocoder(),
          phoneContactsAPI: PhoneContactsAPI? = nil, phoneContactsReader: PhoneContactsProviding = PhoneContactsReader(),
-         showsAccount: Bool = true, selected: String = "penny") {
+         showsAccount: Bool = true, selected: String = "penny", showsSearchBox: Bool = false) {
         self.authSession = authSession
         self.readyBriefStore = readyBriefStore
         self.showsAccount = showsAccount
+        self.showsSearchBox = showsSearchBox
         let client = APIClient(authSession: authSession)
         let deskAPI = api ?? LiveBookkeeperDeskAPI(client: client)
         _penny = StateObject(wrappedValue: PennyCardViewModel(api: deskAPI))
@@ -139,6 +143,9 @@ struct TeamView: View {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if showsSearchBox {
+                        KanameSearchRow { searchOpen = true }
+                    }
                     if ittaiDesignEnabled {
                         // Ask Kaname first: his tab is where you ask for anything (Kaname spec §1).
                         KanameAskBox(vm: charlie)
@@ -206,6 +213,10 @@ struct TeamView: View {
             .navigationTitle("Kaname")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { TimeChip() } }
+            // The search box above opens the same Search screen the bar used to hold, full-screen (it owns a NavigationStack).
+            .fullScreenCover(isPresented: $searchOpen) {
+                SearchView(authSession: authSession, onClose: { searchOpen = false })
+            }
             .task { await loadBrains() }
             .task { await businessIdentity.load(); await phoneContacts.load() }
             .task(id: ittaiDesignEnabled) {
@@ -1012,5 +1023,31 @@ private struct HeadFace: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(head.isLive ? "\(head.name), \(head.role)" : "\(head.name), \(head.role), coming soon")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+
+/// The box at the top of Kaname that opens Search (owners who have Money in the bar's Search slot).
+struct KanameSearchRow: View {
+    let action: () -> Void
+    @Environment(\.it) private var it
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: ItSpace.s2) {
+                Image(systemName: "magnifyingglass").foregroundStyle(it.meta).accessibilityHidden(true)
+                Text("Search or ask — “has Linda's quote been sent?”")
+                    .itText(.body16).foregroundStyle(it.meta)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, ItSpace.s4)
+            .frame(maxWidth: .infinity, minHeight: ItSize.targetPhone, alignment: .leading)
+            .background(it.sunk, in: RoundedRectangle(cornerRadius: ItRadius.md))
+            .contentShape(RoundedRectangle(cornerRadius: ItRadius.md))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Search")
+        .accessibilityHint("Opens search over clients, quotes, invoices and addresses")
     }
 }

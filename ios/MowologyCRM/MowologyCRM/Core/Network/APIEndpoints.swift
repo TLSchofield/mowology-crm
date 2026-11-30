@@ -321,6 +321,11 @@ enum APIEndpoint {
     /// (VisitPullForwardService). Uses `mode`, not `action`: the /api/ rewrite owns `action`.
     case visitPullForward(mode: String)
 
+    /// GET /api/money/overview — the Money tab's figures (owners/managers only; 403 for others).
+    case moneyOverview
+    /// GET /api/ledger/accountant-export?period=this_year|last_year|this_month|last_month — the .xlsx for the accountant (JWT, ledger.view).
+    case accountantExport(period: String)
+
     // MARK: - URL
 
     /// Builds the full URL for the endpoint. Returns `nil` only if the base
@@ -329,6 +334,13 @@ enum APIEndpoint {
         switch self {
         case .tokenAuth:
             return URL(string: "\(baseURLString)/auth/token.php")
+
+        case .moneyOverview:
+            return URL(string: "\(baseURLString)/money/overview")
+        case .accountantExport(let period):
+            var components = URLComponents(string: "\(baseURLString)/ledger/accountant-export")
+            components?.queryItems = [URLQueryItem(name: "period", value: period)]
+            return components?.url
 
         case .scheduleDay(let date, let scope, let service, let crews):
             var components = URLComponents(string: "\(baseURLString)/schedule/day")
@@ -773,6 +785,8 @@ enum APIEndpoint {
         switch self {
         case .tokenAuth: return false
         case .scheduleDay,
+             .moneyOverview,
+             .accountantExport,
              .scheduleWeek,
              .scheduleTimer,
              .scheduleTimerActive,
@@ -887,6 +901,8 @@ enum APIEndpoint {
              .quoteMobile,
              .invoicesMobile,
              .scheduleDay,
+             .moneyOverview,
+             .accountantExport,
              .scheduleWeek,
              .scheduleCrewTrails,
              .teamMembers,

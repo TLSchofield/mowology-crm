@@ -59,6 +59,12 @@ final class AuthSession: ObservableObject {
         self.fetch = fetch
         // Restore persisted session from Keychain on cold launch.
         restoreFromKeychain()
+        #if DEBUG
+        // `-mwMoneyDemo <kind>`: a synthetic owner (never saved to the Keychain) so the Money tab can be photographed.
+        if ProcessInfo.processInfo.arguments.contains("-mwMoneyDemo") {
+            user = User(id: 9001, email: "demo@example.invalid", name: "Demo Owner", role: "admin")
+        }
+        #endif
     }
 
     // MARK: - Login
@@ -198,6 +204,7 @@ final class AuthSession: ObservableObject {
         KeychainStore.delete(key: KeychainKey.user)
         OfflineDirectory.shared.clear()
         ScheduleCache.shared.clear()   // the next person on this phone must not see this schedule offline
+        MoneyCache.shared.clear()      // nor these figures, nor an accountant spreadsheet
         token           = nil
         user            = nil
         isAuthenticated = false
@@ -281,6 +288,7 @@ enum TenantDataReset {
         TransitionQueue().clearForTenantSwitch()
         OfflineDirectory.shared.clear()
         VendorItemCache.shared.clear()
+        MoneyCache.shared.clear()
         AppDiagnostics.shared.record(category: "tenant", message: "Local business data cleared before changing to \(newHost.host ?? "new business").")
     }
 }

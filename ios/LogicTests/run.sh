@@ -180,3 +180,7 @@ run onboardingbar "$SRC/Features/Onboarding/OnboardingBarLogic.swift" "$OUT/main
 # Kaname's onboarding-spine brain: persisted done count, completion face, motion phases and screenshot demo states.
 cp "$ROOT/ios/LogicTests/BrainOnSpineTests.swift" "$OUT/main.swift"
 run brainonspine "$SRC/Features/Onboarding/BusinessOnboardingLogic.swift" "$OUT/main.swift"
+
+# iPhone Money tab (2026-11-29): decoding, caps and order, statuses are the server's word, saved copy and nulls, offline lines, accountant export rules.
+cp "$ROOT/ios/LogicTests/MoneyTests.swift" "$OUT/main.swift"
+run money "$SRC/Core/Models/MoneyModels.swift" "$SRC/Features/Money/MoneyLogic.swift" "$OUT/main.swift"

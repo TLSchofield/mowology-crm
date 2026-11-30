@@ -146,9 +146,12 @@ struct SearchView: View {
     /// The "Linda ×" chip: at most one client at a time.
     @State private var scopes: [OwnerSearchScope] = []
     private let authSession: AuthSession
+    /// Set when Kaname's search box opens this full-screen: a Close button. Nil as a bar tab.
+    private let onClose: (() -> Void)?
 
-    init(authSession: AuthSession) {
+    init(authSession: AuthSession, onClose: (() -> Void)? = nil) {
         self.authSession = authSession
+        self.onClose = onClose
         _vm = StateObject(wrappedValue: SearchViewModel(authSession: authSession))
         _owner = StateObject(wrappedValue: OwnerSearchModel(authSession: authSession))
     }
@@ -227,6 +230,9 @@ struct SearchView: View {
             // clipped (Tim's screenshot, 2026-10-19).
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if let onClose {
+                    ToolbarItem(placement: .navigationBarLeading) { Button("Close", action: onClose).frame(minHeight: ItSize.targetPhone) }
+                }
                 ToolbarItem(placement: .navigationBarLeading) { micButton }
                 ToolbarItem(placement: .navigationBarTrailing) { TimeChip() }
             }
