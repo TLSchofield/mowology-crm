@@ -132,8 +132,8 @@ $csrf = generateCSRFToken();
       <h2><span class="mw-itt-num">3</span> Brand colours</h2>
       <div id="swatches" class="mw-itt-swatches"><span class="text-muted">Colours found on the site appear here.</span></div>
       <div class="mw-itt-row">
-        <label>Main <input type="color" id="colorPrimary" value="#2D8659"></label>
-        <label>Accent <input type="color" id="colorSecondary" value="#7FD858"></label>
+        <label>Main <input type="color" id="colorPrimary" value="<?php echo TenantBrand::STOCK_PRIMARY; ?>"></label>
+        <label>Accent <input type="color" id="colorSecondary" value="<?php echo TenantBrand::STOCK_SECONDARY; ?>"></label>
         <span class="text-muted small">Click a swatch to set Main; shift-click sets Accent.</span>
       </div>
     </section>
@@ -181,6 +181,7 @@ $csrf = generateCSRFToken();
 <script>
 (function () {
   var CSRF = <?php echo json_encode($csrf); ?>;
+  var STOCK = <?php echo json_encode([TenantBrand::STOCK_PRIMARY, TenantBrand::STOCK_SECONDARY]); ?>;
   var MOW = { name:'Mowology', tagline:'', phone:'(778) 846-9273', email:'office@mowology.ca', website:'mowology.ca', gst:'', address:'Vancouver, BC',
               msg_header:'', msg_payment:'', msg_terms:'', msg_footer:'', color_primary:'', color_secondary:'', logo_src:'', status:'sent' };
   var state = Object.assign({}, MOW);
@@ -200,8 +201,8 @@ $csrf = generateCSRFToken();
 
   function syncInputs() {
     document.querySelectorAll('[data-f]').forEach(function (el) { el.value = state[el.dataset.f] || ''; });
-    $('colorPrimary').value = state.color_primary || '#2D8659';
-    $('colorSecondary').value = state.color_secondary || '#7FD858';
+    $('colorPrimary').value = state.color_primary || STOCK[0];
+    $('colorSecondary').value = state.color_secondary || STOCK[1];
     $('statusSel').value = state.status;
   }
 
