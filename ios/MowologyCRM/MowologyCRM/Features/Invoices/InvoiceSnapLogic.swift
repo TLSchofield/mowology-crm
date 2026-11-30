@@ -130,10 +130,27 @@ enum InvoiceSnapLogic {
         var keep: Bool
         /// How many lines Penny saw this service on (the usual price is shown when more than one).
         var timesSeen: Int = 1
+        /// The price on the invoice is one client's, not the list price (lawn cuts are priced per client): the service is
+        /// saved at the placeholder price and the invoice's price stays here only as a note.
+        var variesByClient: Bool = false
+        /// The price Penny read, kept as the note when `variesByClient` is on.
+        var readPrice: Double = 0
+    }
+
+    /// The placeholder price a per-client service carries in the services list (the same $0.02 as "14 Day Lawn Cut Service").
+    static let perClientPlaceholder = 0.02
+
+    /// Recurring cuts are priced per client, so the switch starts on for them; the owner decides.
+    static func looksPricedPerClient(_ name: String) -> Bool {
+        let n = name.lowercased()
+        return ["lawn cut", "lawn mow", "mowing", "weekly", "bi-weekly", "biweekly", "14 day", "7 day"].contains { n.contains($0) }
     }
 
     static func editsFor(_ rows: [Row]) -> [Edit] {
-        rows.map { Edit(id: $0.id, name: $0.name, price: String(format: "%.2f", $0.price), unit: $0.unit, keep: true, timesSeen: $0.timesSeen) }
+        rows.map {
+            Edit(id: $0.id, name: $0.name, price: String(format: "%.2f", $0.price), unit: $0.unit, keep: true, timesSeen: $0.timesSeen,
+                 variesByClient: looksPricedPerClient($0.name), readPrice: $0.price)
+        }
     }
 
     static func priceOrNil(_ s: String) -> Double? {
@@ -145,7 +162,7 @@ enum InvoiceSnapLogic {
     }
 
     private static func usable(_ e: Edit) -> Bool {
-        e.keep && !e.name.trimmingCharacters(in: .whitespaces).isEmpty && priceOrNil(e.price) != nil
+        e.keep && !e.name.trimmingCharacters(in: .whitespaces).isEmpty && (e.variesByClient || priceOrNil(e.price) != nil)
     }
 
     static func keptCount(_ edits: [Edit]) -> Int { edits.filter(usable).count }
@@ -154,7 +171,7 @@ enum InvoiceSnapLogic {
     static func confirmBody(batchId: Int, edits: [Edit]) -> [String: Any] {
         let keep: [[String: Any]] = edits.filter(usable).map {
             ["id": $0.id, "name": $0.name.trimmingCharacters(in: .whitespaces),
-             "price": priceOrNil($0.price) ?? 0, "unit": $0.unit.trimmingCharacters(in: .whitespaces)]
+             "price": $0.variesByClient ? perClientPlaceholder : (priceOrNil($0.price) ?? 0), "unit": $0.unit.trimmingCharacters(in: .whitespaces)]
         }
         return ["action": "confirm", "id": batchId, "keep": keep]
     }
@@ -235,6 +252,12 @@ enum InvoiceSnapLogic {
         if b.status == "nothing" { return "I couldn't find anything to add on this one." }
         let n = b.rows.count
         return "\(n) service\(n == 1 ? "" : "s") found" + (b.read.isEmpty ? "" : ". \(b.read)")
+    }
+
+    /// What a per-client service will be saved as, with the invoice's price kept as a note.
+    static func perClientWords(_ e: Edit) -> String {
+        let note = e.readPrice > 0 ? " (this invoice: " + String(format: "$%.2f", e.readPrice) + ")" : ""
+        return "Saved at " + String(format: "$%.2f", perClientPlaceholder) + ": the price is set for each client" + note + "."
     }
 
     static func seenWords(_ e: Edit) -> String? {
