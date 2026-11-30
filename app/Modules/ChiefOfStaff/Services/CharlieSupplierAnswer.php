@@ -186,7 +186,7 @@ class CharlieSupplierAnswer
                     . 'No supplier has ' . ucfirst($lookup) . ' on a current list.';
                 $newest = $this->newestLists();
                 if ($newest) $answer .= ' Newest lists: ' . implode(', ', $newest) . '.';
-                return ['answer' => $answer, 'source' => 'supplier', 'actions' => []];
+                return ['answer' => $answer, 'source' => 'supplier', 'actions' => [], 'hit' => false];
             }
             return null;
         } catch (Throwable $e) {
@@ -199,7 +199,7 @@ class CharlieSupplierAnswer
     {
         $actions = [];
         if ($prices) $actions[] = ['kind' => 'open', 'label' => 'All prices', 'url' => '/crm/suppliers/best-price.php?q=' . rawurlencode($words)];
-        return ['answer' => self::phrase($found, $prices, $readAs, date('Y-m-d')), 'source' => 'supplier', 'actions' => $actions];
+        return ['answer' => self::phrase($found, $prices, $readAs, date('Y-m-d')), 'source' => 'supplier', 'actions' => $actions, 'hit' => true];
     }
 
     /** @return string[] */

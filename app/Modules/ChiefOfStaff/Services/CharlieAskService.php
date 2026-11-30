@@ -193,20 +193,26 @@ TXT;
         // A cached answer is only valid while the facts behind it are the same (a reminder going out or a payment landing changes them).
         $reuseKey = $matched + ($story ? ['story' => substr(md5(json_encode(array_column($story, 'signals'))), 0, 8)] : []);
 
+        // A plant or product on a supplier list, every word of the question a whole word of it: answer from the lists
+        // for free, even when a word also matched something in the CRM ("japanese maple #5" vs the Maple St properties).
+        // With nothing in the CRM, also "no supplier has it on a current list" for a known plant (2026-11-30).
+        try {
+            $prices = $canSeePrices !== null
+                ? (bool)$canSeePrices()
+                : (function_exists('userHasAnyPermission') && userHasAnyPermission(['products.view', 'quotes.edit']));
+            $sup = $this->supplier->answer($question, $prices);
+            if ($sup !== null && (!empty($sup['hit']) || array_sum($matched) === 0)) {
+                $answer = $sup['answer'];
+                if (array_sum($matched) > 0) $answer .= "\n(That also matches something in the CRM — ask with a name, a street or a quote number to look that up.)";
+                $this->record($question, $terms, $matched, 'supplier', $answer, null, 0, 0, null, $userId);
+                return ['ok' => true, 'answer' => $answer, 'source' => 'supplier', 'actions' => $sup['actions'] ?? [], 'left' => $this->status()['left']];
+            }
+        } catch (Throwable $e) {
+            error_log('Charlie supplier lists: ' . $e->getMessage());
+        }
+
         // Nothing in the CRM matched: say so for free.
         if (array_sum($matched) === 0) {
-            try {
-                $prices = $canSeePrices !== null
-                    ? (bool)$canSeePrices()
-                    : (function_exists('userHasAnyPermission') && userHasAnyPermission(['products.view', 'quotes.edit']));
-                $sup = $this->supplier->answer($question, $prices);
-                if ($sup !== null) {
-                    $this->record($question, $terms, $matched, 'supplier', $sup['answer'], null, 0, 0, null, $userId);
-                    return ['ok' => true, 'answer' => $sup['answer'], 'source' => 'supplier', 'actions' => $sup['actions'] ?? [], 'left' => $this->status()['left']];
-                }
-            } catch (Throwable $e) {
-                error_log('Charlie supplier lists: ' . $e->getMessage());
-            }
             $answer = $terms
                 ? "I can't find anyone or anything matching " . self::quoteList($terms) . " in the CRM or the supplier lists. Try a last name, a street, a quote or invoice number, or a plant or product name."
                 : "I need a name, a street, or a quote or invoice number to look up. Who is this about?";
