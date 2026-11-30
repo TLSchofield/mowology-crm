@@ -88,6 +88,8 @@ $snowLayout    = !empty($snowLayout);
 // Layout (compact, payment-first, blocks kept whole) is for every invoice; $snowLayout only switches the
 // route-specific content (signed terms, weather/GPS panels, work-and-day lines, no notes).
 $modern        = true;
+// The amount panel and its labels follow the business's own colour; the original business keeps the Ittai navy byte for byte.
+$navy = (!empty($brand['custom']) && !empty($brand['primary'])) ? (string)$brand['primary'] : '#233A5E';
 if ($snowLayout) { require_once APP_ROOT . '/Modules/Invoices/Services/InvoiceSnowTerms.php'; }
 $snowTermsHtml = (string)($snowTermsHtml ?? '');
 $dueDay        = !empty($invoice['due_date']) ? date('D, M j, Y', strtotime($invoice['due_date'])) : '';
@@ -588,7 +590,7 @@ if ($modern && $invoiceFooterText !== '' && !$dropFooterText) {
     }
 ?>
 <?php $snowRow = false; if ($modern && !$isPaid):
-    $snowBg = $calloutClass === 'overdue' ? '#982A1D' : '#233A5E';
+    $snowBg = $calloutClass === 'overdue' ? '#982A1D' : $navy;
     ob_start();
 ?>
 <!-- Payment decision in one place: amount, due date, how to pay -->
@@ -625,7 +627,7 @@ if ($modern && $invoiceFooterText !== '' && !$dropFooterText) {
     } else {
         // How to pay (left, quiet panel) beside the amount due (right, solid), so the page has no wide empty bar
         $splitInstr = $invoicePaymentInstr !== ''
-            ? '<td width="55%" valign="top" style="background:#EEF1EE; border:0.6pt solid #D9DFDA; padding:9px 14px; font-size:8.5pt; color:#131D17; line-height:1.45;"><strong style="color:#233A5E;">How to pay</strong><br>' . nl2br($esc($invoicePaymentInstr)) . '</td>'
+            ? '<td width="55%" valign="top" style="background:#EEF1EE; border:0.6pt solid #D9DFDA; padding:9px 14px; font-size:8.5pt; color:#131D17; line-height:1.45;"><strong style="color:' . $navy . ';">How to pay</strong><br>' . nl2br($esc($invoicePaymentInstr)) . '</td>'
             : '<td width="55%"></td>';
         echo '<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px; page-break-inside:avoid;"><tr>'
            . $splitInstr
@@ -645,7 +647,7 @@ endif; ?>
     if (!empty($invoice['payment_reference'])) { $paidBits[] = 'Ref: ' . (string)$invoice['payment_reference']; }
     echo '<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px; page-break-inside:avoid;"><tr>'
        . ($paidBits
-            ? '<td width="55%" valign="top" style="background:#EEF1EE; border:0.6pt solid #D9DFDA; padding:9px 14px; font-size:8.5pt; color:#131D17; line-height:1.45;"><strong style="color:#233A5E;">Payment received</strong><br>' . $esc(implode(' · ', $paidBits)) . '</td>'
+            ? '<td width="55%" valign="top" style="background:#EEF1EE; border:0.6pt solid #D9DFDA; padding:9px 14px; font-size:8.5pt; color:#131D17; line-height:1.45;"><strong style="color:' . $navy . ';">Payment received</strong><br>' . $esc(implode(' · ', $paidBits)) . '</td>'
             : '<td width="55%"></td>')
        . '<td width="2%"></td>'
        . '<td width="43%" valign="top" style="background:#1A5A39; color:#ffffff; padding:10px 16px; text-align:right;">'

@@ -225,10 +225,14 @@ $csrf = generateCSRFToken();
 
   function showResult(d) {
     var msg = [];
-    if (d.name) { state.name = d.name; }
-    if (d.phone) { state.phone = d.phone; }
-    if (d.email) { state.email = d.email; }
-    if (d.address) { state.address = d.address; }
+    // A tenant is not Mowology: anything the site did not give is cleared, never left as Mowology's value.
+    state.name = d.name || '';
+    state.phone = d.phone || '';
+    state.email = d.email || '';
+    state.address = d.address || '';
+    state.tagline = '';
+    state.gst = '';
+    var missing = ['name', 'phone', 'email', 'address'].filter(function (k) { return !state[k]; });
     state.website = (d.url || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
 
     var lc = $('logoChoices'); lc.innerHTML = '';
@@ -254,7 +258,7 @@ $csrf = generateCSRFToken();
     });
     if ((d.colours || []).length) { state.color_primary = d.colours[0].hex; if (d.colours[1]) { state.color_secondary = d.colours[1].hex; } }
     syncInputs();
-    $('scrapeMsg').textContent = (d.notes || []).join(' ');
+    $('scrapeMsg').textContent = (d.notes || []).concat(missing.length ? ['Not found on the site, so left blank: ' + missing.join(', ') + '.'] : []).join(' ');
     render();
   }
 
