@@ -59,6 +59,8 @@ class FcmService
      *                              values are stringified, FCM v1 rejects non-string data.
      * @param  int    $badge        App badge count (Android honors this via notification
      *                              channel config, not a wire-level field like APNs)
+     * @param  array  $options      ['data_only' => true]: no notification block; the app draws the push itself
+     *                              (the Ittai app: its own channel per head, the head's face, private on the lock screen).
      * @return array ['success'=>bool, 'http_code'=>int, 'error'=>string|null, 'unregistered'=>bool]
      */
     public static function send(
@@ -66,7 +68,8 @@ class FcmService
         string $title,
         string $body,
         array  $data  = [],
-        int    $badge = 1
+        int    $badge = 1,
+        array  $options = []
     ): array {
         if (!self::isConfigured()) {
             return ['success' => false, 'http_code' => 0, 'error' => 'FCM not configured', 'unregistered' => false];
@@ -77,26 +80,7 @@ class FcmService
             return ['success' => false, 'http_code' => 0, 'error' => 'FCM OAuth2 token exchange failed', 'unregistered' => false];
         }
 
-        $stringData = [];
-        foreach ($data as $k => $v) {
-            $stringData[(string)$k] = is_scalar($v) ? (string)$v : json_encode($v);
-        }
-
-        $message = [
-            'message' => [
-                'token'        => $deviceToken,
-                'notification' => ['title' => $title, 'body' => $body],
-                'android'      => ['priority' => 'high'],
-            ],
-        ];
-        if (!empty($stringData)) {
-            $message['message']['data'] = $stringData;
-        }
-        // Optional face / picture on the notification (Android shows it; e.g. a department head
-        // on a special request). Only an https URL — anything else is ignored.
-        if (!empty($data['image_url']) && is_string($data['image_url']) && strpos($data['image_url'], 'https://') === 0) {
-            $message['message']['notification']['image'] = $data['image_url'];
-        }
+        $message = self::buildMessage($deviceToken, $title, $body, $data, $options);
 
         $ch = curl_init();
         curl_setopt_array($ch, [
@@ -141,6 +125,50 @@ class FcmService
             'error'        => $fcmError,
             'unregistered' => $unregistered,
         ];
+    }
+
+    // MARK: - Message shape
+
+    /**
+     * The FCM v1 request body. Normal: a notification block (the system draws it). data_only (the Ittai app,
+     * ca.ittai.crew): title, body and a PRIVATE lock-screen version ride in data and the app draws the push
+     * (channel per head, face, lock screen shows only "Sam: A quote needs you", never a client or an amount).
+     *
+     * @return array{message: array<string, mixed>}
+     */
+    public static function buildMessage(string $deviceToken, string $title, string $body, array $data, array $options = []): array
+    {
+        $dataOnly = !empty($options['data_only']);
+        if ($dataOnly) {
+            require_once __DIR__ . '/PushHeads.php';
+            $head = PushHeads::headFor($data, $title);
+            if ($head !== null && empty($data['head'])) $data['head'] = $head;
+            $data = array_merge($data, ['title' => $title, 'body' => $body], PushHeads::lockFields($head));
+        }
+
+        $stringData = [];
+        foreach ($data as $k => $v) {
+            $stringData[(string)$k] = is_scalar($v) ? (string)$v : json_encode($v);
+        }
+
+        $message = [
+            'message' => [
+                'token'   => $deviceToken,
+                'android' => ['priority' => 'high'],
+            ],
+        ];
+        if (!$dataOnly) {
+            $message['message']['notification'] = ['title' => $title, 'body' => $body];
+        }
+        if (!empty($stringData)) {
+            $message['message']['data'] = $stringData;
+        }
+        // Optional face / picture on the notification (Android shows it; e.g. a department head
+        // on a special request). Only an https URL — anything else is ignored. (data_only: the app loads it.)
+        if (!$dataOnly && !empty($data['image_url']) && is_string($data['image_url']) && strpos($data['image_url'], 'https://') === 0) {
+            $message['message']['notification']['image'] = $data['image_url'];
+        }
+        return $message;
     }
 
     // MARK: - Private: OAuth2 access token

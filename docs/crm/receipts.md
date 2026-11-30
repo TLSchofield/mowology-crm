@@ -22,6 +22,31 @@ parser's learning signal) and sends from there. `expense-save.php` accepts only
 "Save & Send" exist on the desktop only. Once forwarded, the desktop modal locks the
 header (Save disabled + lock note) but line items can still be linked to products.
 
+### The account owner files their own receipt in one step (2026-11-29)
+
+The one exception to "capture-only" (Tim, 2026-11-26 and 2026-11-29: "whoever claims ownership of the account, they are also the one
+paying"). A phone save may carry `file_own: true` (a real JSON boolean; `1` and `"true"` do nothing). The SERVER decides
+(`ReceiptSelfFiling::decide`, first failing rule wins, reason code returned as `self_file_reason`):
+
+1. requested (`not_requested`), 2. saved as `pending_approval` (`not_pending`: a draft stays a draft), 3. the user holds
+`expenses.approve` (`no_permission`), 4. the user is the account owner OR holds `users.can_approve_own_expenses`
+(`not_owner`), 5. a payment method is set (`needs_payment`), 6. the receipt date is in an open period (`closed_period`: a filed
+year keeps its own "already filed" path and is never booked again).
+
+Account owner = `AccountOwner::userId()`: the `owner_user_id` business setting written when the business is claimed through the
+sign-up (`SignUpService`), when that user is active; else the single active admin; else nobody (then only the per-user flag works).
+On yes, `ExpenseApprovalService::approve()` runs with `owner_self_file` (skips ONLY its self-approval rule; nothing else may set it)
+and audit source `self_file`, so the gate, the audit row and the learning are the desk's. Posting to the ledger is unchanged: the
+nightly sync posts approved receipts, and `ReceiptBankCheck` stays the recheck (it reopens a debit/card receipt whose statement has
+no line). Anything that fails leaves the receipt `pending_approval` and never fails the request; after a hook throws the database is
+the truth. A replay of the same photo (offline queue, lost answer) returns the real `status`/`self_filed` and finishes a filing that
+was asked for.
+
+Response adds `self_filed`, `self_file_reason`, `approver_name` (the account owner's first name when someone else will check it).
+`filed` still means "booked into a closed year". Requests without `file_own` behave as before (iPhone and web are unchanged).
+The Android app words its dialog from `self_filed`, never from the role. Tests: `ReceiptSelfFilingTest`, `AccountOwnerTest`,
+`ExpenseApprovalServiceTest` (owner_self_file).
+
 ### Web ↔ iOS review-form parity
 
 Both review forms read the same lookups through `ExpenseLookupService`
