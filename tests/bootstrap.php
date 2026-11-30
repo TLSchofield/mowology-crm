@@ -585,6 +585,9 @@ require_once __DIR__ . '/../app/Modules/Quiz/Services/PreshiftGate.php';
 // Jobs
 require_once __DIR__ . '/../app/Modules/Jobs/Services/VisitActivityService.php';
 
+// Settings
+require_once __DIR__ . '/../app/Modules/Settings/Services/BrandScrapeService.php';
+
 // Team
 require_once __DIR__ . '/../app/Modules/Team/Services/GeofenceService.php';
 require_once __DIR__ . '/../app/Modules/Team/Services/TimesheetService.php';
