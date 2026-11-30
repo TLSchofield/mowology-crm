@@ -124,6 +124,10 @@ enum APIEndpoint {
     /// Same OCR as a receipt but never an expense: Penny or Otto proposes it on the web.
     case labelUpload
 
+    /// GET /api/expenses/invoice-learn[?id=N] — what Penny read off photographed invoices, waiting for the owner (JWT, billing.edit).
+    /// POST (multipart pages[] + client_key, or JSON action=confirm|discard) is the same URL: the caller passes `method:`.
+    case invoiceLearn(id: Int? = nil)
+
     /// POST /api/expenses/label-accept — "Add it" on a product label photo (JWT, expenses.edit).
     case labelAccept
 
@@ -465,6 +469,11 @@ enum APIEndpoint {
 
         case .labelAccept:
             return URL(string: "\(baseURLString)/expenses/label-accept")
+
+        case .invoiceLearn(let id):
+            var components = URLComponents(string: "\(baseURLString)/expenses/invoice-learn")
+            if let id { components?.queryItems = [URLQueryItem(name: "id", value: String(id))] }
+            return components?.url
 
         case .equipmentOptions:
             return URL(string: "\(baseURLString)/team/equipment-mobile?mode=options")
@@ -810,6 +819,7 @@ enum APIEndpoint {
              .receiptUpload,
              .labelUpload,
              .labelAccept,
+             .invoiceLearn,
              .equipmentOptions,
              .equipmentList,
              .equipmentAction,
@@ -969,6 +979,7 @@ enum APIEndpoint {
              .ownerSearch,
              .ownerSearchContact,
              .quizQuestion,
+             .invoiceLearn,
              .quizStatus: return "GET"
 
         case .quizAction,

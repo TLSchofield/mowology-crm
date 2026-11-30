@@ -289,6 +289,58 @@ final class APIClient: ObservableObject {
             throw APIError.decodingError(error) }
     }
 
+    // MARK: - Snap an invoice
+
+    /// What one call to /expenses/invoice-learn answered. `code` is the HTTP status, 0 when there was no answer at all
+    /// (no signal, timeout). Never throws and never signs the person out: the queue decides what the answer means
+    /// (InvoiceSnapLogic.outcome), and a queued upload must not end the session because a token ran out while offline.
+    struct InvoiceCallResult {
+        let code: Int
+        let json: [String: Any]?
+    }
+
+    /// GET the waiting batches, or one batch with `id`.
+    func invoiceLearnGet(id: Int? = nil) async -> InvoiceCallResult {
+        await invoiceCall(.invoiceLearn(id: id), method: "GET", body: nil, contentType: nil, timeout: 30)
+    }
+
+    /// POST action=confirm|discard (JSON).
+    func invoiceLearnAction(_ body: [String: Any]) async -> InvoiceCallResult {
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return InvoiceCallResult(code: 0, json: nil) }
+        return await invoiceCall(.invoiceLearn(), method: "POST", body: data, contentType: "application/json", timeout: 45)
+    }
+
+    /// POST the pages of one invoice. `clientKey` makes a retry the same invoice on the server.
+    func invoiceLearnUpload(pages: [(data: Data, filename: String, mimeType: String)], clientKey: String) async -> InvoiceCallResult {
+        let boundary = "MwBoundary-\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+        var body = Data()
+        body.appendField(name: "client_key", value: clientKey, boundary: boundary)
+        for p in pages {
+            body.appendField(name: "pages[]", filename: p.filename, mimeType: p.mimeType, data: p.data, boundary: boundary)
+        }
+        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+        return await invoiceCall(.invoiceLearn(), method: "POST", body: body,
+                                 contentType: "multipart/form-data; boundary=\(boundary)", timeout: 120)   // the server reads in the same request: 10-40 s
+    }
+
+    private func invoiceCall(_ endpoint: APIEndpoint, method: String, body: Data?, contentType: String?, timeout: TimeInterval) async -> InvoiceCallResult {
+        guard let url = endpoint.url, let token = authSession?.token else { return InvoiceCallResult(code: 0, json: nil) }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = timeout
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        request.httpBody = body
+        do {
+            let (data, response) = try await execute(request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            return InvoiceCallResult(code: code, json: (try? JSONSerialization.jsonObject(with: data)) as? [String: Any])
+        } catch {
+            return InvoiceCallResult(code: 0, json: nil)
+        }
+    }
+
     // MARK: - Product from a label photo
 
     /// "Add it" on a product label photo: creates the product (or adds the photo to the one it matched).

@@ -432,7 +432,11 @@ struct TeamView: View {
     private func openBriefPriority() {
         guard liveReadyBrief != nil, let item = briefTopItem, !charlie.isBusy else { return }
         Task {
-            if let url = await charlie.open(item, owner: readyBrief?.owner == true) { openURL(url) }
+            if let url = await charlie.open(item, owner: readyBrief?.owner == true) {
+                // Penny's "I read an invoice" row opens its own screen on the phone, not the web page.
+                if InvoiceSnapLogic.isKanameRow(kind: item.kind) { NotificationCenter.default.post(name: .mwOpenInvoiceSnap, object: nil) }
+                else { openURL(url) }
+            }
         }
     }
 
@@ -445,12 +449,14 @@ struct TeamView: View {
 
     private func openLabel(for item: HeadItem, head: String) -> String {
         if item.kind == "campaign_reply" || item.kind.hasSuffix(":campaign_reply") { return "Start the quote" }
+        if InvoiceSnapLogic.isKanameRow(kind: item.kind) { return "Review it" }
         if head == "yui" { return "Open client" }
         return "Open in CRM"
     }
 
     private func recommendation(for item: HeadItem, head: String) -> String {
         switch openLabel(for: item, head: head) {
+        case "Review it": return "Look over what I read and keep the services you want."
         case "Start the quote": return "Start the quote and check the details before you send anything."
         case "Open client": return "Open the client in the CRM and decide what to do."
         default:
