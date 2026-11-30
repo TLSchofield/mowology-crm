@@ -163,6 +163,8 @@ require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptInboxRereadServ
 require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptAttachmentGuard.php';
 require_once __DIR__ . '/../app/Modules/Team/Services/TimesheetWeekService.php';
 require_once __DIR__ . '/../app/Modules/Team/Services/TimesheetReopenService.php';
+require_once __DIR__ . '/../app/Modules/Team/Services/TimesheetOwnerMobileService.php';
+require_once __DIR__ . '/../app/Modules/Team/Services/TimeEntryAdminService.php';
 require_once __DIR__ . '/../app/Modules/Comms/Services/IcloudInboxRouter.php';
 // Tidy iCloud (the one mailbox WRITER, the filing classifier, the tidy service + its IMAP port)
 require_once __DIR__ . '/../app/Services/Mail/ImapWriter.php';
@@ -343,6 +345,7 @@ require_once __DIR__ . '/../app/Modules/ChiefOfStaff/Services/CharlieForemanServ
 require_once __DIR__ . '/../app/Modules/ChiefOfStaff/Services/TeamCardService.php';
 require_once __DIR__ . '/../app/Modules/ChiefOfStaff/Services/CharlieFactAnswerer.php';
 require_once __DIR__ . '/../app/Modules/ChiefOfStaff/Services/CharlieAskService.php';
+require_once __DIR__ . '/../app/Modules/ChiefOfStaff/Services/CharlieSupplierAnswer.php';
 require_once __DIR__ . '/../app/Modules/Search/Services/UniversalSearchService.php';
 require_once __DIR__ . '/../app/Modules/Search/Services/ClientFactAnswerer.php';
 
@@ -351,6 +354,8 @@ require_once __DIR__ . '/../app/Modules/Invoices/Services/AutomatedInvoiceInbox.
 require_once __DIR__ . '/../app/Modules/Invoices/Services/InvoiceReminderRules.php';
 require_once __DIR__ . '/../app/Modules/Invoices/Services/PayerTone.php';
 require_once __DIR__ . '/../app/Modules/Invoices/Services/ReminderGate.php';
+require_once __DIR__ . '/../app/Modules/Invoices/Services/InvoiceReminderNowService.php';
+require_once __DIR__ . '/../app/Modules/Invoices/Services/InvoicePaymentRecordService.php';
 
 // Products
 require_once __DIR__ . '/../app/Modules/Products/Services/ProductQuickAddService.php';
