@@ -199,3 +199,39 @@ Ranked by (risk removed + gap to leaders) over effort. Offline behaviour stated 
 ---
 
 Tests n/a (docs only) · Codex ✓ (web 23 files, Android 6 files, findings verified) · Deployed no · Checked live no (code reading and screenshots only; no tablet driven) · Waiting on Tim: decisions 1–8
+
+---
+
+## Addendum (2026-11-30): time-clock findings from the Android walk
+
+Source: `docs/plans/ittai-onboarding-walk-2026-11-28.md` on branch `claude/laws-of-ux-skill-1f9262` (commit 9cf475d5f), rounds 18–23. Evidence grade B (another session's walk and code review; I did not re-run them). "V" in the walk means the finding was re-read in code. These add to Part 4 (code review) and Part 5 (screen review); none changes the BC rules in Part 3.
+
+### Hour-loss and queue traps (add to Part 4)
+| Walk # | Sev | What | Why it matters for timesheets | Offline behaviour today |
+|---|---|---|---|---|
+| 139 / 156 (V) | High | An empty or non-JSON 4xx, any 5xx, or a 200 with `success:false` counts as "retry", and the queue stops at the first waiting row (`DayLogic.kt:333`, `DayRepository.kt:254,284-290`). | One refused visit action stops the clock-out behind it. Same family as my queue-block finding. | Queues, but a bad row blocks everything after it. |
+| 140 (U) | High | Offline Start then Complete queues a second Start (`DayViewModel.kt:271-309`); the server answers "Timer already running" as a 500, which is retried forever. | Job time after that point never reaches the sheet. | As above. |
+| 141 (U) | Medium | A clock-in the server declines to record (phone clock more than 7 days off) answers `recorded:false` and stays in the queue forever (`DayRepository.kt:336-350`). | A silently missing shift. | Queues; never clears. |
+| 142 (U) | Medium | A replayed offline Start omits `queued_at`, so the special-request gate may not see it as a replay (`timer.php:122`). | Possible wrong refusal of an honest offline start. Not read on the server side. | Queues. |
+| 144 (U) | Low | A clock-in tap held behind the location notice is kept only in memory (`DayViewModel.kt:392,408`). | A process kill loses the tap and its time. | Lost. |
+| 145 (U) | Low | Punch location is gated only by the OS permission, not `app_tracking_enabled` or recorded consent. | Conflicts with "GPS off by default". Confirm. | n/a |
+| 155 | High | A refused trip report blocks every later trip report (`TripReportQueue.kt:52`). | Trip time and cost for the day. | Blocks. |
+| 96 | High (trust) | Visit Start/Complete showed "waiting to send" for over 2 minutes on full Wi-Fi; cause not found. | The "when signal returns" wording is wrong if the cause is not signal. | Queues; cause open. |
+
+Verified good in the walk (111): the native Android Time Clock saves a clock-out on the phone first and sent it with no duplicate after airplane mode was turned off.
+
+### Screen and copy findings (add to Part 5)
+- 113: a banner shows the server's own sentence ("Not accepted by the office system … Location is required to start a job timer"). Plain-words version with a button. 119: the Time Clock footer is jargon (`DayScreens.kt:1667`).
+- 114: banners ("waiting to send", old refusals) stay after the item has sent. Clear on resolve; keep refusals until dismissed, saying which visit.
+- 120: Clock out and Start break look identical, stacked (`DayScreens.kt:1648,1664`). Make break quieter. Von Restorff, Fitts.
+- 126: the clocked-in dot pulses forever with no reduced-motion check (`TimeChip.kt:144`).
+- 175: Clock in moves between screens in landscape.
+- 112 / 132: location notice not seen on a GPS-off tenant. 132 (Play policy, medium): location permission can be requested without the prominent disclosure on the tracking setup screen and "Use my location". 115 is the open A/B/C choice on a GPS-off tenant that cannot start a visit.
+- 133 (low): a plaintext token fallback for the shift token if the Keystore refuses.
+- 157 / 146 (high, privacy): sign-out leaves schedules, names and GPS history on the phone, and the quote/invoice outbox is not keyed by business. Not timesheet-specific, but it covers the same phones.
+- 338-340 (infra): the Ittai Android app has no remote push, so break and clock reminders are local only.
+
+### Effect on the ranked ideas and decisions
+- Idea "clear the queue block" (Part 6) gains weight: three independent findings (139, 140, 155) now point at head-of-line blocking. Recommend one fix, with refused rows shown and never blocking.
+- Decision on GPS-off tenants gets a third voice (115, 145): decide whether a punch location is stored without consent.
+- Findings 96–145 from the original brief are now accounted for; the ones not listed above are not about time entry.
