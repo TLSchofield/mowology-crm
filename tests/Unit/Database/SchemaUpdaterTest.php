@@ -65,10 +65,14 @@ class SchemaUpdaterTest extends TestCase
         $this->assertSame(['1445_a.sql', '1445_b.sql', '1446_x.sql', '12345_big.sql'], SchemaUpdater::select($names));
     }
 
-    public function test_adopted_list_is_empty_until_filled(): void
+    public function test_adopted_files_run_and_sort_before_the_ones_that_need_them(): void
     {
-        $this->assertSame([], SchemaUpdater::ADOPTED);
+        $this->assertSame(['1434_receipt_parser_runs.sql'], SchemaUpdater::ADOPTED);
+        $this->assertTrue(SchemaUpdater::isAutomatic('1434_receipt_parser_runs.sql'));
         $this->assertFalse(SchemaUpdater::isAutomatic('1400_old.sql'));
+        $this->assertSame(['1434_receipt_parser_runs.sql', '1463_x.sql'], SchemaUpdater::select(['1463_x.sql', '1434_receipt_parser_runs.sql', '1400_old.sql']));
+        $sql = file_get_contents(dirname(__DIR__, 3) . '/database/migrations/1434_receipt_parser_runs.sql');
+        $this->assertStringContainsString('CREATE TABLE IF NOT EXISTS receipt_parser_runs', $sql, 'safe to run on a business that has the table');
     }
 
     public function test_applies_pending_in_order_and_skips_applied(): void
