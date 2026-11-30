@@ -24,6 +24,7 @@
 require_once __DIR__ . '/CharlieFactAnswerer.php';
 require_once __DIR__ . '/CharliePaymentStory.php';
 require_once __DIR__ . '/CharlieAnswerStyle.php';
+require_once __DIR__ . '/CharlieSupplierAnswer.php';
 require_once dirname(__DIR__, 2) . '/Search/Services/ClientFactAnswerer.php';
 require_once dirname(__DIR__, 3) . '/Services/Llm/LlmGateway.php';
 require_once dirname(__DIR__, 3) . '/Services/HeadIdentity.php';
@@ -81,13 +82,15 @@ TXT;
     private $transport;
     private ?string $today;
     private CharlieFactAnswerer $facts;
+    private CharlieSupplierAnswer $supplier;
 
-    public function __construct(PDO $db, ?callable $transport = null, ?string $today = null, ?CharlieFactAnswerer $facts = null)
+    public function __construct(PDO $db, ?callable $transport = null, ?string $today = null, ?CharlieFactAnswerer $facts = null, ?CharlieSupplierAnswer $supplier = null)
     {
         $this->db = $db;
         $this->transport = $transport;
         $this->today = $today;
         $this->facts = $facts ?? new CharlieFactAnswerer($db, $today);
+        $this->supplier = $supplier ?? new CharlieSupplierAnswer($db);
     }
 
     private function today(): string { return $this->today ?? date('Y-m-d'); }
@@ -144,7 +147,7 @@ TXT;
     // ── Ask ──────────────────────────────────────────────────────────────────
 
     /** @return array{ok: bool, answer?: string, message?: string, source?: string, left: int, capped?: bool} */
-    public function ask(string $question, int $userId): array
+    public function ask(string $question, int $userId, ?callable $canSeePrices = null): array
     {
         if (!$this->ready()) return ['ok' => false, 'message' => 'Ask ' . HeadIdentity::chiefName() . ' needs migration 1215.', 'left' => 0];
         $question = self::cleanQuestion($question);
@@ -192,8 +195,20 @@ TXT;
 
         // Nothing in the CRM matched: say so for free.
         if (array_sum($matched) === 0) {
+            try {
+                $prices = $canSeePrices !== null
+                    ? (bool)$canSeePrices()
+                    : (function_exists('userHasAnyPermission') && userHasAnyPermission(['products.view', 'quotes.edit']));
+                $sup = $this->supplier->answer($question, $prices);
+                if ($sup !== null) {
+                    $this->record($question, $terms, $matched, 'supplier', $sup['answer'], null, 0, 0, null, $userId);
+                    return ['ok' => true, 'answer' => $sup['answer'], 'source' => 'supplier', 'actions' => $sup['actions'] ?? [], 'left' => $this->status()['left']];
+                }
+            } catch (Throwable $e) {
+                error_log('Charlie supplier lists: ' . $e->getMessage());
+            }
             $answer = $terms
-                ? "I can't find anyone or anything matching " . self::quoteList($terms) . " in the CRM. Try a last name, a street, or a quote or invoice number."
+                ? "I can't find anyone or anything matching " . self::quoteList($terms) . " in the CRM or the supplier lists. Try a last name, a street, a quote or invoice number, or a plant or product name."
                 : "I need a name, a street, or a quote or invoice number to look up. Who is this about?";
             $this->record($question, $terms, $matched, 'none', $answer, null, 0, 0, null, $userId);
             return ['ok' => true, 'answer' => $answer, 'source' => 'none', 'left' => $this->status()['left']];
