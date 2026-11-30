@@ -85,6 +85,7 @@ try {
     require_once CRM_INCLUDES . '/timeclock-functions.php';
     require_once APP_ROOT . '/Modules/Team/Services/GeofenceService.php';
     require_once APP_ROOT . '/Modules/Team/Services/TrackingIngestService.php';
+    require_once APP_ROOT . '/Modules/Team/Services/TrackingConsentService.php';
 
     $input  = json_decode((string)file_get_contents('php://input'), true) ?? [];
     $nowTs  = time();
@@ -99,6 +100,7 @@ try {
 
     $flags     = $ingest->userFlags($userId);
     $consentOk = $ingest->consentOk($userId);
+    $consentWithdrawn = (new TrackingConsentService($db))->withdrawnAt($userId) !== null;
     $result    = ['stored' => 0, 'last_id' => 0, 'accepted' => [], 'rejected' => []];
     if ($flags['active'] && $flags['tracking'] && $consentOk) {
         $geofence = new GeofenceService($db);
@@ -120,7 +122,7 @@ try {
         'policy'   => TrackingIngestService::policy(
             $flags['active'], $flags['tracking'], $consentOk,
             (bool)getActiveClockEntry($userId), $timer ? (int)$timer['visit_id'] : null,
-            $ingest->onBreak($userId)
+            $ingest->onBreak($userId), $consentWithdrawn
         ),
     ]);
 
