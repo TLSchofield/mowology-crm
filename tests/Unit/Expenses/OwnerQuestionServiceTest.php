@@ -91,10 +91,10 @@ class OwnerQuestionServiceTest extends TestCase
         $this->assertSame(['key' => 'skip', 'label' => 'Not now'], $q['skip']);
     }
 
-    public function test_only_company_details_is_not_optional(): void
+    public function test_only_company_details_and_the_etransfer_address_are_not_optional(): void
     {
         foreach (OwnerQuestionService::KINDS as $k) {
-            $this->assertSame($k !== 'company_details', OwnerQuestionService::shape($k)['optional'], $k);
+            $this->assertSame(!in_array($k, ['company_details', 'etransfer_address'], true), OwnerQuestionService::shape($k)['optional'], $k);
         }
     }
 }

@@ -589,6 +589,7 @@ require_once __DIR__ . '/../app/Modules/Jobs/Services/VisitActivityService.php';
 
 // Settings
 require_once __DIR__ . '/../app/Modules/Settings/Services/BrandScrapeService.php';
+require_once __DIR__ . '/../app/Modules/Settings/Services/InvoiceWording.php';
 
 // Team
 require_once __DIR__ . '/../app/Modules/Team/Services/GeofenceService.php';
