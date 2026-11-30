@@ -9,6 +9,7 @@ require_once dirname(__DIR__) . '/../loginAuth/auth.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
 require_once APP_ROOT . '/Modules/Settings/Services/BrandScrapeService.php';
 require_once APP_ROOT . '/Modules/Settings/Services/TenantBrand.php';
+require_once APP_ROOT . '/Modules/Settings/Services/InvoiceWording.php';
 
 requireLogin();
 $user = getCurrentUser();
@@ -30,6 +31,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($in['action'] ?? '') === 'scrape') {
         header('Content-Type: application/json');
         echo json_encode((new BrandScrapeService())->scrape((string)($in['url'] ?? '')));
+        exit;
+    }
+
+    if (($in['action'] ?? '') === 'wording') {
+        $b = is_array($in['brand'] ?? null) ? $in['brand'] : [];
+        $ctx = ['company_phone' => (string)($b['phone'] ?? ''), 'company_email' => (string)($b['email'] ?? ''), 'etransfer_email' => (string)($b['etransfer'] ?? '')];
+        $map = ['msg_header' => 'invoice_message_header', 'msg_payment' => 'invoice_payment_instructions', 'msg_terms' => 'invoice_terms_text', 'msg_footer' => 'invoice_footer_text'];
+        $defaults = InvoiceWording::defaults($ctx);
+        $out = ['ok' => true, 'defaults' => [], 'hints' => []];
+        foreach ($map as $k => $col) {
+            $out['defaults'][$k] = $defaults[$col];
+            $out['hints'][$k] = InvoiceWording::hints($col, (string)($b[$k] ?? ''), $ctx);
+        }
+        header('Content-Type: application/json');
+        echo json_encode($out);
         exit;
     }
 
@@ -147,6 +163,7 @@ $csrf = generateCSRFToken();
         <label>Phone<input type="text" class="form-control" data-f="phone" value="(778) 846-9273"></label>
         <label>Email<input type="text" class="form-control" data-f="email" value="office@mowology.ca"></label>
         <label>Website<input type="text" class="form-control" data-f="website" value="mowology.ca"></label>
+        <label>e-Transfer email<input type="text" class="form-control" data-f="etransfer" placeholder="Where customers send e-Transfers"></label>
         <label>GST number<input type="text" class="form-control" data-f="gst"></label>
         <label class="mw-itt-wide">Address<input type="text" class="form-control" data-f="address" value="Vancouver, BC"></label>
       </div>
@@ -154,10 +171,15 @@ $csrf = generateCSRFToken();
 
     <section class="mw-itt-stage">
       <h2><span class="mw-itt-num">5</span> Wording</h2>
+      <div class="mw-itt-row"><button type="button" class="btn btn-outline-secondary btn-sm" id="useSuggested">Use suggested wording</button><span class="text-muted small">Fills all four boxes. You can change any of it.</span></div>
       <label>Message at top<textarea class="form-control" rows="2" data-f="msg_header"></textarea></label>
+      <div class="mw-itt-hint" data-hint="msg_header" hidden></div>
       <label>How to pay<textarea class="form-control" rows="2" data-f="msg_payment"></textarea></label>
+      <div class="mw-itt-hint" data-hint="msg_payment" hidden></div>
       <label>Terms<textarea class="form-control" rows="2" data-f="msg_terms"></textarea></label>
+      <div class="mw-itt-hint" data-hint="msg_terms" hidden></div>
       <label>Footer<textarea class="form-control" rows="2" data-f="msg_footer"></textarea></label>
+      <div class="mw-itt-hint" data-hint="msg_footer" hidden></div>
     </section>
 
     <section class="mw-itt-stage">
@@ -184,7 +206,7 @@ $csrf = generateCSRFToken();
   var CSRF = <?php echo json_encode($csrf); ?>;
   var STOCK = <?php echo json_encode([TenantBrand::STOCK_PRIMARY, TenantBrand::STOCK_SECONDARY]); ?>;
   var MOW = { name:'Mowology', tagline:'', phone:'(778) 846-9273', email:'office@mowology.ca', website:'mowology.ca', gst:'', address:'Vancouver, BC',
-              msg_header:'', msg_payment:'', msg_terms:'', msg_footer:'', color_primary:'', color_secondary:'', logo_src:'', status:'sent' };
+              msg_header:'', msg_payment:'', msg_terms:'', msg_footer:'', etransfer:'', color_primary:'', color_secondary:'', logo_src:'', status:'sent' };
   var state = Object.assign({}, MOW);
   var timer = null, seq = 0;
   var $ = function (id) { return document.getElementById(id); };
@@ -198,7 +220,23 @@ $csrf = generateCSRFToken();
       .then(function (html) { if (my !== seq) return; $('ittFrame').srcdoc = html; $('renderState').textContent = 'Live preview'; })
       .catch(function () { $('renderState').textContent = 'Preview failed'; });
   }
-  function queue() { clearTimeout(timer); timer = setTimeout(render, 250); }
+  function queue() { clearTimeout(timer); timer = setTimeout(function () { render(); loadWording(false); }, 250); }
+
+  // Suggested wording and hints come from the server (InvoiceWording), the same text the apps will use.
+  function loadWording(fill) {
+    return fetch(location.href, { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin',
+      body: JSON.stringify({ csrf:CSRF, action:'wording', brand:state }) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) { return; }
+        if (fill) { Object.keys(d.defaults).forEach(function (k) { state[k] = d.defaults[k]; }); syncInputs(); }
+        document.querySelectorAll('[data-hint]').forEach(function (el) {
+          var h = d.hints[el.dataset.hint] || [];
+          el.hidden = !h.length; el.textContent = h.join(' ');
+        });
+        if (fill) { render(); }
+      });
+  }
 
   function syncInputs() {
     document.querySelectorAll('[data-f]').forEach(function (el) { el.value = state[el.dataset.f] || ''; });
@@ -212,6 +250,7 @@ $csrf = generateCSRFToken();
   });
   $('colorPrimary').addEventListener('input', function (e) { state.color_primary = e.target.value.toUpperCase(); queue(); });
   $('colorSecondary').addEventListener('input', function (e) { state.color_secondary = e.target.value.toUpperCase(); queue(); });
+  $('useSuggested').addEventListener('click', function () { loadWording(true); });
   $('statusSel').addEventListener('change', function (e) { state.status = e.target.value; queue(); });
   $('resetMow').addEventListener('click', function () { state = Object.assign({}, MOW); syncInputs(); $('logoChoices').innerHTML = '<span class="text-muted">Read a site, or upload one.</span>'; $('swatches').innerHTML = '<span class="text-muted">Colours found on the site appear here.</span>'; $('scrapeMsg').textContent = ''; render(); });
   $('logoClear').addEventListener('click', function () { state.logo_src = ''; queue(); });
@@ -279,6 +318,7 @@ $csrf = generateCSRFToken();
     });
     if ((d.colours || []).length) { state.color_primary = d.colours[0].hex; if (d.colours[1]) { state.color_secondary = d.colours[1].hex; } }
     syncInputs();
+    loadWording(true);
     $('scrapeMsg').textContent = (d.notes || []).concat(missing.length ? ['Not found on the site, so left blank: ' + missing.join(', ') + '.'] : []).join(' ');
     render();
   }
@@ -293,7 +333,7 @@ $csrf = generateCSRFToken();
   });
   $('siteUrl').addEventListener('keydown', function (e) { if (e.key === 'Enter') { $('readSite').click(); } });
 
-  syncInputs(); render();
+  syncInputs(); render(); loadWording(false);
 })();
 </script>
 

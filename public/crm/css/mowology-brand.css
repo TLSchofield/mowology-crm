@@ -42297,3 +42297,4 @@ body.mw-books {
 .mw-itt-q-ok { color: var(--mw-orange); }
 .mw-itt-q-low { color: var(--mw-orange); font-weight: 600; }
 .mw-itt-advice { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--mw-orange); background: var(--mw-light); font-size: 13px; color: var(--mw-forest); }
+.mw-itt-hint { margin: -2px 0 8px; font-size: 12px; color: var(--mw-dark); }

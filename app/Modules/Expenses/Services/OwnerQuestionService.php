@@ -21,7 +21,10 @@ class OwnerQuestionService
     public const PAYMENT_USUAL = 'payment_usual';
     public const COMPANY_DETAILS = 'company_details';
     public const CARD_DIGITS = 'card_digits';
-    public const KINDS = [self::ACCOUNTING_SOFTWARE, self::PAYMENT_METHODS, self::PAYMENT_USUAL, self::CARD_DIGITS, self::COMPANY_DETAILS];
+    /** Where customers send e-Transfers (printed on invoices). Not optional: a wrong address sends money to the wrong place. */
+    public const ETRANSFER_ADDRESS = 'etransfer_address';
+    public const KINDS = [self::ACCOUNTING_SOFTWARE, self::PAYMENT_METHODS, self::PAYMENT_USUAL, self::CARD_DIGITS, self::COMPANY_DETAILS, self::ETRANSFER_ADDRESS];
+    private const ETRANSFER_DECLINED = 'etransfer_declined';
     private const CARD_ROWS = 3;
     private const CARDS_DONE = 'payment_cards_done';
     /** Set-up questions that can wait: never counted as "needs you" (HeadStateService counts items with yes=true). */
@@ -83,6 +86,20 @@ class OwnerQuestionService
                 'choices' => [],
                 'form' => $ctx['company'] ?? ['rows' => [], 'fields' => []],
                 'confirm_label' => 'Looks right',
+                'answer' => ['mode' => 'question_answer', 'key' => $key, 'values' => true],
+            ];
+        }
+        if ($key === self::ETRANSFER_ADDRESS) {
+            // Form-style kind, one field, one escape: answer {choices:['call_instead']} or values:{etransfer_email}.
+            // fields[0].value is the suggested address (the business email); the app shows it large so a typo is easy to see.
+            return [
+                'key' => $key,
+                'title' => 'Where should customers send e-Transfers?',
+                'body' => 'This email goes on every invoice. A mistake sends money to the wrong place.',
+                'multi' => false,
+                'choices' => [['key' => 'call_instead', 'label' => 'Customers will call me instead']],
+                'form' => ['rows' => [], 'fields' => [['key' => 'etransfer_email', 'label' => 'e-Transfer email', 'type' => 'text', 'value' => (string)($ctx['etransfer_default'] ?? '')]]],
+                'confirm_label' => 'Use this address',
                 'answer' => ['mode' => 'question_answer', 'key' => $key, 'values' => true],
             ];
         }
@@ -167,6 +184,13 @@ class OwnerQuestionService
             return in_array($this->setting(self::CARDS_DONE, ['saved', 'skipped']), ['saved', 'skipped'], true) ? false
                 : array_intersect(self::CARD_METHODS, $this->paymentHabits()['used']) !== [];
         }
+        if ($key === self::ETRANSFER_ADDRESS) {
+            // Once a business has an invoice and has not said how customers pay. A business that already wrote its own
+            // payment instructions (Mowology) is never asked.
+            if ($this->setting(self::ETRANSFER_DECLINED) === 'yes' || !$this->hasInvoice()) return false;
+            $b = $this->businessRow();
+            return trim((string)($b['etransfer_email'] ?? '')) === '' && trim((string)($b['invoice_payment_instructions'] ?? '')) === '';
+        }
         if ($key === self::COMPANY_DETAILS) {
             // After the 3rd filed receipt; backstop: the first invoice exists. GST report and accountant export ask checked() too.
             require_once dirname(__DIR__, 2) . '/Settings/Services/CompanyDetailsService.php';
@@ -186,6 +210,7 @@ class OwnerQuestionService
             return (new CompanyDetailsService($this->db))->confirm($values, $userId);
         }
         if ($key === self::CARD_DIGITS) return $this->answerCards($choices, $userId, $values);
+        if ($key === self::ETRANSFER_ADDRESS) return $this->answerEtransfer($choices, $userId, $values);
         if ($key === self::PAYMENT_METHODS && $choices === ['skip']) {
             $this->save(self::SKIPPED_ON, date('Y-m-d'), 'Owner pressed Not now on how-you-pay (OwnerQuestionService); asked again after ' . self::SKIP_DAYS . ' days');
             return ['ok' => true, 'message' => 'No problem. Penny will ask again later.'];
@@ -250,6 +275,44 @@ class OwnerQuestionService
         return ['ok' => true, 'message' => 'Thanks. Penny will use these to match your statements.'];
     }
 
+    /** @return array{ok:bool,message:string,error?:string} saves the address (or "customers will call"), then fills the empty invoice wording. */
+    private function answerEtransfer(array $choices, int $userId, array $values): array
+    {
+        require_once dirname(__DIR__, 2) . '/Settings/Services/InvoiceWording.php';
+        if (in_array('call_instead', array_map('strval', $choices), true)) {
+            $this->save(self::ETRANSFER_DECLINED, 'yes', 'Owner said customers will call instead of e-Transfer (OwnerQuestionService)');
+            InvoiceWording::fillEmpty($this->db);
+            return ['ok' => true, 'message' => 'No problem. Invoices will ask customers to call you.'];
+        }
+        $email = strtolower(trim((string)($values['etransfer_email'] ?? '')));
+        if (!InvoiceWording::validEmail($email)) {
+            return ['ok' => false, 'error' => 'bad_email', 'message' => 'That email does not look right. Check it and try again.'];
+        }
+        try {
+            $u = $this->db->prepare('UPDATE business_settings SET etransfer_email = ? ORDER BY id LIMIT 1');
+            $u->execute([$email]);
+        } catch (Throwable $e) {
+            try {   // engines without UPDATE ... ORDER BY (tests): the first row by id
+                $id = $this->db->query('SELECT id FROM business_settings ORDER BY id LIMIT 1')->fetchColumn();
+                $this->db->prepare('UPDATE business_settings SET etransfer_email = ? WHERE id = ?')->execute([$email, $id]);
+            } catch (Throwable $e2) {
+                return ['ok' => false, 'error' => 'save_failed', 'message' => 'Could not save the address. Nothing was changed.'];
+            }
+        }
+        InvoiceWording::fillEmpty($this->db);
+        return ['ok' => true, 'message' => 'Thanks. Invoices will ask customers to e-Transfer to ' . $email . '.'];
+    }
+
+    /** The one business_settings row the invoice words and e-Transfer address live on. Missing table or column = empty. */
+    private function businessRow(): array
+    {
+        try {
+            return $this->db->query('SELECT * FROM business_settings ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
     private function cardHeldByAnother(string $last4, int $userId): bool
     {
         try {
@@ -266,6 +329,9 @@ class OwnerQuestionService
     private function context(): array
     {
         $ctx = ['used' => $this->paymentHabits()['used']];
+        if ($this->due(self::ETRANSFER_ADDRESS)) {
+            $ctx['etransfer_default'] = trim((string)($this->businessRow()['company_email'] ?? ''));
+        }
         if ($this->due(self::COMPANY_DETAILS)) {
             require_once dirname(__DIR__, 2) . '/Settings/Services/CompanyDetailsService.php';
             $ctx['company'] = (new CompanyDetailsService($this->db))->form();
