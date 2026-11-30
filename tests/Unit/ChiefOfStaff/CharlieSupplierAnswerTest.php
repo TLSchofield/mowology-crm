@@ -37,6 +37,11 @@ final class CharlieSupplierAnswerTest extends TestCase
 
     public function testWholeWordsDropsPartWordHits(): void
     {
+        $this->assertTrue(CharlieSupplierAnswer::aboutPerson('Where is Heather?'));
+        $this->assertTrue(CharlieSupplierAnswer::aboutPerson("what's Rose's phone"));
+        $this->assertFalse(CharlieSupplierAnswer::aboutPerson('who has boxwood'));
+        $this->assertFalse(CharlieSupplierAnswer::aboutPerson('do we have heather #1'));
+        $this->assertSame('désirée #2', CharlieSupplierAnswer::productWords('Any Désirée #2?'));
         $found = ['results' => [
             ['name' => "Hydrangea 'Bobo'", 'common' => 'Panicle hydrangea', 'offers' => [['item' => 'HYDRANGEA BOBO']]],
             ['name' => 'Acer palmatum', 'common' => 'Japanese maple', 'offers' => [['item' => 'ACER PALM. BLOODGOOD']]],

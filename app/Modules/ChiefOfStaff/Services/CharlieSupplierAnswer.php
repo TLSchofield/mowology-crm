@@ -21,8 +21,8 @@ class CharlieSupplierAnswer
     /** Product words that SupplierSearchService::parseQuery() can understand. PURE. */
     public static function productWords(string $question): string
     {
-        $question = strtolower($question);
-        $question = (string)preg_replace('/[^a-z0-9#.]+/', ' ', $question);
+        $question = mb_strtolower($question, 'UTF-8');
+        $question = (string)preg_replace('/[^\p{L}0-9#.]+/u', ' ', $question);
         $question = (string)preg_replace('/(?<!\d)\.|\.(?!\d)/', ' ', $question);
         $stop = array_fill_keys(array_merge(CharlieAskService::STOP, [
             'do', 'we', 'have', 'any', 'is', 'are', 'there', 'who', 'what', 'which', 'where', 'sells', 'sell', 'has', 'got',
@@ -151,6 +151,8 @@ class CharlieSupplierAnswer
     public function answer(string $question, bool $prices): ?array
     {
         try {
+            // A question about a person or a place is never answered with plants ("where is Heather?").
+            if (self::aboutPerson($question)) return null;
             $words = self::productWords($question);
             if ($words === '' || strlen(str_replace(' ', '', $words)) < 3) return null;
             $found = self::wholeWords($this->search->search($words, null, 3), $words);
@@ -223,23 +225,29 @@ class CharlieSupplierAnswer
      */
     public static function wholeWords(array $found, string $words): array
     {
-        $want = array_values(array_filter(preg_split('/\s+/', strtolower($words)) ?: [], static function ($w): bool {
+        $want = array_values(array_filter(preg_split('/\s+/u', mb_strtolower($words, 'UTF-8')) ?: [], static function ($w): bool {
             return $w !== '' && !self::isSize($w);
         }));
         if (!$want || empty($found['results'])) return $found;
         $found['results'] = array_values(array_filter($found['results'], static function ($r) use ($want): bool {
-            $text = strtolower(($r['name'] ?? '') . ' ' . ($r['common'] ?? ''));
-            foreach ((array)($r['offers'] ?? []) as $o) $text .= ' ' . strtolower((string)($o['item'] ?? ''));
+            $text = mb_strtolower(($r['name'] ?? '') . ' ' . ($r['common'] ?? ''), 'UTF-8');
+            foreach ((array)($r['offers'] ?? []) as $o) $text .= ' ' . mb_strtolower((string)($o['item'] ?? ''), 'UTF-8');
             foreach ($want as $w) {
                 $hit = false;
                 foreach (array_unique([$w, (string)preg_replace('/s$/', '', $w), (string)preg_replace('/es$/', '', $w)]) as $stem) {
-                    if ($stem !== '' && preg_match('/\b' . preg_quote($stem, '/') . '(?:s|es)?\b/', $text)) { $hit = true; break; }
+                    if ($stem !== '' && preg_match('/(?<!\p{L})' . preg_quote($stem, '/') . '(?:s|es)?(?!\p{L})/u', $text)) { $hit = true; break; }
                 }
                 if (!$hit) return false;
             }
             return true;
         }));
         return $found;
+    }
+
+    /** "Where is…", "who is…", call / phone / email / address: a person or a place, not a product. PURE. */
+    public static function aboutPerson(string $question): bool
+    {
+        return (bool)preg_match('/\b(?:who|where|whose)\s+(?:is|was|are|does|did)\b|\b(?:call|phone|number|email|e-mail|text|address|lives?|client|customer|tenant|owner|contact)\b/iu', $question);
     }
 
     private static function isSize(string $word): bool
