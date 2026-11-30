@@ -15,7 +15,7 @@ covers:
   - ios/MowologyCRM/MowologyCRM/Features/Splash/*
   - ios/MowologyCRM/MowologyCRM/Features/Team/*
 metadata:
-  version: 1.2.0
+  version: 1.2.1
   created: 2026-10-11
   owner: Tim Schofield (Mowology)
 ---
@@ -98,6 +98,7 @@ the deadlines calendar, and interrupts only for urgent things. Read the referenc
 | Urgent alerts (failed payment ≥ $500, same-day weather) | `CharlieUrgentService::find()` + `CharlieForemanService::sendUrgent()` | cron |
 | Morning email | `CharlieBriefEmail::render()` | cron |
 | Ask Kaname | `CharlieAskService::ask()` (facts first: `CharlieFactAnswerer::answer()`) | iPhone Team tab; charlie.php `ask` |
+| Plant / product questions in Ask Kaname: supplier lists before the model, free (whole-word hits; spelling fixed for 8+ letters against the catalogue and plant_name_keys; never for a question about a person; prices only with products.view or quotes.edit) | `CharlieSupplierAnswer::answer()` (`CharlieSupplierAnswer::wholeWords()`, `CharlieSupplierAnswer::aboutPerson()`) | Kaname tab (iPhone), charlie.php `ask` |
 | Penny's lines | `PennyBriefAdapter::fromStats()` | brief |
 | Work Queue critical lane ("House") | `HouseBriefAdapter::fromWorkQueue()` | brief |
 | Badges under his photo | `CharlieBadgeService::badges()` | web card |
