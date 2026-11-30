@@ -29,6 +29,14 @@ final class TimeclockRules
         return date('Y-m-d', strtotime('monday this week', $ts));
     }
 
+    /** Sunday (Y-m-d) of the BC overtime week a local datetime/date falls in. */
+    public static function overtimeWeekStart(string $when): string
+    {
+        $ts = strtotime($when);
+        if ($ts === false) $ts = time();
+        return date('Y-m-d', strtotime('-' . (int)date('w', $ts) . ' days', $ts));
+    }
+
     /** Distinct week starts for a list of datetimes (nulls/blanks skipped). */
     public static function weekStarts(array $whens): array
     {

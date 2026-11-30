@@ -36,6 +36,12 @@ final class TimeEntryGuard
         return $w === null ? null : TimeclockRules::approvedWeekMessage($w);
     }
 
+    /** Refuse an automatic close when the entry belongs to an approved timesheet week. */
+    public static function skipAutoClose(PDO $db, int $userId, string $clockIn): ?string
+    {
+        return self::refusal($db, $userId, [$clockIn]);
+    }
+
     /**
      * First of the person's live clock entries that overlaps [start, end] (end null = open),
      * ignoring $exceptId. Returns the row or null.

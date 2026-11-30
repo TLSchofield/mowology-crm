@@ -44,6 +44,8 @@ require_once CRM_INCLUDES . '/messaging.php';
 // sat clocked in for 20 h with auto_clock_out_hours set to 12 and nobody able
 // to tell whether the job was running at all.
 require_once APP_ROOT . '/Services/CrmFunctions.php';
+require_once APP_ROOT . '/Modules/Team/Services/TimeEntryGuard.php';
+require_once APP_ROOT . '/Modules/Team/Services/TimeEntryHistoryService.php';
 
 $__cronStart = microtime(true);
 $__cronWeb   = php_sapi_name() !== 'cli';
@@ -63,7 +65,7 @@ $db = getDB();
 $autoHours = max(1, (int) getTimeClockSetting('auto_clock_out_hours', 10));
 
 $staleStmt = $db->prepare("
-    SELECT tce.id, tce.user_id, tce.clock_in,
+    SELECT tce.id, tce.user_id, tce.clock_in, tce.clock_out, tce.total_minutes, tce.status,
            u.full_name, u.phone, u.first_name
     FROM time_clock_entries tce
     JOIN users u ON u.id = tce.user_id
@@ -86,6 +88,12 @@ foreach ($entries as $entry) {
     try {
         $clockInDate = date('Y-m-d', strtotime($entry['clock_in']));
 
+        if ($why = TimeEntryGuard::skipAutoClose($db, (int)$entry['user_id'], (string)$entry['clock_in'])) {
+            error_log('[auto_clockout] skipped entry #' . $entry['id'] . ': ' . $why);
+            echo "Skipped entry #{$entry['id']}: {$why}\n";
+            continue;
+        }
+
         // Only a shift still open (Codex review 2026-10-14): one clocked out between the select and
         // here keeps its real clock-out, and gets no trip close or SMS.
         $close = $db->prepare("
@@ -99,6 +107,13 @@ foreach ($entries as $entry) {
         ");
         $close->execute([$autoHours, $autoHours, $autoHours, $entry['id']]);
         if ($close->rowCount() !== 1) continue;
+
+        $newEntry = $entry;
+        $newEntry['clock_out'] = date('Y-m-d H:i:s', strtotime($entry['clock_in'] . ' +' . $autoHours . ' hours'));
+        $newEntry['total_minutes'] = $autoHours * 60;
+        $newEntry['status'] = 'completed';
+        TimeEntryHistoryService::record($db, (int)$entry['id'], (int)$entry['user_id'], $entry, $newEntry,
+            0, 'auto_clockout', 'Automatically closed after ' . $autoHours . ' hours.');
 
         ensureTimesheetExists((int)$entry['user_id'], $clockInDate);
 

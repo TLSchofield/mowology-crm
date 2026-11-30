@@ -52,6 +52,17 @@ final class TimeclockRulesTest extends TestCase
         $this->assertSame(['2026-10-05', '2026-10-12'], TimeclockRules::weekStarts(['2026-10-11 20:00:00', '2026-10-12 06:00:00', null]));
     }
 
+    public function testBcOvertimeWeekStartsOnSunday(): void
+    {
+        $this->assertSame('2026-11-22', TimeclockRules::overtimeWeekStart('2026-11-28 18:00:00'));
+        $this->assertSame('2026-11-29', TimeclockRules::overtimeWeekStart('2026-11-29 00:00:00'));
+        $this->assertSame('2026-11-22', TimeclockRules::overtimeWeekStart('2026-11-23 08:00:00'));
+        $this->assertNotSame(
+            TimeclockRules::overtimeWeekStart('2026-11-23'),
+            TimeclockRules::overtimeWeekStart('2026-11-29')
+        );
+    }
+
     public function testApprovedWeekIsNeverRecalculated(): void
     {
         $this->assertFalse(TimeclockRules::mayRecalculateWeek('approved'));
