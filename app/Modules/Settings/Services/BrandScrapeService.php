@@ -48,6 +48,20 @@ class BrandScrapeService
         }
         $colours = $this->extractColours($css, $out['theme_color']);
 
+        // Phone, email or address missing: read the site's Contact page too (one page, same guard).
+        if (($out['phone'] === '' || $out['email'] === '' || $out['address'] === '') && $out['contact_urls']) {
+            $cu = $out['contact_urls'][0];
+            if ($this->hostIsPublic($cu) === true) {
+                $cp = $this->httpGet($cu, self::MAX_HTML);
+                if ($cp['ok']) {
+                    $c = $this->analyzeHtml($cp['body'], $cp['final_url'] ?: $cu);
+                    foreach (['phone', 'email', 'address'] as $k) {
+                        if ($out[$k] === '' && $c[$k] !== '') { $out[$k] = $c[$k]; }
+                    }
+                }
+            }
+        }
+
         // Logos: fetch and convert to PNG so the PDF engine can use them.
         $logos = [];
         $notes = [];
@@ -175,8 +189,33 @@ class BrandScrapeService
             if ($address !== '') { break; }
         }
 
+        // Plain-text fallbacks: many small sites print the phone and email without tel:/mailto: links.
+        $plain = '';
+        $clone = $doc->cloneNode(true);
+        $cx = new DOMXPath($clone);
+        foreach ($cx->query('//script|//style|//noscript') as $n) { $n->parentNode->removeChild($n); }
+        $pieces = [];
+        foreach ($cx->query('//text()') as $tn) { $pieces[] = $tn->nodeValue; }
+        $plain = preg_replace('/\s+/u', ' ', implode(' ', $pieces));
+        if ($phone === '' && preg_match('/(?<![\d.])(?:\+?1[\s.-]?)?\(?[2-9]\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/', $plain, $pm)) {
+            $phone = trim($pm[0]);
+        }
+        if ($email === '' && preg_match('/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/', $plain, $em)) {
+            $email = $em[0];
+        }
+        // Where a contact page might be
+        $contactUrls = [];
+        foreach ($xp->query('//a[@href]') as $a) {
+            $hay = strtolower($a->getAttribute('href') . ' ' . trim($a->textContent));
+            if (strpos($hay, 'contact') !== false) {
+                $abs = $this->absoluteUrl(trim($a->getAttribute('href')), $baseUrl);
+                if ($abs !== null && !in_array($abs, $contactUrls, true) && stripos($abs, 'mailto:') !== 0) { $contactUrls[] = $abs; }
+            }
+        }
+
         return [
             'name' => $name,
+            'contact_urls' => $contactUrls,
             'logo_urls' => $logoUrls,
             'theme_color' => $meta('name', 'theme-color'),
             'phone' => $phone,

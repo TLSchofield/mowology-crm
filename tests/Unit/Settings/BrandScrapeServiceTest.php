@@ -62,4 +62,20 @@ HTML;
         $this->assertNull($this->svc->normaliseUrl('nonsense'));
         $this->assertNull($this->svc->normaliseUrl(''));
     }
+
+    public function testPhoneAndEmailFromPlainTextAndContactLink(): void
+    {
+        $html = '<html><body><a href="/contact/">CONTACT</a><p>Claudia Bialostozky</p><p>778 316 6065</p><p>claudia@example.com</p></body></html>';
+        $r = $this->svc->analyzeHtml($html, 'https://example.com/');
+        $this->assertSame('778 316 6065', $r['phone']);
+        $this->assertSame('claudia@example.com', $r['email']);
+        $this->assertSame(['https://example.com/contact/'], $r['contact_urls']);
+    }
+
+    public function testPhoneNotTakenFromScriptsOrLongNumbers(): void
+    {
+        $html = '<html><body><script>var x="604-555-0100";</script><p>Order 12345678901234</p></body></html>';
+        $r = $this->svc->analyzeHtml($html, 'https://example.com/');
+        $this->assertSame('', $r['phone']);
+    }
 }
