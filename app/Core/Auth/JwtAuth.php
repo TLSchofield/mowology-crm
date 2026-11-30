@@ -19,6 +19,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/AuthFreshness.php';
+require_once __DIR__ . '/TokenRevocation.php';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -108,10 +109,32 @@ function jwtUserFromPayload(array $payload, array $row): array
     ];
 }
 
+/** True when the person signed out of this exact token (api/auth/logout.php). Throws on a database fault: callers answer 503. */
+function jwtTokenRevoked(string $token): bool
+{
+    // No database function means this code path cannot ask: say so loudly (a 503 upstream) instead of calling the token "not revoked".
+    if (!function_exists('getDB')) throw new RuntimeException('no database for the JWT revocation check');
+    return TokenRevocation::isRevoked(getDB(), $token);
+}
+
+/** jwtTokenRevoked() for the two entry points: a database fault answers 503 "try again", never 401 (a 401 signs the phone out). */
+function jwtRevokedOr503(string $token): bool
+{
+    try {
+        return jwtTokenRevoked($token);
+    } catch (Throwable $e) {
+        error_log('JwtAuth: revocation check failed: ' . get_class($e));
+        http_response_code(503);
+        echo json_encode(['error' => 'Try again in a moment', 'code' => 'user_check_failed']);
+        exit;
+    }
+}
+
 // ── Core validation ──────────────────────────────────────────────────────────
 
 /**
- * Validate a raw JWT string.
+ * Validate a raw JWT string: SIGNATURE, EXPIRY, ISSUER and BUSINESS ONLY. It does NOT check revocation or the user's current
+ * state. Never use it to authenticate a request: use requireJwt() / getJwtUser() (logout.php uses it only to read exp).
  *
  * @param  string $token  Raw JWT (three dot-separated base64url segments)
  * @return array|null     Decoded payload array on success, null on any failure
@@ -183,7 +206,7 @@ function extractBearerToken(): string
         $header = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
     }
 
-    if (str_starts_with($header, 'Bearer ')) {
+    if (strncmp($header, 'Bearer ', 7) === 0) {   // not str_starts_with: the production baseline is PHP 7.4
         return substr($header, 7);
     }
 
@@ -206,7 +229,7 @@ function getJwtUser(): ?array
     }
 
     $payload = validateJwtToken($token);
-    if ($payload === null) {
+    if ($payload === null || jwtRevokedOr503($token)) {
         return null;
     }
 
@@ -239,7 +262,7 @@ function requireJwt(): array
 
     $payload = validateJwtToken($token);
 
-    if ($payload === null) {
+    if ($payload === null || jwtRevokedOr503($token)) {
         http_response_code(401);
         echo json_encode(['error' => 'Invalid or expired token', 'code' => 'invalid_token']);
         exit;
