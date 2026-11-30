@@ -42253,12 +42253,12 @@ body.mw-books {
 .mw-itt-row .form-control { flex: 1 1 200px; }
 .mw-itt-msg { margin-top: 8px; font-size: 13px; color: var(--mw-dark); }
 .mw-itt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
-.mw-itt-grid label, .mw-itt-stage > label { font-size: 12px; color: #64748b; margin: 0 0 6px; display: block; }
+.mw-itt-grid label, .mw-itt-stage > label { font-size: 12px; color: rgba(0, 0, 0, .55); margin: 0 0 6px; display: block; }
 .mw-itt-wide { grid-column: 1 / -1; }
 .mw-itt-logos, .mw-itt-swatches { display: flex; gap: 10px; flex-wrap: wrap; }
 .mw-itt-logo { border: 2px solid var(--mw-light); background: #fff; border-radius: 6px; padding: 6px; width: 120px; cursor: pointer; text-align: center; }
 .mw-itt-logo img { max-width: 100%; max-height: 56px; display: block; margin: 0 auto 4px; }
 .mw-itt-logo.on { border-color: var(--mw-green); }
-.mw-itt-swatch { width: 84px; height: 54px; border-radius: 6px; border: 2px solid #fff; box-shadow: 0 0 0 1px #cbd5e1; cursor: pointer; color: #fff; text-shadow: 0 0 3px rgba(0,0,0,.6); }
+.mw-itt-swatch { width: 84px; height: 54px; border-radius: 6px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .2); cursor: pointer; color: #fff; text-shadow: 0 0 3px rgba(0,0,0,.6); }
 .mw-itt-swatch small { font-size: 11px; }
 @media (max-width: 991px) { .mw-itt-split { flex-direction: column; } .mw-itt-preview { position: static; width: 100%; } }
