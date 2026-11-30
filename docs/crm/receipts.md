@@ -747,3 +747,12 @@ pending row in `invoice_learn_batches` (migration 1465; pages in the deny-all `u
 retried upload one row) and, on confirm, adds only the kept rows through `ProductQuickAddService`. It never creates an invoice, a
 payment or income. API `POST/GET /api/expenses/invoice-learn` (JWT, `billing.edit`). Android: Add > Snap an invoice. Owed: iPhone,
 a web "From your invoices" page, the emailed-invoice route, unit inference, and a check on photographed paper invoices.
+
+**Snap an invoice, how it holds together (2026-11-30, commits `d344547c9`, `088a227b4`, `6e3d8ff1d`; migrations 1465, 1466; live):**
+- **One reader at a time.** A batch is claimed with `claim_token` (`pending/failed` -> `reading`); only the holder writes the result. A stalled read is taken over after 300 s and the old one can no longer overwrite it. Confirm claims the same way (`ready` -> `confirming` -> `confirmed`) and re-checks its claim before each service written; a repeat confirm returns the first answer.
+- **Limits.** 6 pages (a PDF counts every page; `pdfPages()` unpacks compressed object streams, and a PDF it cannot count is refused), 10 MB a page, 24 MB in all, 20 reads per person per day (`invoice_learn_usage`, one `UPDATE ... WHERE used < limit`; retries of old batches count).
+- **Photos.** Deleted once read, confirmed or discarded; unread or failed ones after 7 days, unconfirmed proposals after 30. Expiry has no cron: it runs on every upload and every open.
+- **A failed read** answers `success:false` with the batch and a plain error (`plainError()`); the phone treats it as a failed read, not a retry.
+- **Kaname.** While any batch is `ready`, Penny's brief carries one quiet item (`penny:invoice_learn_ready`, `PennyBriefAdapter` via `InvoiceLearnService::briefItems()`); Android's button opens the screen in the app.
+- **Offline.** Android queues the photos on the phone (WorkManager, linear 30 s retry, a new snap replaces a request waiting out its delay) and sends when there is signal; reading and review need signal.
+- **Trap.** A business whose database lacks an older hand-run migration stalls at the first failing file and never gets later ones: 1434 was adopted into `SchemaUpdater::ADOPTED` for exactly this (2026-11-30).
