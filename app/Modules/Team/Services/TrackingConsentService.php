@@ -90,6 +90,12 @@ class TrackingConsentService
             && empty($row['withdrawn_at']);
     }
 
+    /** A latest consent row with a withdrawal timestamp means tracking must stay off. PURE. */
+    public static function isWithdrawn(?array $latestRow): bool
+    {
+        return $latestRow !== null && !empty($latestRow['withdrawn_at']);
+    }
+
     public function latest(int $userId): ?array
     {
         try {
@@ -107,6 +113,12 @@ class TrackingConsentService
     public function hasCurrentConsent(int $userId): bool
     {
         return self::isCurrent($this->latest($userId));
+    }
+
+    public function withdrawnAt(int $userId): ?string
+    {
+        $latest = $this->latest($userId);
+        return self::isWithdrawn($latest) ? (string)$latest['withdrawn_at'] : null;
     }
 
     /** Idempotent: agreeing twice to the same version keeps the original timestamp. */
@@ -130,9 +142,10 @@ class TrackingConsentService
         return true;
     }
 
-    public function withdraw(int $userId): void
+    public function withdraw(int $userId): bool
     {
-        $this->db->prepare("UPDATE tracking_consents SET withdrawn_at = NOW() WHERE user_id = ? AND withdrawn_at IS NULL")
-                 ->execute([$userId]);
+        $stmt = $this->db->prepare("UPDATE tracking_consents SET withdrawn_at = NOW() WHERE user_id = ? AND withdrawn_at IS NULL");
+        $stmt->execute([$userId]);
+        return $stmt->rowCount() > 0;
     }
 }
