@@ -1,5 +1,5 @@
 {
-  "_comment": "Claudia, Ferntree Gardens (paying tenant, 2026-12-01). Complete app: every native switch on except GPS tracking setup and the pre-shift quiz (new-tenant defaults). No driver portal for a tenant. Release pinned to the build in the feed; force_update stays false. Flip a switch by editing this file only.",
+  "_comment": "Claudia, Ferntree Gardens (paying tenant, 2026-12-01). Complete app: every native switch on except GPS tracking setup and the pre-shift quiz (new-tenant defaults). No driver portal for a tenant. Release pinned to the build in the feed; force_update stays false. Flip a switch by editing this file only. Auto-shoot OFF until the camera fix is walked (2026-12-01): the shutter button and the edge finder stay.",
   "android": {
     "version": "2.2.25",
     "build": 57,
@@ -31,6 +31,7 @@
     "native_crew_schedule": true,
     "released": "2026-12-01",
     "release_notes": "Welcome to Ittai. Updates arrive on their own.",
-    "force_update": false
+    "force_update": false,
+    "receipt_auto_shoot": false
   }
 }
