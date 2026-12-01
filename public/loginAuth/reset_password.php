@@ -165,10 +165,10 @@ $csrf_token = generateCSRFToken();
 
                 <div class="it-signin-field" id="pw-suggest" style="display:none">
                     <button type="button" id="pw-suggest-btn" class="it-signin-link" style="background:none;border:0;padding:8px 0;cursor:pointer;font:inherit">Suggest a strong password</button>
-                    <div id="pw-suggest-out" class="it-signin-note" aria-live="polite">
-                        <span id="pw-suggest-text" style="font-family:ui-monospace,Menlo,monospace;word-break:break-all"></span>
-                        <span id="pw-suggest-help"></span>
-                        <button type="button" id="pw-suggest-hide" class="it-signin-link" style="display:none;background:none;border:0;padding:4px 0;cursor:pointer;font:inherit">Hide it</button>
+                    <div id="pw-suggest-out" class="it-signin-note">
+                        <span id="pw-suggest-status" role="status" aria-live="polite"></span>
+                        <button type="button" id="pw-suggest-hide" class="it-signin-link" style="display:none;background:none;border:0;padding:4px 0;cursor:pointer;font:inherit">Show it</button>
+                        <div id="pw-suggest-text" style="display:none;font-family:ui-monospace,Menlo,monospace;word-break:break-all"></div>
                     </div>
                 </div>
 
@@ -191,16 +191,17 @@ $csrf_token = generateCSRFToken();
                 document.getElementById('pw-suggest-btn').addEventListener('click', function () {
                     var v = make();
                     pw.value = v; cf.value = v;
-                    // The boxes stay password boxes (so managers save it and onlookers see dots); the suggestion is shown once, here, and can be hidden.
+                    // The boxes stay password boxes (managers save it, onlookers see dots). The password itself sits OUTSIDE the live region,
+                    // hidden until "Show it" is pressed, so a screen reader never reads it out unasked.
                     var t = document.getElementById('pw-suggest-text'), h = document.getElementById('pw-suggest-hide');
-                    t.textContent = v + ' '; t.style.display = '';
-                    document.getElementById('pw-suggest-help').textContent = 'Filled into both boxes. Your browser or password manager can save it; otherwise copy it now.';
-                    h.style.display = ''; h.textContent = 'Hide it';
+                    t.textContent = v; t.style.display = 'none';
+                    h.style.display = ''; h.textContent = 'Show it';
+                    document.getElementById('pw-suggest-status').textContent = 'Suggested password filled into both boxes. Use Show it to read it, or let your password manager save it. ';
                 });
                 document.getElementById('pw-suggest-hide').addEventListener('click', function () {
                     var t = document.getElementById('pw-suggest-text'), hidden = t.style.display === 'none';
                     t.style.display = hidden ? '' : 'none';
-                    this.textContent = hidden ? 'Hide it' : 'Show it again';
+                    this.textContent = hidden ? 'Hide it' : 'Show it';
                 });
             })();
             </script>

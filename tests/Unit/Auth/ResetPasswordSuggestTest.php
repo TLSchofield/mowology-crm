@@ -38,4 +38,15 @@ class ResetPasswordSuggestTest extends TestCase
         $this->assertStringContainsString('autocomplete="new-password"', $p);
         $this->assertStringNotContainsString("type = 'text'", $js, 'the boxes stay password boxes');
     }
+
+    public function testLiveRegionNeverContainsThePassword(): void
+    {
+        $p = $this->page();
+        $this->assertSame(1, preg_match('#<[^>]*id="pw-suggest-status"[^>]*aria-live="polite"[^>]*>(.*?)</span>#s', $p, $m));
+        $this->assertStringNotContainsString('pw-suggest-text', $m[1]);
+        $this->assertSame(1, substr_count($p, 'aria-live'), 'only the status element is live');
+        $this->assertSame(1, preg_match('#<div id="pw-suggest-text"[^>]*display:none#', $p), 'hidden until Show it');
+        $this->assertSame(1, preg_match('#<script>(.*?)</script>#s', $p, $j));
+        $this->assertStringNotContainsString("pw-suggest-status').textContent = v", $j[1]);
+    }
 }
