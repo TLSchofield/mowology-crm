@@ -41,7 +41,16 @@ final class PasswordResetRequestTest extends TestCase
         $src = (string)file_get_contents(__DIR__ . '/../../../public/forgot-password.php');
         $this->assertStringContainsString('BusinessIdentity::get()', $src);
         $this->assertStringContainsString('Tenant::appUrl()', $src, 'a business other than Mowology links to its own reset page');
-        $this->assertStringContainsString('PasswordResetRequest::recentlyIssued(', $src, 'the web form gets the same no-second-email guard');
+        $this->assertStringContainsString('PasswordResetRequest::reserveToken(', $src, 'the web form takes the same row-locked reservation as the phone');
+        $this->assertStringNotContainsString("INSERT INTO password_reset_tokens", $src, 'no inline insert beside the reservation');
+        $this->assertStringNotContainsString("DELETE FROM password_reset_tokens WHERE user_id = ?\")", $src, 'no inline sweep that could kill a concurrent request\'s link');
+        $this->assertStringContainsString('Tenant::ownAddress()', $src, 'no relative link when appUrl is empty');
+        $this->assertStringContainsString("no registered address", $src, 'with no address nothing is sent');
+        $this->assertStringContainsString('AND token = ?', $src, 'a failed send gives the reservation back');
+        $this->assertLessThan(strpos($src, 'sendCrmEmail($email'), strpos($src, 'reserveToken('));
+        $this->assertGreaterThan(strpos($src, 'try {', (int)strpos($src, '$tokenHash')), strpos($src, 'PasswordResetRequest::reserveToken('), 'the reservation and the send sit inside a try, so an error shows the same page and gives the link back');
+        $this->assertStringContainsString('Web password reset error', $src);
+        $this->assertStringContainsString("/[\\r\\n\\x00-\\x1F]+/", $src, 'line breaks are stripped from the business name used in the Subject');
         // The phone number and tagline may appear only as Mowology's own footer, never inside the HTML body literal.
         $body = substr($src, (int)strpos($src, '<<<HTML'), (int)strpos($src, "\nHTML;") - (int)strpos($src, '<<<HTML'));
         $this->assertStringNotContainsString('(778) 846-9273', $body);
