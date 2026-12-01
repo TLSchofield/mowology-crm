@@ -191,6 +191,12 @@ final class GPSTrackingService: ObservableObject {
         if reason == .clockedOut || reason == .signedOut { UserDefaults.standard.set(false, forKey: Self.kOnBreak) }
         // Signing out keeps what is on disk for this person's next sign-in (FixStore.claim drops it
         // if someone else signs in instead) — an expired login mid-shift used to erase the trail.
+        // Withdrawing must clear what the phone holds even when sharing was already paused (a break).
+        if reason == .withdrawn {
+            apiClient = nil   // nothing more is sent; start() builds a fresh client after a new agreement
+            FixStore.shared.removeAll()
+            queueDepth = 0
+        }
         guard isTracking || UserDefaults.standard.bool(forKey: Self.kShiftActive) else {
             if reason == .signedOut { apiClient = nil }
             return
