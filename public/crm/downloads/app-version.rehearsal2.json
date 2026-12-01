@@ -1,12 +1,12 @@
 {
   "_comment": "Rehearsal business 2 (Claudia walk 2, 2026-11-03): every native switch ON so the app is fully native, as a founding business gets it. Release details are pinned here (2026-11-09): the shared app-version.json now describes Mowology's own build, which is a different app from this business's test app.",
   "android": {
-    "version": "1.8.0",
-    "build": 22,
+    "version": "2.2.25",
+    "build": 57,
     "min_version": "1.6.0",
     "min_build": 18,
-    "apk_url": "",
-    "apk_sha256": "",
+    "apk_url": "/crm/downloads/ittai-crew-2.2.25.apk",
+    "apk_sha256": "d66ca899c88a1d2b2e8954ddd0dba8389f4fc8bde51462614ca9a9ba5e0a5cd0",
     "native_auth": true,
     "native_day": true,
     "webview_shell_disabled": true,
@@ -28,6 +28,9 @@
     "native_trip_report": true,
     "native_plants": true,
     "native_signup": true,
-    "native_crew_schedule": true
+    "native_crew_schedule": true,
+    "released": "2026-12-01",
+    "release_notes": "Self-update proof build: nothing for you to do. Update when it asks.",
+    "force_update": false
   }
 }
