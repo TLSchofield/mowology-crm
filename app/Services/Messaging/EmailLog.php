@@ -40,8 +40,8 @@ final class EmailLog
         $fields = [
             date('Y-m-d H:i:s', $now),
             $ok ? 'sent' : 'failed',
-            self::clean($to, 200),
-            self::clean($subject, 150),
+            self::maskRecipient(self::clean($to, 200)),
+            self::maskCodes(self::clean($subject, 150)),
             self::transport($headers),
             $bodyLength . ' bytes',
         ];
@@ -87,6 +87,20 @@ final class EmailLog
             if (is_file($dir . '/' . $name) && @unlink($dir . '/' . $name)) $deleted++;
         }
         return $deleted;
+    }
+
+    /** "t***@example.com": first letter and the domain, so the retained log never holds a customer's address. */
+    public static function maskRecipient(string $to): string
+    {
+        $at = strrpos($to, '@');
+        if ($at === false || $at < 1) return $to === '' ? '' : '***';
+        return substr($to, 0, 1) . '***' . substr($to, $at);
+    }
+
+    /** Six-digit sign-up codes in a subject ("123456 is your Ittai code") become ******: a retained log must not hold a live code. */
+    public static function maskCodes(string $subject): string
+    {
+        return (string)preg_replace('/(?<!\d)\d{6}(?!\d)/', '******', $subject);
     }
 
     /** One field on one line: control characters (line breaks, tabs) become spaces, then cut to $max. */
