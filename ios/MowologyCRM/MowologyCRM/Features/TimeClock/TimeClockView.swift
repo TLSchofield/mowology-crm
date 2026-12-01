@@ -65,6 +65,8 @@ struct TimeClockView: View {
                     if viewModel.clockedIn {
                         TrackingStatusCard()
                             .padding(.horizontal, 16)
+                        StopSharingRow(viewModel: viewModel)
+                            .padding(.horizontal, 16)
                         DriverCard(viewModel: driver)
                             .padding(.horizontal, 16)
                     }

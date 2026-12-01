@@ -180,3 +180,7 @@ run onboardingbar "$SRC/Features/Onboarding/OnboardingBarLogic.swift" "$OUT/main
 # Kaname's onboarding-spine brain: persisted done count, completion face, motion phases and screenshot demo states.
 cp "$ROOT/ios/LogicTests/BrainOnSpineTests.swift" "$OUT/main.swift"
 run brainonspine "$SRC/Features/Onboarding/BusinessOnboardingLogic.swift" "$OUT/main.swift"
+
+# Stop sharing my location (2026-11-30): what to show, when the device stop flag may clear, per-person flags.
+cp "$ROOT/ios/LogicTests/LocationSharingTests.swift" "$OUT/main.swift"
+run locationsharing "$SRC/Core/Location/LocationSharingLogic.swift" "$OUT/main.swift"

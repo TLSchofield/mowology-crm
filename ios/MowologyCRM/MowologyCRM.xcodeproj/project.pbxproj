@@ -226,6 +226,8 @@
 		48049FE50AA268C538761277 /* VisitWorkQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DCEE7C71B3DF501A367E5D7 /* VisitWorkQueue.swift */; };
 		7DD7CCF0A06B1A13265786D8 /* VisitWorkQueueLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 241602C8236F958C5CC2C2D9 /* VisitWorkQueueLogic.swift */; };
 		9238406278961A4E85D11967 /* FormReasonRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01170C131BA2DB93D32EB79C /* FormReasonRules.swift */; };
+		C5B8C647FA87B4920BD73B57 /* LocationSharingLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01971ABF95C70403A36DD784 /* LocationSharingLogic.swift */; };
+		CD4191E9DC795CAE6BCEAB9E /* StopSharingRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AD2A52D779D9F59FFC579BE /* StopSharingRow.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -450,6 +452,8 @@
 		1DCEE7C71B3DF501A367E5D7 /* VisitWorkQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitWorkQueue.swift; sourceTree = "<group>"; };
 		241602C8236F958C5CC2C2D9 /* VisitWorkQueueLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisitWorkQueueLogic.swift; sourceTree = "<group>"; };
 		01170C131BA2DB93D32EB79C /* FormReasonRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormReasonRules.swift; sourceTree = "<group>"; };
+		01971ABF95C70403A36DD784 /* LocationSharingLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationSharingLogic.swift; sourceTree = "<group>"; };
+		5AD2A52D779D9F59FFC579BE /* StopSharingRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopSharingRow.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -536,6 +540,7 @@
 				C547C4C433774E19B449B943 /* GPSTrackingService.swift */,
 				BDD36DA83B03006206BEC033 /* ActivityMonitor.swift */,
 				FEEC2512A065ADA0C4F379B1 /* FixStore.swift */,
+				01971ABF95C70403A36DD784 /* LocationSharingLogic.swift */,
 			);
 			path = Location;
 			sourceTree = "<group>";
@@ -584,6 +589,7 @@
 				EA1FEA98CD4D84F2A0103ED1 /* DriverTripViewModel.swift */,
 				66C945B6DEF8E98EDA5B4703 /* DriverTripViews.swift */,
 				3AA859B9B9B8B3298E09B786 /* TimeChip.swift */,
+				5AD2A52D779D9F59FFC579BE /* StopSharingRow.swift */,
 			);
 			path = TimeClock;
 			sourceTree = "<group>";
@@ -1172,6 +1178,8 @@
 				48049FE50AA268C538761277 /* VisitWorkQueue.swift in Sources */,
 				7DD7CCF0A06B1A13265786D8 /* VisitWorkQueueLogic.swift in Sources */,
 				9238406278961A4E85D11967 /* FormReasonRules.swift in Sources */,
+				C5B8C647FA87B4920BD73B57 /* LocationSharingLogic.swift in Sources */,
+				CD4191E9DC795CAE6BCEAB9E /* StopSharingRow.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

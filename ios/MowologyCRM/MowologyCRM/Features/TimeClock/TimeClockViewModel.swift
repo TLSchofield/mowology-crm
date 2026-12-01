@@ -44,6 +44,10 @@ final class TimeClockViewModel: ObservableObject {
     @Published private(set) var consentRequired = false
     /// Why the server ended tracking, when it wasn't the crew member clocking out.
     @Published var serverStopNotice: String?
+    /// The person stopped sharing on this phone. Drives the button and the line under it.
+    @Published private(set) var sharingStopped = false
+    /// One line after stopping: sent, or kept to send when back online.
+    @Published var sharingNotice: String?
 
     // MARK: - Init
 
@@ -52,6 +56,7 @@ final class TimeClockViewModel: ObservableObject {
     init(authSession: AuthSession) {
         self.authSession = authSession
         self.apiClient   = APIClient(authSession: authSession)
+        self.sharingStopped = LocationSharingStore.stoppedHere(authSession.user?.id)
 
         // Drain queued clock actions automatically when connectivity is restored.
         connectivityObserver = NotificationCenter.default.addObserver(
@@ -87,6 +92,7 @@ final class TimeClockViewModel: ObservableObject {
     private static func notice(forServerStop reason: String?) -> String {
         switch reason {
         case "not_clocked_in":    return "You were clocked out by the office or the end-of-day auto clock-out. Location tracking has stopped."
+        case "consent_withdrawn": return "You stopped sharing your location. It stays off until you agree again."
         case "consent_required":  return "Location tracking is paused until you review and agree to the location disclosure."
         case "tracking_disabled": return "Location tracking has been turned off for your account."
         case "on_break":          return "You're on a break — location sharing is paused until you tap End break."
@@ -102,6 +108,8 @@ final class TimeClockViewModel: ObservableObject {
         do {
             let response: TrackingConsentResponse = try await apiClient.request(.trackingConsent)
             consentRequired = response.consent?.required ?? false
+            LocationSharingStore.clearIfAgreedAgain(authSession.user?.id, current: response.consent?.current)
+            sharingStopped = LocationSharingStore.stoppedHere(authSession.user?.id)
             if response.consent?.current == false, let disclosure = response.disclosure {
                 pendingDisclosure = disclosure
                 return
@@ -125,9 +133,42 @@ final class TimeClockViewModel: ObservableObject {
                 ]
             ])
             pendingDisclosure = nil
+            // A fresh agreement on this phone: sharing may run again.
+            if let id = authSession.user?.id { LocationSharingStore.clear(id) }
+            sharingStopped = false
+            sharingNotice  = nil
             await clockIn()
         } catch {
             errorMessage = (error as? APIError)?.localizedDescription ?? error.localizedDescription
+        }
+    }
+
+    // MARK: - Stop sharing
+
+    /// One tap, already confirmed: stop here first, then tell the server (or keep it to send later).
+    func stopSharing() async {
+        guard let id = authSession.user?.id else { return }
+        LocationSharingStore.markStopped(id)
+        sharingStopped = true
+        GPSTrackingService.shared.stop(reason: .withdrawn)
+        let sent = await sendWithdrawal()
+        sharingNotice = sent ? LocationSharingLogic.doneSent : LocationSharingLogic.doneQueued
+    }
+
+    /// Retried whenever the phone is back in range, until the server has it.
+    func retryWithdrawalIfWaiting() async {
+        guard LocationSharingStore.waitingToSend(authSession.user?.id) else { return }
+        if await sendWithdrawal() { sharingNotice = LocationSharingLogic.doneSent }
+    }
+
+    private func sendWithdrawal() async -> Bool {
+        guard let id = authSession.user?.id else { return false }
+        do {
+            let _: TrackingStatusResponse = try await apiClient.request(.trackingAction, body: ["action": "withdraw"])
+            LocationSharingStore.markAcknowledged(id)
+            return true
+        } catch {
+            return false   // offline or server busy: the flag stays, the next online ping retries
         }
     }
 
@@ -142,6 +183,7 @@ final class TimeClockViewModel: ObservableObject {
     func loadStatus() async {
         isLoading    = true
         errorMessage = nil
+        await retryWithdrawalIfWaiting()   // a stop made offline reaches the server as soon as we can
 
         // Send any punch made offline BEFORE reading the server — it carries the time it was tapped.
         // (This used to clear the queue whenever the server answered, so opening the app after
@@ -320,6 +362,7 @@ final class TimeClockViewModel: ObservableObject {
     // MARK: - Private
 
     private func drainAndReconcile() async {
+        await retryWithdrawalIfWaiting()
         let result = await ClockQueue.shared.drain(using: apiClient)
         rejectedPunch = ClockQueue.shared.rejectedMessage(for: authSession.user?.id)
         switch result {

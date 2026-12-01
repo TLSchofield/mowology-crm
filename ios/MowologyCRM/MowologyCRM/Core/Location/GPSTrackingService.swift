@@ -55,6 +55,8 @@ final class GPSTrackingService: ObservableObject {
         case serverPolicy(String?)
         /// Start break (2026-10-13): sharing pauses until End break; the shift goes on.
         case onBreak
+        /// The person stopped sharing (2026-11-30): the phone stops now and drops what it holds.
+        case withdrawn
     }
 
     // MARK: - Published (drives the tracking pill + diagnostics)
@@ -148,6 +150,8 @@ final class GPSTrackingService: ObservableObject {
 
     func start(authSession: AuthSession) {
         apiClient = APIClient(authSession: authSession)   // refresh on every start — a re-login must not keep the old client
+        // A person who stopped sharing stays stopped until they agree again on this phone.
+        guard !LocationSharingStore.stoppedHere(authSession.user?.id) else { return }
         guard !isTracking else { return }
         guard !isPausedForBreak else { return }            // on a break: End break restarts it
 
@@ -222,6 +226,10 @@ final class GPSTrackingService: ObservableObject {
         case .onBreak:
             // Fixes taken before the break are still owed to the server.
             Task { await upload() }
+        case .withdrawn:
+            // Nothing captured stays on the phone, and nothing more is sent.
+            FixStore.shared.removeAll()
+            queueDepth = 0
         }
     }
 
