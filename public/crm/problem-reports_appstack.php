@@ -8,7 +8,7 @@
  */
 require_once __DIR__ . '/../loginAuth/auth.php';
 require_once __DIR__ . '/includes/functions.php';
-require_once dirname(__DIR__, 2) . '/app/Modules/AppReports/Services/AppReportService.php';
+require_once APP_ROOT . '/Modules/AppReports/Services/AppReportService.php';   // APP_ROOT is public_html/app on production, app/ in the repo (a relative path only works in the repo)
 
 requireLogin();
 $user = getCurrentUser();
