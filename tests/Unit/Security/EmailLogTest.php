@@ -43,7 +43,7 @@ class EmailLogTest extends TestCase
         $file = EmailLog::record('client@example.test', 'Your sign-up code', $headers, true, 1234, $this->root, strtotime('2026-11-08 09:15:00'));
         $this->assertNotNull($file);
         $text = file_get_contents($file);
-        $this->assertSame("2026-11-08 09:15:00\tsent\tclient@example.test\tYour sign-up code\tmail()\t1234 bytes\n", $text);
+        $this->assertSame("2026-11-08 09:15:00\tsent\tc***@example.test\tYour sign-up code\tmail()\t1234 bytes\n", $text);
         $this->assertStringNotContainsString('hidden@example.test', $text);
         $this->assertStringNotContainsString('header-secret', $text);
     }
@@ -62,7 +62,7 @@ class EmailLogTest extends TestCase
         $this->assertCount(1, $files);
         $text = file_get_contents($files[0]);
         $this->assertStringNotContainsString($marker, $text);
-        $this->assertStringContainsString("\tfailed\tclient@example.test\tSubject line\tPHPMailer SMTP (mail.example.test)\t", $text);
+        $this->assertStringContainsString("\tfailed\tc***@example.test\tSubject line\tPHPMailer SMTP (mail.example.test)\t", $text);
         unlink($files[0]);
         rmdir($dir);
     }
