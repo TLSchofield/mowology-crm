@@ -42298,3 +42298,20 @@ body.mw-books {
 .mw-itt-q-low { color: var(--mw-orange); font-weight: 600; }
 .mw-itt-advice { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--mw-orange); background: var(--mw-light); font-size: 13px; color: var(--mw-forest); }
 .mw-itt-hint { margin: -2px 0 8px; font-size: 12px; color: var(--mw-dark); }
+
+/* ══ PROBLEM REPORTS (.mw-rpt-*) — read-only triage list, Settings area ══════ */
+.mw-rpt-group { background: var(--mw-ink-0); border: 1px solid var(--mw-ink-200); border-radius: var(--mw-radius-md); margin-bottom: 0.75rem; }
+.mw-rpt-group > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0.875rem 1.25rem; cursor: pointer; list-style: none; min-height: 44px; }
+.mw-rpt-group > summary::-webkit-details-marker { display: none; }
+.mw-rpt-group[open] > summary { border-bottom: 1px solid var(--mw-ink-200); }
+.mw-rpt-screen { font-weight: var(--mw-weight-semibold); color: var(--mw-ink-900); }
+.mw-rpt-count { font-weight: var(--mw-weight-bold); color: var(--mw-ink-900); }
+.mw-rpt-meta { font-size: var(--mw-text-xs); color: var(--mw-ink-500); }
+.mw-rpt-body { padding: 1rem 1.25rem; }
+.mw-rpt-frames { margin: 0.5rem 0 0; padding: 0.75rem; background: var(--mw-ink-100); border-radius: var(--mw-radius-sm); font-size: var(--mw-text-xs); color: var(--mw-ink-700); white-space: pre-wrap; word-break: break-word; }
+.mw-rpt-last { font-size: var(--mw-text-sm); color: var(--mw-ink-600); margin: 0 0 1rem; }
+.mw-rpt-note { font-size: var(--mw-text-xs); color: var(--mw-ink-500); margin-top: 1.5rem; }
+.mw-status-badge.mw-rpt-crash { background: var(--mw-color-danger-bg); color: var(--mw-ink-900); }
+.mw-status-badge.mw-rpt-problem { background: var(--mw-light); color: var(--mw-dark); }
+.mw-rpt-current { border-color: var(--mw-green); }
+.mw-rpt-tabs { margin-bottom: 1rem; }

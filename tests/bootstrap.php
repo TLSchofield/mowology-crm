@@ -33,6 +33,7 @@ require_once __DIR__ . '/../app/Modules/Accounting/Services/LedgerSyncService.ph
 require_once __DIR__ . '/../app/Modules/Accounting/Services/CapitalItemRule.php';
 require_once __DIR__ . '/../app/Modules/Accounting/Services/RulesEngine.php';
 require_once __DIR__ . '/../app/Modules/Money/Services/MoneyOverviewService.php';
+require_once __DIR__ . '/../app/Modules/AppReports/Services/AppReportService.php';
 require_once __DIR__ . '/../app/Modules/Accounting/Services/GstReportService.php';
 require_once __DIR__ . '/../app/Modules/Accounting/Services/TaxEngine.php';
 require_once __DIR__ . '/../app/Modules/Accounting/Services/AlertEngine.php';
