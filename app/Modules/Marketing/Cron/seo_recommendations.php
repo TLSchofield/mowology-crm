@@ -137,6 +137,20 @@ try {
     $snapshot = $snapshotStmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$snapshot) {
+        // A business with no Search Console property has nothing to recommend: a quiet skip, not an error
+        // (2026-12-01: every business without Search Console failed this cron daily and Ada reported it as broken).
+        $hasProperty = false;
+        try { $hasProperty = (int)$db->query("SELECT COUNT(*) FROM gsc_properties")->fetchColumn() > 0; } catch (Throwable $e) { $hasProperty = false; }
+        if (!$hasProperty) {
+            $skipMsg = 'No Search Console connected for this business, nothing to recommend.';
+            try {
+                recordCronRun('seo_recommendations', 'success', $skipMsg, (int)((time() - $startTime) * 1000), null, !$isCli);
+            } catch (Throwable $recErr) {
+                error_log('[seo_recommendations] could not record the run — ' . $recErr->getMessage());
+            }
+            if ($isCli) { echo "[INFO] $skipMsg\n"; exit(0); }
+            jsonRespond(true, $skipMsg, ['stats' => $stats], 200);
+        }
         $msg = "No GSC snapshot found in last 28 days. Run Sync Now first.";
         // Every run is recorded in cron_runs (Ada, 2026-10-15: this early exit was the one path that wasn't).
         try {
