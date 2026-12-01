@@ -16,6 +16,38 @@ final class PasswordResetRequestTest extends TestCase
         $this->assertFalse(PasswordResetRequest::validEmail(str_repeat('a', 250) . '@b.ca'));
     }
 
+    public function testASecondRequestInsideTheWindowIsADuplicate(): void
+    {
+        $this->assertFalse(PasswordResetRequest::isDuplicate(null), 'no link yet');
+        $this->assertTrue(PasswordResetRequest::isDuplicate(0));
+        $this->assertTrue(PasswordResetRequest::isDuplicate(8), 'the forwarder retry came about 8 seconds later');
+        $this->assertTrue(PasswordResetRequest::isDuplicate(PasswordResetRequest::DUPLICATE_WINDOW - 1));
+        $this->assertFalse(PasswordResetRequest::isDuplicate(PasswordResetRequest::DUPLICATE_WINDOW), 'a real second wish gets its own email');
+    }
+
+    public function testRequestChecksForADuplicateBeforeMakingATokenOrSending(): void
+    {
+        $src = (string)file_get_contents(__DIR__ . '/../../../app/Modules/Auth/Services/PasswordResetRequest.php');
+        $dup = strpos($src, 'self::reserveToken(');
+        $this->assertNotFalse($dup);
+        $this->assertLessThan(strpos($src, 'sendCrmEmail('), $dup, 'reserved before anything is sent');
+        $this->assertStringContainsString('FOR UPDATE', $src, 'one request at a time per user');
+        $this->assertStringNotContainsString('token <> ?', $src, 'no after-send sweep that could delete a concurrent request\'s link');
+        $this->assertStringContainsString('AND token = ?', $src, 'a failed send gives its own reservation back');
+    }
+
+    public function testTheWebResetMailUsesTheBusinessIdentityNotMowologysFooter(): void
+    {
+        $src = (string)file_get_contents(__DIR__ . '/../../../public/forgot-password.php');
+        $this->assertStringContainsString('BusinessIdentity::get()', $src);
+        $this->assertStringContainsString('Tenant::appUrl()', $src, 'a business other than Mowology links to its own reset page');
+        $this->assertStringContainsString('PasswordResetRequest::recentlyIssued(', $src, 'the web form gets the same no-second-email guard');
+        // The phone number and tagline may appear only as Mowology's own footer, never inside the HTML body literal.
+        $body = substr($src, (int)strpos($src, '<<<HTML'), (int)strpos($src, "\nHTML;") - (int)strpos($src, '<<<HTML'));
+        $this->assertStringNotContainsString('(778) 846-9273', $body);
+        $this->assertStringNotContainsString('Mowology Landscaping', $body);
+    }
+
     public function testForwardSignatureAcceptedOnlyWhenFreshAndForTheSameClient(): void
     {
         $secret = str_repeat('s', 40);

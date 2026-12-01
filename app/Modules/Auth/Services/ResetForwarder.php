@@ -16,6 +16,9 @@ final class ResetForwarder
     /** True when the attempt is worth repeating: it never connected, or the business had a server error. */
     public static function shouldRetry(int $curlErrno, int $httpCode): bool
     {
+        // An answer arrived (even if the connection then dragged on and timed out): the business HAS the request and is working
+        // on it. Sending it again sent a second email for one tap (2026-12-01). 408, 425 and 429 mean "not taken, try again".
+        if ($httpCode >= 200 && $httpCode < 500 && !in_array($httpCode, [408, 425, 429], true)) return false;
         return $curlErrno !== 0 || $httpCode < 100 || $httpCode >= 500 || in_array($httpCode, [408, 425, 429], true);
     }
 

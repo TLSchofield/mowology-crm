@@ -25,6 +25,8 @@ require_once APP_ROOT . '/Core/config.php';
 require_once APP_ROOT . '/Core/Auth/auth.php';
 require_once APP_ROOT . '/Core/Auth/AttemptThrottle.php';
 require_once APP_ROOT . '/Core/Auth/ResetCaptcha.php';
+require_once APP_ROOT . '/Services/BusinessIdentity.php';
+require_once APP_ROOT . '/Modules/Auth/Services/PasswordResetRequest.php';
 require_once APP_ROOT . '/Services/Messaging/MessagingService.php'; // sendCrmEmail(): SMTP + fallback + logging (was the legacy mail()-only EmailHelper)
 
 // ── Handle POST ───────────────────────────────────────────────────────────
@@ -48,7 +50,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $user->execute([$email]);
         $row = $user->fetch(PDO::FETCH_ASSOC);
 
-        if ($row) {
+        if ($row && !PasswordResetRequest::recentlyIssued($db, (int)$row['id'])) {
+            // (A link sent a moment ago means this is the same request again: no second email.)
             // Generate a cryptographically secure token
             $rawToken  = bin2hex(random_bytes(32));           // 64 hex chars
             $tokenHash = hash('sha256', $rawToken);
@@ -65,21 +68,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $expiresAt = (string)$db->query("SELECT DATE_ADD(NOW(), INTERVAL 1 HOUR)")->fetchColumn();
 
             // Build reset URL
-            $resetUrl = 'https://mowology.ca/reset-password?token=' . urlencode($rawToken);
+            // Mowology's own address keeps its short link; any other business's mail names that business and links to ITS page.
+            $isMowology = Tenant::isDefault();
+            $bizName  = $isMowology ? 'Mowology' : ((string)(BusinessIdentity::get()['name'] ?? '') ?: 'Ittai');
+            $bizHtml  = htmlspecialchars($bizName, ENT_QUOTES, 'UTF-8');
+            $resetUrl = $isMowology
+                ? 'https://mowology.ca/reset-password?token=' . urlencode($rawToken)
+                : rtrim(Tenant::appUrl(), '/') . '/loginAuth/reset_password.php?token=' . urlencode($rawToken);
+            $footer   = $isMowology ? 'Mowology Landscaping · Vancouver, BC · (778) 846-9273' : $bizHtml . ' · Ittai';
+            $accountName = $isMowology ? 'Mowology Field Manager' : $bizHtml;
             $name     = htmlspecialchars($row['full_name'] ?? 'there');
 
-            $subject  = 'Reset your Mowology password';
+            $subject  = $isMowology ? 'Reset your Mowology password' : 'Reset your password - ' . $bizName;
             $body     = <<<HTML
             <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;">
               <div style="text-align:center;margin-bottom:28px;">
                 <div style="display:inline-block;background:#2D8659;border-radius:50%;width:56px;height:56px;line-height:56px;text-align:center;">
                   <span style="color:#fff;font-size:28px;">🌿</span>
                 </div>
-                <h2 style="color:#1A5F4A;margin:12px 0 0;">Mowology</h2>
+                <h2 style="color:#1A5F4A;margin:12px 0 0;">{$bizHtml}</h2>
               </div>
               <h3 style="color:#1a1a1a;margin:0 0 12px;">Reset your password</h3>
               <p style="color:#444;line-height:1.6;margin:0 0 24px;">Hi {$name},<br><br>
-                We received a request to reset the password for your Mowology Field Manager account.
+                We received a request to reset the password for your {$accountName} account.
                 Click the button below to choose a new password. This link expires in <strong>1 hour</strong>.
               </p>
               <div style="text-align:center;margin:24px 0;">
@@ -95,7 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               </p>
               <hr style="border:none;border-top:1px solid #eee;margin:24px 0;">
               <p style="color:#aaa;font-size:12px;text-align:center;margin:0;">
-                Mowology Landscaping · Vancouver, BC · (778) 846-9273
+                {$footer}
               </p>
             </div>
 HTML;

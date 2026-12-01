@@ -47,7 +47,9 @@ final class ResetForwardThrottleTest extends TestCase
 
     public function testRetryRule(): void
     {
-        $this->assertTrue(ResetForwarder::shouldRetry(28, 0), 'timeout');
+        $this->assertTrue(ResetForwarder::shouldRetry(28, 0), 'timeout with no answer');
+        $this->assertFalse(ResetForwarder::shouldRetry(28, 200), 'answered, then the connection dragged on: never send it again');
+        $this->assertFalse(ResetForwarder::shouldRetry(18, 200));
         $this->assertTrue(ResetForwarder::shouldRetry(0, 503));
         $this->assertFalse(ResetForwarder::shouldRetry(0, 200));
         $this->assertTrue(ResetForwarder::shouldRetry(0, 0), 'never finished');

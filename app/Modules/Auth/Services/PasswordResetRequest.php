@@ -18,6 +18,28 @@ final class PasswordResetRequest
     /** A forwarded request older than this many seconds is refused. */
     public const FORWARD_MAX_AGE = 120;
 
+    /** A person who already has a link newer than this many seconds gets no second email (a retry or a double tap, not a new wish). */
+    public const DUPLICATE_WINDOW = 120;
+
+    /** $ageSeconds: age of this user's newest reset link (null when there is none). True when a new email would be a duplicate. */
+    public static function isDuplicate(?int $ageSeconds): bool
+    {
+        return $ageSeconds !== null && $ageSeconds >= 0 && $ageSeconds < self::DUPLICATE_WINDOW;
+    }
+
+    /** True when this user was sent a link a moment ago. Read failures say "no" (a missed duplicate beats a lost reset). */
+    public static function recentlyIssued(PDO $db, int $userId): bool
+    {
+        try {
+            $st = $db->prepare('SELECT TIMESTAMPDIFF(SECOND, MAX(created_at), NOW()) FROM password_reset_tokens WHERE user_id = ?');
+            $st->execute([$userId]);
+            $v = $st->fetchColumn();
+            return self::isDuplicate($v === false || $v === null ? null : (int)$v);
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     public static function validEmail(string $email): bool
     {
         return strlen($email) <= 254 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
@@ -35,6 +57,28 @@ final class PasswordResetRequest
         $ts = (int)$m[1];
         if ($now - $ts > self::FORWARD_MAX_AGE || $ts - $now > 30) return false;
         return hash_equals(self::forwardSignature($secret, $ts, $ip, $email), $m[2]);
+    }
+
+    /**
+     * Take the one-link slot for this user: lock their row, refuse when a link was made a moment ago, retire the older
+     * links and store the new one, all before any email is sent. False = a duplicate; nothing stored.
+     */
+    public static function reserveToken(PDO $db, int $userId, string $tokenHash): bool
+    {
+        $own = !$db->inTransaction();
+        if ($own) $db->beginTransaction();
+        try {
+            $db->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$userId]);
+            if (self::recentlyIssued($db, $userId)) { if ($own) $db->rollBack(); return false; }
+            $db->prepare('DELETE FROM password_reset_tokens WHERE user_id = ?')->execute([$userId]);
+            $db->prepare('INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 1 HOUR))')
+               ->execute([$userId, $tokenHash]);
+            if ($own) $db->commit();
+            return true;
+        } catch (Throwable $e) {
+            if ($own && $db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
     }
 
     /**
@@ -56,8 +100,9 @@ final class PasswordResetRequest
                 return;
             }
             $token = bin2hex(random_bytes(32));
-            $db->prepare('INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 1 HOUR))')
-               ->execute([$user['id'], hash('sha256', $token)]);
+            // Reserve the link BEFORE sending, one request at a time per user: a retry or a double tap finds the first
+            // link already reserved and sends nothing (2026-12-01: one tap, two emails).
+            if (!self::reserveToken($db, (int)$user['id'], hash('sha256', $token))) return;
             $href = htmlspecialchars($siteUrl . '/loginAuth/reset_password.php?token=' . $token, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $biz = htmlspecialchars($bizName, ENT_QUOTES, 'UTF-8');
             $body = "<html><body style='font-family: Arial, sans-serif; line-height: 1.6; color: #131D17;'>"
@@ -70,9 +115,9 @@ final class PasswordResetRequest
                 . "<p>If you didn't request this password reset, you can safely ignore this email.</p>"
                 . "<hr style='border: none; border-top: 1px solid #eee; margin: 30px 0;'><p style='color: #48534C; font-size: 12px;'>{$biz} · Ittai</p></div></body></html>";
             require_once CRM_INCLUDES . '/messaging.php';
-            if (sendCrmEmail((string)$user['email'], 'Reset your password - ' . $bizName, $body)) {
-                $db->prepare('DELETE FROM password_reset_tokens WHERE user_id = ? AND token <> ?')->execute([$user['id'], hash('sha256', $token)]);
-            } else {
+            if (!sendCrmEmail((string)$user['email'], 'Reset your password - ' . $bizName, $body)) {
+                // Nothing went out: give the reservation back so a tap a moment later is not mistaken for a duplicate.
+                try { $db->prepare('DELETE FROM password_reset_tokens WHERE user_id = ? AND token = ?')->execute([$user['id'], hash('sha256', $token)]); } catch (Throwable $e) { /* expires in an hour anyway */ }
                 error_log('Phone password reset: email NOT sent to user #' . (int)$user['id']);
             }
             if (function_exists('logActivity')) logActivity((int)$user['id'], null, 'Password reset requested', 'From the phone app');
