@@ -1,0 +1,430 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * SnapCaseService — the snap recorder, server side (numbers layer only).
+ *
+ * The receipt camera runs the auto-shoot gate silently next to the shutter and the app sends, per snap, what the gate
+ * WOULD have done, what the person did, and how the reader's result was accepted. This class checks each record
+ * (clean), stores it once per client record id with a per-user rate limit (submitBatch), reads it back as per-condition
+ * rates WITH their sample size (summary), and deletes old rows (purge). The endpoint (public/api/snaps/submit.php),
+ * the CRM page (public/crm/snap-cases_appstack.php) and the cron (Cron/snap_cases_retention.php) only call this.
+ *
+ * Rules:
+ *   - NUMBERS AND SMALL FIXED WORDS ONLY. A record carries no picture, no text, no value, no vendor, name, amount or
+ *     address. Every field is a number, a yes/no, one of a fixed list of words, or a version label of at most 40
+ *     characters (letters, digits . _ + -). Anything else rejects the WHOLE record: an unknown key, a string that is not
+ *     in the list, a string over 40 characters, a number out of range. Nothing is "scrubbed" and kept; it is refused.
+ *     That is the reason rows may be compared across businesses.
+ *   - Idempotent by the app's record id (the app queues offline and resends). A resend is success, never counted.
+ *   - Rate limit: RATE_PER_HOUR new records per user per hour, counted from this table (no extra table).
+ *   - No trade words anywhere: conditions are light, surface and device classes, never what the business does.
+ *
+ * No namespace / no autoloader in production: require_once and `new`. PHP 7.4-safe. Tests: tests/Unit/SnapCases/.
+ */
+class SnapCaseService
+{
+    public const PLATFORMS = ['android', 'ios'];
+    public const DEVICE_CLASSES = ['phone', 'tablet', 'unknown'];
+    public const SHOT_KINDS = ['auto', 'shutter', 'take_anyway', 'shadow_would'];
+    public const HINTS = ['none', 'move_closer', 'fit_whole', 'dark_surface', 'snapped'];
+    public const OUTCOMES = ['kept', 'deleted', 'retaken_10s', 'filed', 'unknown'];
+    public const READ_RESULTS = ['read_accepted', 'edited', 'empty'];
+    public const LIGHT_CLASSES = ['dim', 'normal', 'bright', 'unknown'];
+    public const SURFACE_CLASSES = ['dark', 'light', 'mid', 'busy', 'unknown'];
+    /** The condition columns a summary may group by. */
+    public const GROUPS = ['surface_class', 'light_class', 'device_class'];
+
+    public const BATCH_MAX = 50;
+    public const RATE_PER_HOUR = 300;
+    public const RETENTION_DAYS = 180;
+    public const LABEL_MAX = 40;
+    public const MS_MAX = 3600000;          // an hour: nothing about one snap is longer
+    public const SMALL_SAMPLE = 30;         // below this a rate is shown but flagged as a small sample
+    public const SUMMARY_ROW_CAP = 50000;
+    public const PURGE_CHUNK = 5000;
+
+    private const BLOCKERS = ['outline', 'big_edge', 'big_bar', 'small', 'move', 'wait', 'rearm', 'full'];
+    private const READER_FIELDS = ['total', 'date', 'vendor', 'tax', 'line_count'];
+    private const MS_FIELDS = ['find_ms_median', 'analysis_ms_median', 'first_outline_to_shot_ms', 'longest_no_outline_ms',
+        'gate_would_shoot_ms', 'shutter_ms', 'read_ms'];
+
+    /** @var PDO */
+    private $db;
+
+    public function __construct(PDO $db)
+    {
+        $this->db = $db;
+    }
+
+    // ── Pure rules ────────────────────────────────────────────────────────
+
+    /** Every key a record may carry. Anything else refuses the record. */
+    public static function allowedKeys(): array
+    {
+        $keys = ['record_id', 'app_build', 'platform', 'device_class', 'camera_w', 'camera_h', 'analysis_fps',
+            'shot_kind', 'would_have_been_earlier_ms', 'false_fire', 'outline_area', 'outline_whole', 'outline_touch',
+            'hint_shown', 'snapped_within_5s', 'outcome', 'reader_engine', 'reader_version', 'light_class',
+            'surface_class', 'occurred_at_ms'];
+        foreach (self::MS_FIELDS as $k) $keys[] = $k;
+        foreach (self::BLOCKERS as $b) $keys[] = 'blk_' . $b;
+        foreach (self::READER_FIELDS as $f) $keys[] = 'rd_' . $f;
+        return $keys;
+    }
+
+    /** A whole number inside [$min, $max] (a JSON number only, never a string); null when not. */
+    private static function int($v, int $min, int $max): ?int
+    {
+        if (is_float($v) && is_finite($v) && floor($v) === $v && abs($v) < 1e15) $v = (int)$v;
+        if (!is_int($v) || $v < $min || $v > $max) return null;
+        return $v;
+    }
+
+    /** true/false from a JSON boolean or 0/1; null when it is neither. */
+    private static function bool($v): ?int
+    {
+        if ($v === true || $v === 1) return 1;
+        if ($v === false || $v === 0) return 0;
+        return null;
+    }
+
+    /** A version label: letters, digits and . _ + - only, at most LABEL_MAX characters, else null (never free text). */
+    private static function label($v): ?string
+    {
+        if (!is_string($v) || $v === '' || strlen($v) > self::LABEL_MAX) return null;
+        return preg_match('/^[A-Za-z0-9._+-]+$/', $v) ? $v : null;
+    }
+
+    /**
+     * Checks one record. Returns ['ok' => true, 'row' => [...], 'occurred_at' => 'Y-m-d H:i:s'] or
+     * ['ok' => false, 'error' => code]. $nowTs is the server time (unix seconds) used to bound the phone's clock.
+     */
+    public static function clean($in, int $nowTs): array
+    {
+        if (!is_array($in)) return ['ok' => false, 'error' => 'not_an_object'];
+        $allowed = array_flip(self::allowedKeys());
+        foreach ($in as $k => $_) {
+            if (!is_string($k) || !isset($allowed[$k])) return ['ok' => false, 'error' => 'unknown_key'];
+        }
+        $has = static function (string $k) use ($in): bool { return array_key_exists($k, $in) && $in[$k] !== null; };
+
+        $id = $in['record_id'] ?? null;
+        if (!is_string($id) || !preg_match('/^[A-Za-z0-9-]{8,40}$/', $id)) return ['ok' => false, 'error' => 'bad_record_id'];
+
+        $row = ['record_id' => $id];
+
+        // Enums: a missing or null value takes the default; a value not in the list refuses the record.
+        $enums = [
+            'platform'      => [self::PLATFORMS, null],
+            'shot_kind'     => [self::SHOT_KINDS, null],
+            'device_class'  => [self::DEVICE_CLASSES, 'unknown'],
+            'hint_shown'    => [self::HINTS, 'none'],
+            'outcome'       => [self::OUTCOMES, 'unknown'],
+            'light_class'   => [self::LIGHT_CLASSES, 'unknown'],
+            'surface_class' => [self::SURFACE_CLASSES, 'unknown'],
+        ];
+        foreach ($enums as $k => [$list, $default]) {
+            if (!$has($k)) {
+                if ($default === null) return ['ok' => false, 'error' => 'bad_' . $k];
+                $row[$k] = $default;
+                continue;
+            }
+            if (!is_string($in[$k]) || !in_array($in[$k], $list, true)) return ['ok' => false, 'error' => 'bad_' . $k];
+            $row[$k] = $in[$k];
+        }
+        foreach (self::READER_FIELDS as $f) {
+            $k = 'rd_' . $f;
+            if (!$has($k)) { $row[$k] = null; continue; }
+            if (!is_string($in[$k]) || !in_array($in[$k], self::READ_RESULTS, true)) return ['ok' => false, 'error' => 'bad_' . $k];
+            $row[$k] = $in[$k];
+        }
+
+        // Labels.
+        foreach (['app_build', 'reader_engine', 'reader_version'] as $k) {
+            if (!$has($k)) { $row[$k] = ''; continue; }
+            $l = self::label($in[$k]);
+            if ($l === null) return ['ok' => false, 'error' => 'bad_' . $k];
+            $row[$k] = $l;
+        }
+        if (strlen($row['app_build']) > 24) return ['ok' => false, 'error' => 'bad_app_build'];
+
+        // Whole numbers.
+        foreach (self::MS_FIELDS as $k) {
+            if (!$has($k)) { $row[$k] = null; continue; }
+            $n = self::int($in[$k], 0, self::MS_MAX);
+            if ($n === null) return ['ok' => false, 'error' => 'bad_' . $k];
+            $row[$k] = $n;
+        }
+        foreach (['camera_w', 'camera_h'] as $k) {
+            if (!$has($k)) { $row[$k] = null; continue; }
+            $n = self::int($in[$k], 1, 20000);
+            if ($n === null) return ['ok' => false, 'error' => 'bad_' . $k];
+            $row[$k] = $n;
+        }
+        if ($has('would_have_been_earlier_ms')) {
+            $n = self::int($in['would_have_been_earlier_ms'], -self::MS_MAX, self::MS_MAX);
+            if ($n === null) return ['ok' => false, 'error' => 'bad_would_have_been_earlier_ms'];
+            $row['would_have_been_earlier_ms'] = $n;
+        } else {
+            $row['would_have_been_earlier_ms'] = null;
+        }
+        foreach (self::BLOCKERS as $b) {
+            $k = 'blk_' . $b;
+            if (!$has($k)) { $row[$k] = 0; continue; }
+            $n = self::int($in[$k], 0, 65535);
+            if ($n === null) return ['ok' => false, 'error' => 'bad_' . $k];
+            $row[$k] = $n;
+        }
+
+        // Decimals: fps to one place, outline area to three.
+        foreach (['analysis_fps' => [0.0, 240.0, 1], 'outline_area' => [0.0, 1.0, 3]] as $k => [$lo, $hi, $dp]) {
+            if (!$has($k)) { $row[$k] = null; continue; }
+            $v = $in[$k];
+            if ((!is_int($v) && !is_float($v)) || !is_finite((float)$v) || $v < $lo || $v > $hi) return ['ok' => false, 'error' => 'bad_' . $k];
+            $row[$k] = round((float)$v, $dp);
+        }
+
+        // Yes/no flags: false_fire defaults to 0, the others stay unknown (null) when absent.
+        $row['false_fire'] = 0;
+        if ($has('false_fire')) {
+            $b = self::bool($in['false_fire']);
+            if ($b === null) return ['ok' => false, 'error' => 'bad_false_fire'];
+            $row['false_fire'] = $b;
+        }
+        foreach (['outline_whole', 'outline_touch', 'snapped_within_5s'] as $k) {
+            if (!$has($k)) { $row[$k] = null; continue; }
+            $b = self::bool($in[$k]);
+            if ($b === null) return ['ok' => false, 'error' => 'bad_' . $k];
+            $row[$k] = $b;
+        }
+
+        // The phone's clock, bounded by the server's: not older than the retention window, not more than a day ahead.
+        $ms = self::int($in['occurred_at_ms'] ?? null, 0, 4102444800000);
+        if ($ms === null) return ['ok' => false, 'error' => 'bad_occurred_at'];
+        $ts = intdiv($ms, 1000);
+        if ($ts < $nowTs - self::RETENTION_DAYS * 86400 || $ts > $nowTs + 86400) return ['ok' => false, 'error' => 'bad_occurred_at'];
+
+        return ['ok' => true, 'row' => $row, 'occurred_at' => gmdate('Y-m-d H:i:s', $ts)];
+    }
+
+    // ── Store ─────────────────────────────────────────────────────────────
+
+    /**
+     * Stores a batch of records for one user. $now is 'Y-m-d H:i:s' (UTC).
+     *
+     * Result: ['ok' => false, 'error' => code, 'http' => 400] for a bad batch (not a list, empty, over BATCH_MAX), else
+     * ['ok' => true, 'http' => 200|429, 'results' => [['record_id' => id|null, 'status' => ..., 'error'? => code], ...]]
+     * in the same order as the input. Status is one of:
+     *   stored        new record stored
+     *   duplicate     already stored: a resend, counts as success
+     *   rejected      the record can never be stored (error says why): the app drops it, resending would only repeat this
+     *   rate_limited  over RATE_PER_HOUR for this user: the app keeps it and sends it later (http is 429)
+     */
+    public function submitBatch(string $business, int $userId, $records, string $now): array
+    {
+        if (!is_array($records) || $records === [] || array_keys($records) !== range(0, count($records) - 1)) {
+            return ['ok' => false, 'error' => 'records_required', 'http' => 400];
+        }
+        if (count($records) > self::BATCH_MAX) return ['ok' => false, 'error' => 'too_many_records', 'http' => 400];
+
+        $nowTs = (int)strtotime($now . ' UTC');
+        $lock = $this->db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'snap_cases_u' . $userId : '';
+        if ($lock !== '') {
+            $g = $this->db->prepare('SELECT GET_LOCK(?, 5)');
+            $g->execute([$lock]);
+            if ((int)$g->fetchColumn() !== 1) return ['ok' => false, 'error' => 'busy', 'http' => 429];
+        }
+        try {
+            $since = gmdate('Y-m-d H:i:s', $nowTs - 3600);
+            $st = $this->db->prepare('SELECT COUNT(*) FROM snap_cases WHERE user_id = ? AND received_at > ?');
+            $st->execute([$userId, $since]);
+            $used = (int)$st->fetchColumn();
+
+            $results = [];
+            $limited = false;
+            $seen = [];
+            foreach ($records as $rec) {
+                $c = self::clean($rec, $nowTs);
+                $id = (is_array($rec) && isset($rec['record_id']) && is_string($rec['record_id'])) ? mb_substr($rec['record_id'], 0, 40) : null;
+                if (!$c['ok']) {
+                    $results[] = ['record_id' => $c['error'] === 'bad_record_id' ? null : $id, 'status' => 'rejected', 'error' => $c['error']];
+                    continue;
+                }
+                $rid = $c['row']['record_id'];
+                if (isset($seen[$rid]) || $this->exists($rid)) {
+                    $results[] = ['record_id' => $rid, 'status' => 'duplicate'];
+                    continue;
+                }
+                if ($used >= self::RATE_PER_HOUR) {
+                    $limited = true;
+                    $results[] = ['record_id' => $rid, 'status' => 'rate_limited'];
+                    continue;
+                }
+                $dup = $this->insert($c['row'], $c['occurred_at'], $business, $userId, $now);
+                $seen[$rid] = true;
+                if (!$dup) $used++;
+                $results[] = ['record_id' => $rid, 'status' => $dup ? 'duplicate' : 'stored'];
+            }
+            return ['ok' => true, 'http' => $limited ? 429 : 200, 'results' => $results];
+        } finally {
+            if ($lock !== '') { $r = $this->db->prepare('SELECT RELEASE_LOCK(?)'); $r->execute([$lock]); }
+        }
+    }
+
+    /** Inserts one cleaned record. Returns true when it was already there (a race between two resends). */
+    private function insert(array $row, string $occurredAt, string $business, int $userId, string $now): bool
+    {
+        $cols = ['record_id', 'business', 'user_id', 'app_build', 'platform', 'device_class', 'camera_w', 'camera_h', 'analysis_fps',
+            'find_ms_median', 'analysis_ms_median', 'first_outline_to_shot_ms', 'longest_no_outline_ms'];
+        foreach (self::BLOCKERS as $b) $cols[] = 'blk_' . $b;
+        $cols = array_merge($cols, ['shot_kind', 'gate_would_shoot_ms', 'shutter_ms', 'would_have_been_earlier_ms', 'false_fire',
+            'outline_area', 'outline_whole', 'outline_touch', 'hint_shown', 'snapped_within_5s', 'outcome']);
+        foreach (self::READER_FIELDS as $f) $cols[] = 'rd_' . $f;
+        $cols = array_merge($cols, ['reader_engine', 'reader_version', 'read_ms', 'light_class', 'surface_class']);
+
+        $row['business'] = self::label($business) ?? '';   // the server's own tenant key, never from the request; a label or empty
+        $row['user_id'] = $userId;
+        $args = [];
+        foreach ($cols as $c) $args[] = $row[$c];
+        $args[] = $occurredAt;
+        $args[] = $now;
+        $sql = 'INSERT INTO snap_cases (' . implode(', ', $cols) . ', occurred_at, received_at) VALUES ('
+             . implode(', ', array_fill(0, count($cols) + 2, '?')) . ')';
+        try {
+            $this->db->prepare($sql)->execute($args);
+        } catch (PDOException $e) {
+            // Two resends racing: the unique key on record_id makes the second one a duplicate, not an error.
+            if ((string)$e->getCode() === '23000' && $this->exists($row['record_id'])) return true;
+            throw $e;
+        }
+        return false;
+    }
+
+    private function exists(string $recordId): bool
+    {
+        $st = $this->db->prepare('SELECT 1 FROM snap_cases WHERE record_id = ? LIMIT 1');
+        $st->execute([$recordId]);
+        return $st->fetchColumn() !== false;
+    }
+
+    // ── Retention ─────────────────────────────────────────────────────────
+
+    /** Deletes rows received more than RETENTION_DAYS ago, in chunks. Returns the number deleted. */
+    public function purge(string $now, int $days = self::RETENTION_DAYS): int
+    {
+        $cut = gmdate('Y-m-d H:i:s', (int)strtotime($now . ' UTC') - max(1, $days) * 86400);
+        $total = 0;
+        $pick = 'SELECT id FROM snap_cases WHERE received_at < ? ORDER BY id LIMIT ' . self::PURGE_CHUNK;
+        for ($i = 0; $i < 200; $i++) {   // a runaway guard: at most 1,000,000 rows per run
+            $st = $this->db->prepare($pick);
+            $st->execute([$cut]);
+            $ids = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+            if (!$ids) break;
+            $this->db->prepare('DELETE FROM snap_cases WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')')->execute($ids);
+            $total += count($ids);
+            if (count($ids) < self::PURGE_CHUNK) break;
+        }
+        return $total;
+    }
+
+    // ── Read ──────────────────────────────────────────────────────────────
+
+    /** @return array{total:int,last_received:?string} */
+    public function overview(): array
+    {
+        $r = $this->db->query('SELECT COUNT(*) AS n, MAX(received_at) AS last FROM snap_cases')->fetch(PDO::FETCH_ASSOC);
+        return ['total' => (int)($r['n'] ?? 0), 'last_received' => isset($r['last']) && $r['last'] !== null ? (string)$r['last'] : null];
+    }
+
+    /** Median of a list of numbers; null for an empty list. */
+    public static function median(array $v): ?float
+    {
+        $v = array_values(array_filter($v, static function ($x) { return $x !== null; }));
+        $n = count($v);
+        if ($n === 0) return null;
+        sort($v);
+        $m = intdiv($n, 2);
+        return $n % 2 ? (float)$v[$m] : ((float)$v[$m - 1] + (float)$v[$m]) / 2;
+    }
+
+    /**
+     * Per-condition numbers, each WITH its sample size. $groupBy is one of GROUPS; $since is 'Y-m-d H:i:s' or ''.
+     * One entry per condition value, biggest first, plus the pooled row under key '_all'. Each entry:
+     *   n                      snaps in the group
+     *   gate_rate              share of snaps where the gate fired or would have fired (auto or shadow)
+     *   median_to_shot_ms      median time from first outline to shot (n_to_shot snaps)
+     *   median_earlier_ms      median of "gate would have been this much earlier than the person" (n_earlier snaps; negative = person first)
+     *   retake_rate            retaken within 10 s, of the snaps whose outcome is known (n_outcome)
+     *   false_fire_rate        share of snaps with a gate fire and no shutter within 3 s
+     *   reader[field]          ['n' => reads, 'accepted' => count, 'edited' => count, 'empty' => count, 'accept_rate' => 0..1|null]
+     *   small                  true when n is under SMALL_SAMPLE: show the rate, do not read it as a trend
+     * A rate with no snaps behind it is null, never 0.
+     *
+     * @return array<string,array<string,mixed>>
+     */
+    public function summary(string $groupBy = 'surface_class', string $since = ''): array
+    {
+        if (!in_array($groupBy, self::GROUPS, true)) $groupBy = 'surface_class';
+        $cols = [$groupBy . ' AS grp', 'shot_kind', 'gate_would_shoot_ms', 'first_outline_to_shot_ms', 'would_have_been_earlier_ms', 'false_fire', 'outcome'];
+        foreach (self::READER_FIELDS as $f) $cols[] = 'rd_' . $f;
+        $sql = 'SELECT ' . implode(', ', $cols) . ' FROM snap_cases' . ($since !== '' ? ' WHERE received_at >= ?' : '')
+             . ' ORDER BY id DESC LIMIT ' . self::SUMMARY_ROW_CAP;
+        $st = $this->db->prepare($sql);
+        $st->execute($since !== '' ? [$since] : []);
+
+        $acc = [];
+        $add = function (string $key, array $r) use (&$acc): void {
+            if (!isset($acc[$key])) {
+                $acc[$key] = ['n' => 0, 'gate' => 0, 'shot' => [], 'earlier' => [], 'retake' => 0, 'known' => 0, 'ff' => 0, 'rd' => []];
+                foreach (self::READER_FIELDS as $f) $acc[$key]['rd'][$f] = ['read_accepted' => 0, 'edited' => 0, 'empty' => 0];
+            }
+            $a = &$acc[$key];
+            $a['n']++;
+            if ($r['shot_kind'] === 'auto' || $r['gate_would_shoot_ms'] !== null) $a['gate']++;
+            if ($r['first_outline_to_shot_ms'] !== null) $a['shot'][] = (int)$r['first_outline_to_shot_ms'];
+            if ($r['would_have_been_earlier_ms'] !== null) $a['earlier'][] = (int)$r['would_have_been_earlier_ms'];
+            if ($r['outcome'] !== 'unknown') { $a['known']++; if ($r['outcome'] === 'retaken_10s') $a['retake']++; }
+            if ((int)$r['false_fire'] === 1) $a['ff']++;
+            foreach (self::READER_FIELDS as $f) {
+                $v = $r['rd_' . $f];
+                if ($v !== null && isset($a['rd'][$f][$v])) $a['rd'][$f][$v]++;
+            }
+        };
+        while ($r = $st->fetch(PDO::FETCH_ASSOC)) {
+            $add((string)$r['grp'], $r);
+            $add('_all', $r);
+        }
+
+        $out = [];
+        foreach ($acc as $key => $a) {
+            $reader = [];
+            foreach (self::READER_FIELDS as $f) {
+                $c = $a['rd'][$f];
+                $n = $c['read_accepted'] + $c['edited'] + $c['empty'];
+                $reader[$f] = ['n' => $n, 'accepted' => $c['read_accepted'], 'edited' => $c['edited'], 'empty' => $c['empty'],
+                    'accept_rate' => $n > 0 ? $c['read_accepted'] / (float)$n : null];
+            }
+            $out[$key] = [
+                'n' => $a['n'],
+                'gate_n' => $a['gate'],
+                'gate_rate' => $a['n'] > 0 ? $a['gate'] / (float)$a['n'] : null,
+                'n_to_shot' => count($a['shot']),
+                'median_to_shot_ms' => self::median($a['shot']),
+                'n_earlier' => count($a['earlier']),
+                'median_earlier_ms' => self::median($a['earlier']),
+                'n_outcome' => $a['known'],
+                'retake_rate' => $a['known'] > 0 ? $a['retake'] / (float)$a['known'] : null,
+                'false_fire_n' => $a['ff'],
+                'false_fire_rate' => $a['n'] > 0 ? $a['ff'] / (float)$a['n'] : null,
+                'reader' => $reader,
+                'small' => $a['n'] < self::SMALL_SAMPLE,
+            ];
+        }
+        uksort($out, static function ($x, $y) use ($out) {
+            if ($x === '_all') return -1;
+            if ($y === '_all') return 1;
+            return $out[$y]['n'] <=> $out[$x]['n'] ?: strcmp($x, $y);
+        });
+        return $out;
+    }
+}
