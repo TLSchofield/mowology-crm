@@ -796,7 +796,11 @@ body.it-shell.it-shell .it-inv-viz .it-viz-yr { fill: var(--it-tenant); fill-opa
 body.it-shell.it-shell .it-inv-viz .it-viz-target { stroke: var(--it-text); stroke-width: 1; stroke-dasharray: 4 3; }
 
 /* First-week short menu: the page's head keeps her card under the page's row; introduction left of the face, card runs left from the spine */
-body.it-shell.it-shell .it-fw-card { display: block; margin: 4px 0 10px; }
+/* The card's ONE place (Tim, 2026-12-02: "the heads card should always be positioned there so that it doesn't jump around when
+   content changes"): the same drop below the top of the list on every page, width and state. Nothing on the page moves it; the job
+   strip moves to it (ittai-shell.js placeLink). 64 px = where the card sits with the usual strip at 1440 px. */
+body.it-shell.it-shell { --it-card-drop: 64px; }
+body.it-shell.it-shell .it-fw-card { display: block; margin: 4px 0 10px; padding-top: var(--it-card-drop); }
 /* The card is the head's normal card: centred on the spine, floating over the page edge (JS places it), her face on the spine,
    her introduction to the left of it, her name and role to the right */
 body.it-shell.it-shell .it-fwc-box { position: fixed; z-index: 1045; left: var(--fw-l, 0px); top: 0; width: 172px; display: flex; align-items: stretch; border: var(--it-stroke-hairline) solid var(--it-line); border-radius: 14px; background: var(--it-surface); box-shadow: var(--it-shadow-menu); overflow: hidden; }
@@ -814,7 +818,7 @@ body.it-shell.it-shell .it-fwc-face:focus-visible { outline: var(--it-stroke-foc
    is already reserved, so the menu never shows without her and never jumps when the script runs (Tim, 2026-11-21).
    Same spot the script uses: 24 px in from the sidebar's edge, 86 px to the left of that. */
 body.it-shell.it-shell .it-fw-card:not([data-placed]) { position: relative; min-height: 124px; }
-body.it-shell.it-shell .it-fw-card:not([data-placed]) .it-fwc-box { position: absolute; left: calc(280px - 24px - 86px); top: 0; }
+body.it-shell.it-shell .it-fw-card:not([data-placed]) .it-fwc-box { position: absolute; left: calc(280px - 24px - 86px); top: var(--it-card-drop); }
 body.it-shell.it-shell .it-fw-card .it-pt-lg { margin: 0 auto 2px; }
 body.it-shell.it-shell .sidebar.collapsed .it-fw-card { display: none; }
 
