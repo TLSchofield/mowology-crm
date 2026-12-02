@@ -22,7 +22,8 @@ final class ReceiptParserThousandsTest extends TestCase
     public function testStripOnlyRemovesRealThousandsCommas(): void
     {
         $this->assertSame('TOTAL 1624.35', stripThousandsSeparators('TOTAL 1,624.35'));
-        $this->assertSame('12345678.90', stripThousandsSeparators('12,345,678.90'));
+        $this->assertSame('999999.99', stripThousandsSeparators('999,999.99'));
+        $this->assertSame('TOTAL $1,234,567.89', stripThousandsSeparators('TOTAL $1,234,567.89'), 'seven digits: left as printed, never cut to six');
         $this->assertSame('TOTAL 1,62', stripThousandsSeparators('TOTAL 1,62'), 'a decimal comma stays');
         $this->assertSame('1,000 units', stripThousandsSeparators('1,000 units'), 'no cents: not an amount');
         $this->assertSame('postal 1,234,5678.90x', stripThousandsSeparators('postal 1,234,5678.90x'), 'groups must be exactly three');
