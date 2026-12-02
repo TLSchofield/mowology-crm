@@ -63,3 +63,11 @@ CREATE TABLE IF NOT EXISTS snap_cases (
   KEY idx_snap_cases_received (received_at),
   KEY idx_snap_cases_surface (surface_class, light_class)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Counts update items per user per hour (a number per user and hour, nothing else); rows older than 2 days are deleted by the retention cron.
+CREATE TABLE IF NOT EXISTS snap_case_update_log (
+  user_id INT NOT NULL,
+  hour_start DATETIME NOT NULL,
+  n INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, hour_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;

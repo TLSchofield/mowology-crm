@@ -22,6 +22,15 @@ class SnapCaseServiceTest extends TestCase
             rd_total TEXT, rd_date TEXT, rd_vendor TEXT, rd_tax TEXT, rd_line_count TEXT, reader_engine TEXT, reader_version TEXT,
             read_ms INT, light_class TEXT, surface_class TEXT, torch TEXT, torch_by TEXT, device_model TEXT, press_found INT, press_big INT,
             since_prev_ms INT, recorder_overhead_ms INT, occurred_at TEXT, received_at TEXT)');
+        $this->db->exec('CREATE TABLE snap_case_update_log (user_id INT NOT NULL, hour_start TEXT NOT NULL, n INT NOT NULL DEFAULT 0, PRIMARY KEY (user_id, hour_start))');
+    }
+
+    private function newDb(): PDO
+    {
+        $db = new PDO('sqlite::memory:');
+        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        foreach ($this->db->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")->fetchAll(PDO::FETCH_COLUMN) as $sql) $db->exec($sql);
+        return $db;
     }
 
     private function ts(): int { return (int)strtotime($this->now . ' UTC'); }
@@ -331,17 +340,103 @@ class SnapCaseServiceTest extends TestCase
         $this->assertSame('filed', $this->db->query('SELECT outcome FROM snap_cases')->fetchColumn());
     }
 
-    public function test_updates_do_not_use_the_new_record_quota_but_count_in_the_batch_limit(): void
+    public function test_updates_have_their_own_hourly_cap_and_do_not_use_the_new_record_quota(): void
     {
         $a = $this->rec(['outcome' => 'unknown']);
         $this->svc()->submitBatch('mowology', 7, [$a], $this->now);
+        // New-record quota used up: updates still work, they have their own cap.
         $st = $this->db->prepare('INSERT INTO snap_cases (record_id, user_id, platform, shot_kind, occurred_at, received_at) VALUES (?, 7, \'android\', \'auto\', ?, ?)');
         for ($i = 0; $i < SnapCaseService::RATE_PER_HOUR; $i++) $st->execute(['fill-' . str_pad((string)$i, 6, '0', STR_PAD_LEFT), $this->now, '2026-12-02 17:30:00']);
         $r = $this->svc()->submitBatch('mowology', 7, [['update_of' => $a['record_id'], 'outcome' => 'kept']], $this->now);
         $this->assertSame(200, $r['http']);
         $this->assertSame('updated', $r['results'][0]['status']);
+        $this->assertSame(1, (int)$this->db->query('SELECT n FROM snap_case_update_log WHERE user_id = 7')->fetchColumn());
+
         $many = array_fill(0, SnapCaseService::BATCH_MAX + 1, ['update_of' => $a['record_id'], 'outcome' => 'kept']);
         $this->assertSame('too_many_records', $this->svc()->submitBatch('mowology', 7, $many, $this->now)['error']);
+    }
+
+    public function test_update_cap_returns_429_with_the_unprocessed_items_as_rate_limited(): void
+    {
+        $a = $this->rec(['outcome' => 'unknown']);
+        $this->svc()->submitBatch('mowology', 7, [$a], $this->now);
+        $this->db->prepare('INSERT INTO snap_case_update_log (user_id, hour_start, n) VALUES (7, ?, ?)')->execute(['2026-12-02 18:00:00', SnapCaseService::UPDATE_RATE_PER_HOUR - 2]);
+        $items = [];
+        for ($i = 0; $i < 4; $i++) $items[] = ['update_of' => $a['record_id'], 'outcome' => 'kept'];
+        $r = $this->svc()->submitBatch('mowology', 7, $items, $this->now);
+        $this->assertSame(429, $r['http']);
+        $this->assertSame(['updated', 'duplicate', 'rate_limited', 'rate_limited'], array_column($r['results'], 'status'));
+        $this->assertSame($a['record_id'], $r['results'][2]['record_id']);
+        $this->assertSame(SnapCaseService::UPDATE_RATE_PER_HOUR, (int)$this->db->query('SELECT n FROM snap_case_update_log WHERE user_id = 7')->fetchColumn());
+        // A new record in the same batch is not held by the update cap; another user and the next hour are free.
+        $mixed = $this->svc()->submitBatch('mowology', 7, [$this->rec(), $items[0]], $this->now);
+        $this->assertSame(['stored', 'rate_limited'], array_column($mixed['results'], 'status'));
+        $this->assertSame(200, $this->svc()->submitBatch('mowology', 8, [$items[0]], $this->now)['http']);
+        $this->assertSame('duplicate', $this->svc()->submitBatch('mowology', 7, [$items[0]], '2026-12-02 19:00:01')['results'][0]['status']);
+        // The counter rows older than two days go with the purge.
+        $this->db->prepare('INSERT INTO snap_case_update_log (user_id, hour_start, n) VALUES (9, ?, 5)')->execute(['2026-11-29 00:00:00']);
+        $this->svc()->purge($this->now);
+        $this->assertSame(0, (int)$this->db->query('SELECT COUNT(*) FROM snap_case_update_log WHERE user_id = 9')->fetchColumn());
+    }
+
+    public function test_pooled_view_merges_each_business_aggregate_and_folds_small_businesses(): void
+    {
+        $big1 = $this->newDb(); $big2 = $this->newDb(); $tiny = $this->newDb(); $broken = new PDO('sqlite::memory:');
+        $broken->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $put = function (PDO $db, int $n, array $over) {
+            $svc = new SnapCaseService($db);
+            $recs = [];
+            for ($i = 0; $i < $n; $i++) $recs[] = $this->rec($over);
+            for ($off = 0; $off < $n; $off += 50) $svc->submitBatch('x', 1 + intdiv($off, 50), array_slice($recs, $off, 50), $this->now);
+        };
+        $put($big1, 6, ['surface_class' => 'dark', 'first_outline_to_shot_ms' => 2000, 'outcome' => 'kept']);
+        $put($big2, 6, ['surface_class' => 'dark', 'first_outline_to_shot_ms' => 4000, 'outcome' => 'retaken_10s']);
+        $put($tiny, 2, ['surface_class' => 'busy', 'first_outline_to_shot_ms' => 3000, 'outcome' => 'kept']);
+        $dbs = ['alpha' => $big1, 'beta' => $big2, 'gamma' => $tiny, 'delta' => $broken, 'empty' => $this->newDb()];
+        $p = SnapCaseService::pool(array_keys($dbs), static function (string $k) use ($dbs) { return $dbs[$k]; }, 'surface_class');
+
+        $this->assertSame(3, $p['businesses'], 'the empty business adds nothing');
+        $this->assertSame(1, $p['skipped'], 'a business without the table is skipped, not fatal');
+        $this->assertSame([['business' => 'alpha', 'n' => 6], ['business' => 'beta', 'n' => 6]], $p['by_business']);
+        $this->assertSame(['businesses' => 1, 'n' => null], $p['other'], 'a business under 5 snaps is folded into other, its exact count not shown');
+        $this->assertSame(14, $p['stats']['_all']['n']);
+        $this->assertSame(3, $p['stats']['_all']['businesses']);
+        $this->assertSame(12, $p['stats']['dark']['n']);
+        $this->assertSame(2, $p['stats']['dark']['businesses']);
+        $this->assertSame(3000.0, $p['stats']['dark']['median_to_shot_ms'], 'median of 6 x 2.0 s and 6 x 4.0 s');
+        $this->assertSame(0.5, $p['stats']['dark']['retake_rate']);
+        $this->assertSame(1.0, $p['stats']['dark']['blockers']['move']['rate']);
+        $this->assertSame(12, $p['stats']['dark']['reader']['total']['n']);
+        $this->assertArrayNotHasKey('busy', $p['stats'], 'a condition only one contributor has is left out of the pooled view');
+        // The pooled output carries counts only: no user id, no record id, no row.
+        $this->assertStringNotContainsString('snap-', json_encode($p));
+    }
+
+    public function test_pooled_view_keeps_everything_when_there_is_only_one_contributor_and_merges_small_ones(): void
+    {
+        $solo = $this->newDb();
+        (new SnapCaseService($solo))->submitBatch('x', 1, [$this->rec(['surface_class' => 'busy'])], $this->now);
+        $p = SnapCaseService::pool(['only'], static function () use ($solo) { return $solo; });
+        $this->assertArrayHasKey('busy', $p['stats']);
+
+        $t1 = $this->newDb(); $t2 = $this->newDb();
+        (new SnapCaseService($t1))->submitBatch('x', 1, [$this->rec(['surface_class' => 'busy'])], $this->now);
+        (new SnapCaseService($t2))->submitBatch('x', 1, [$this->rec(['surface_class' => 'busy'])], $this->now);
+        $dbs = ['a' => $t1, 'b' => $t2];
+        $q = SnapCaseService::pool(['a', 'b'], static function ($k) use ($dbs) { return $dbs[$k]; });
+        $this->assertSame(['businesses' => 2, 'n' => 2], $q['other']);
+        $this->assertArrayHasKey('busy', $q['stats'], 'small businesses together are one contributor; alone there is nothing to compare');
+        $this->assertSame(1, $q['stats']['busy']['businesses']);
+    }
+
+    public function test_summary_groups_by_shot_kind_and_outcome_and_rounds_times_to_a_tenth_of_a_second(): void
+    {
+        $this->svc()->submitBatch('mowology', 7, [$this->rec(['shot_kind' => 'auto', 'first_outline_to_shot_ms' => 2440]),
+            $this->rec(['shot_kind' => 'shutter', 'first_outline_to_shot_ms' => 2460, 'outcome' => 'retaken_10s'])], $this->now);
+        $this->assertArrayHasKey('auto', $this->svc()->summary('shot_kind'));
+        $this->assertArrayHasKey('retaken_10s', $this->svc()->summary('outcome'));
+        $this->assertSame(2400.0, $this->svc()->summary('shot_kind')['auto']['median_to_shot_ms']);
+        $this->assertSame(2500.0, $this->svc()->summary('shot_kind')['shutter']['median_to_shot_ms']);
     }
 
     public function test_added_counts_as_a_read_in_the_summary(): void
