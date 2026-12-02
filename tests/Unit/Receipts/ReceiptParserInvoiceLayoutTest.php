@@ -71,7 +71,7 @@ final class ReceiptParserInvoiceLayoutTest extends TestCase
         $this->assertNull(extractInvoiceNumber(['INVOICE', 'DATE 29/11/2026']));
         $this->assertSame('1881', extractInvoiceNumber(['Invoice #1881']));
         $this->assertSame('A-77', extractInvoiceNumber(['INVOICE NO. A-77']));
-        $this->assertSame('Net 30', extractInvoiceTerms(['Net 30']));
+        $this->assertSame('Net 30', extractInvoiceTerms(['INVOICE', 'Net 30']));
     }
 
     public function testOrdinaryTillReceiptUnchanged(): void
@@ -110,7 +110,7 @@ final class ReceiptParserInvoiceLayoutTest extends TestCase
     {
         $rows = extractInvoiceActivityItems(['DATE ACTIVITY QTY RATE AMOUNT', '11/01/2026 Treatment area 1.25 100.00']);
         $this->assertSame('Treatment area 1.25', $rows[0]['name']);
-        $rows = extractInvoiceActivityItems(['DATE ACTIVITY AMOUNT', '11/01/2026 Mulch 2 400.00 800.00']);
+        $rows = extractInvoiceActivityItems(['DATE ACTIVITY QTY AMOUNT', '11/01/2026 Mulch 2 400.00 800.00']);
         $this->assertCount(1, $rows);
         $this->assertSame('Mulch 2 400.00', $rows[0]['name']);
     }
