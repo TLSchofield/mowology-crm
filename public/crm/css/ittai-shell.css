@@ -912,3 +912,8 @@ body.it-shell.it-shell .mw-job-chip { display: inline-block; max-width: calc(100
    (Settings, 2026-12-02 design pass). It belongs to the bubble, so it appears only when the bubble does. */
 body.it-shell.it-shell .mw-help-tooltip::before { display: none; }
 body.it-shell.it-shell .mw-help-tooltip:hover::before, body.it-shell.it-shell .mw-help-tooltip.show::before { display: block; left: 4px; }
+
+/* "More" in the short menu: the pages are grouped under the head that looks after them, so a 40-item list reads as
+   seven short ones (Hick, Chunking; design pass 2026-12-02). */
+body.it-shell.it-shell .it-fwl-more .it-fw-gh { padding: 12px 12px 4px 28px; font-size: var(--it-caption-12-size); line-height: var(--it-caption-12-line); font-weight: 600; color: var(--it-meta); list-style: none; }
+body.it-shell.it-shell .it-fwl-more .it-fw-gh:first-child { padding-top: 4px; }
