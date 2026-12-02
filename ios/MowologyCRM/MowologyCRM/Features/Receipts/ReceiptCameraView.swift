@@ -44,6 +44,7 @@ final class ReceiptCameraModel: ObservableObject {
     private var snapIds: [String] = []
     private var shotStartedAt: TimeInterval?
     private var shotHint = "none"
+    private var shotOutlineForRecord: [CGPoint]?
     /// While the "Discard?" question is up, nothing shoots behind it.
     var paused = false
 
@@ -173,6 +174,7 @@ final class ReceiptCameraModel: ObservableObject {
         }
         if let best = bestTry {
             taken.append(best.image)
+            shotOutlineForRecord = shotOutline
             recordSnap(auto: auto, outlineFound: shotOutline != nil, sharpness: best.sharpness)
             showSaved(best.image)
         }
@@ -190,19 +192,18 @@ final class ReceiptCameraModel: ObservableObject {
     /// One number-only record per kept shot. Runs after the shot is judged, never before it; nothing here can fail the snap.
     private func recordSnap(auto: Bool, outlineFound: Bool, sharpness: Double) {
         let now = CACurrentMediaTime()
-        let snapId = UUID().uuidString
-        snapIds.append(snapId)
         let shotAt = shotStartedAt ?? now
-        let sincePrev = lastKeptAt.map { Int((shotAt - $0) * 1000) }
+        let corners = shotOutlineForRecord.map { $0.map { (x: Double($0.x), y: Double($0.y)) } }
         let record = SnapRecordBuilder.snap(
-            snapId: snapId, at: Date(),
-            openToShotMs: Int(((shotAt - (openedAt ?? shotAt)) * 1000).rounded()),
-            auto: auto, retakeWithin10s: lastKeptAt.map { shotAt - $0 < 10 } ?? false,
-            blurRetakes: retakes, outlineFound: outlineFound, lightOn: lightOn,
-            sharpness: Int(min(max(sharpness, 0), 99999)), hint: shotHint,
-            shotIndex: taken.count, sincePrevShotMs: sincePrev)
+            at: Date(), auto: auto, openToShotMs: Int(((shotAt - (openedAt ?? shotAt)) * 1000).rounded()),
+            build: SnapRecorder.build, tablet: UIDevice.current.userInterfaceIdiom == .pad,
+            camera: frameSize == .zero ? nil : (Int(frameSize.width), Int(frameSize.height)),
+            outlineArea: corners.flatMap { SnapRecordBuilder.area(of: $0) }, hint: shotHint)
+        // A second shot within 10 s of the last kept one: the earlier snap was probably bad (best bad-shot signal).
+        if let prev = snapIds.last, let last = lastKeptAt, shotAt - last < 10 { SnapRecorder.shared.markRetaken(recordId: prev) }
+        snapIds.append(record.recordId)
         lastKeptAt = shotAt
-        SnapRecorder.shared.record(record)
+        SnapRecorder.shared.begin(record)
     }
 
     /// Snap ids of everything `allPhotos()` returns, in the same order (nil for a shot still being retaken).
@@ -212,17 +213,14 @@ final class ReceiptCameraModel: ObservableObject {
 
     /// The person discarded everything taken in this session.
     func recordDiscardedAll() {
-        for id in snapIds { SnapRecorder.shared.recordOutcome(snapId: id, "deleted") }
+        for id in snapIds { SnapRecorder.shared.recordDeleted(recordId: id) }
         snapIds = []
     }
 
     private nonisolated static func hintWord(_ hint: ReceiptCameraHint) -> String {
         switch hint {
-        case .holdStill: return "hold_still"
-        case .focusing: return "focusing"
-        case .findingReceipt: return "finding_receipt"
         case .moveCloser: return "move_closer"
-        case .moveToNext: return "move_to_next"
+        case .holdStill, .focusing, .findingReceipt, .moveToNext: return "none"
         }
     }
 

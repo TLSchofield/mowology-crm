@@ -374,7 +374,7 @@ struct ReceiptsView: View {
     private func cameraCaptured(_ images: [UIImage], scanned: Bool) {
         showCamera = false
         // A retake replaces the receipt under review: only now, so a cancelled retake still has it.
-        if retakePending, let old = reviewQueueId { ReceiptQueue.shared.finish(old); reviewQueueId = nil; viewModel.activeQueueId = nil }
+        if retakePending, let old = reviewQueueId { SnapRecorder.shared.recordDeleted(queueId: old); ReceiptQueue.shared.finish(old); reviewQueueId = nil; viewModel.activeQueueId = nil }
         retakePending = false
         let asLabel = labelMode   // fixed now: another snap may change labelMode before this uploads
         let snapIds = SnapRecorder.shared.takeStagedCameraIds()   // numbers-only recorder; nil/empty from any other camera
@@ -397,13 +397,12 @@ struct ReceiptsView: View {
                 return
             }
             // In front of any pages still waiting from a scan that a retake interrupted.
-            // The recorder's snap id rides on the photo by position in `done` (empty photos were dropped from `usable`).
+            // The recorder's record id rides on the photo by position in `done` (empty photos were dropped from `usable`).
             var pages: [CapturedPage] = []
             for (index, item) in done.enumerated() where !item.0.isEmpty {
                 let queueId = asLabel ? nil : viewModel.reservePhoto(item.0)
-                if !asLabel, let queueId, index < snapIds.count, let snap = snapIds[index] {
-                    SnapRecorder.shared.bind(queueId: queueId, snapId: snap)
-                    SnapRecorder.shared.recordOutcome(snapId: snap, "kept")
+                if !asLabel, let queueId, index < snapIds.count, let record = snapIds[index] {
+                    SnapRecorder.shared.bind(queueId: queueId, recordId: record)
                 }
                 pages.append(CapturedPage(data: item.0, prep: item.1, queueId: queueId, asLabel: asLabel))
             }
