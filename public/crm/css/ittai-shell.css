@@ -818,7 +818,10 @@ body.it-shell.it-shell .it-fwc-face:focus-visible { outline: var(--it-stroke-foc
    is already reserved, so the menu never shows without her and never jumps when the script runs (Tim, 2026-11-21).
    Same spot the script uses: 24 px in from the sidebar's edge, 86 px to the left of that. */
 body.it-shell.it-shell .it-fw-card:not([data-placed]) { position: relative; min-height: 124px; }
-body.it-shell.it-shell .it-fw-card:not([data-placed]) .it-fwc-box { position: absolute; left: calc(280px - 24px - 86px); top: var(--it-card-drop); }
+/* position: fixed, not absolute (Tim, 2026-12-02: "half of it is hidden for a few seconds"): the sidebar's scroll box (simplebar,
+   overflow hidden) clips an absolute card at the sidebar's edge, and the card sticks out 62 px past it, so until the script placed it
+   (slow load, page change) only its left half showed. Fixed escapes the clip, as the placed card does. 60 px = the list's top (logo row 56 + 4). */
+body.it-shell.it-shell .it-fw-card:not([data-placed]) .it-fwc-box { position: fixed; left: calc(280px - 24px - 86px); top: calc(60px + var(--it-card-drop)); }
 body.it-shell.it-shell .it-fw-card .it-pt-lg { margin: 0 auto 2px; }
 body.it-shell.it-shell .sidebar.collapsed .it-fw-card { display: none; }
 
