@@ -318,13 +318,17 @@ function sendSms(
     // load the tenant policy only when it exists, and treat "no policy" as allowed (as for the default business).
     $smsAllowed = true;
     $coreDir = dirname(__DIR__, 2) . '/Core';
-    if (is_file($coreDir . '/Tenant.php') && is_file($coreDir . '/TenantMailPolicy.php')) {
+    if (is_file($coreDir . '/Tenant.php')) {
         require_once $coreDir . '/Tenant.php';
-        require_once $coreDir . '/TenantMailPolicy.php';
-        try {
-            $smsAllowed = TenantMailPolicy::forCurrentBusiness(getDB())->smsAllowed();
-        } catch (Throwable $e) {
-            $smsAllowed = class_exists('Tenant', false) ? Tenant::isDefault() : true;
+        if (is_file($coreDir . '/TenantMailPolicy.php')) {
+            require_once $coreDir . '/TenantMailPolicy.php';
+            try {
+                $smsAllowed = TenantMailPolicy::forCurrentBusiness(getDB())->smsAllowed();
+            } catch (Throwable $e) {
+                $smsAllowed = Tenant::isDefault();
+            }
+        } else {
+            $smsAllowed = Tenant::isDefault();   // policy file missing on a tenant install: fail closed (Codex 2026-12-02)
         }
     }
     if (!$smsAllowed) {

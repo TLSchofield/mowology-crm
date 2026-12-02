@@ -49,13 +49,13 @@ class ReceiptIntakeServiceTest extends TestCase
     public function test_under_limit_is_not_rate_limited(): void
     {
         $this->assertFalse(ReceiptIntakeService::isRateLimited(0));
-        $this->assertFalse(ReceiptIntakeService::isRateLimited(19));
+        $this->assertFalse(ReceiptIntakeService::isRateLimited(59));
     }
 
     public function test_at_or_over_limit_is_rate_limited(): void
     {
-        $this->assertTrue(ReceiptIntakeService::isRateLimited(20));
-        $this->assertTrue(ReceiptIntakeService::isRateLimited(25));
+        $this->assertTrue(ReceiptIntakeService::isRateLimited(60));
+        $this->assertTrue(ReceiptIntakeService::isRateLimited(65));
     }
 
     public function test_exif_gps_rationals_convert_to_decimal(): void

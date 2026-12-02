@@ -128,6 +128,7 @@ class ExpenseGateCallersTest extends TestCase
         'app/Services/Receipts/ExpenseLineItems.php'                  => 'saveLineItems() — called only by the gate',
         'app/Services/Receipts/ReceiptLearning.php'                   => 'learning bookkeeping: capture baseline + learning_recorded_at claim',
         'app/Modules/Expenses/Services/ExpenseLineItemService.php'    => 'link(): a line\'s product link + stock, never money',
+        'app/Modules/Expenses/Services/LineProductLinkService.php'    => 'a line\'s own-product link + stock like link() (migration 1472), never money',
         'app/Modules/Products/Api/api-cost-factors.php'               => 'overhead_item_id: the GGOB overhead link',
         'app/Modules/Expenses/Services/ReceiptCatalogService.php'     => 'a line\'s shared-catalogue link (catalog_* columns), never money',
         'app/Modules/Operations/Services/CatalogService.php'          => 'merge: re-points lines to the surviving catalogue product, never money',

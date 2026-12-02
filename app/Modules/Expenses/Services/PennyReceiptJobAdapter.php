@@ -89,6 +89,11 @@ class PennyReceiptJobAdapter
         if ($total <= 0) return false;
         if (!ReceiptInboxService::isValidDate($row['expense_date'] ?? null)) return false;
         if (ClosedBooks::isClosed($closedBefore, $row['expense_date'])) return false;
+        // An approval needs a known way it was paid (ExpenseGate::paymentMethodProblem). The strip posts no payment method, so a
+        // receipt with none (a supplier invoice emailed in, Fern Tree Gardens #617, 2026-12-02) was offered Approve and then failed
+        // with "Server error": it goes to the editor instead.
+        if (!class_exists('ExpenseGate', false)) require_once APP_ROOT . '/Modules/Expenses/Services/ExpenseGate.php';
+        if (ExpenseGate::paymentMethodProblem($row['payment_method'] ?? null) !== null) return false;
         $gst = (float)($row['gst_amount'] ?? 0); $pst = (float)($row['pst_amount'] ?? 0);
         if (ReceiptAmountRules::approvalError($total - $gst - $pst, $gst, $pst, $total) !== null) return false;
         return trim((string)($row['accounting_category'] ?? '')) !== '' || trim($vendorCategory) !== '';

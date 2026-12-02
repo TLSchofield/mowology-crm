@@ -52,13 +52,16 @@ try {
         require_once APP_ROOT . '/Modules/Settings/Services/FirstWeekMenu.php';
         if (FirstWeekService::isOn(getDB())) {
             $__fwFlat = [];
+            $__fwHeadOf = [];   // page key => the head it belongs to, so "More" can be read in groups (design pass 2026-12-02)
             foreach (mwIttaiNavBlocks($navItems, (array)$user, (string)$activePage, false) as $__fwB) {
-                foreach ($__fwB['items'] as $__fwI) $__fwFlat[] = $__fwI;
+                foreach ($__fwB['items'] as $__fwI) { $__fwFlat[] = $__fwI; $__fwHeadOf[(string)$__fwI['key']] = (string)$__fwB['name']; }
             }
             if (!function_exists('userHasPermission') || userHasPermission('expenses.view')) {
                 $__fwFlat[] = ['key' => 'receipts-review', 'label' => 'Receipts', 'icon' => 'camera', 'href' => '/crm/receipts-review_appstack.php'];
             }
             $__fwMenu = FirstWeekMenu::build($__fwFlat);
+            // The Receipts page is filed under Expenses (Penny's page), so the short menu's own Receipts row stays lit on it.
+            $__fwActive = (basename((string)($_SERVER['SCRIPT_NAME'] ?? '')) === 'receipts-review_appstack.php') ? 'receipts-review' : (string)$activePage;
             unset($__fwFlat, $__fwB, $__fwI);
         }
     }
@@ -140,13 +143,17 @@ if (!empty($itShell)):
         <?php if ($__fwMenu): ?>
             <li class="it-fw it-fw-flat"><ul class="it-fwl">
             <?php echo $__fwCard; ?>
-            <?php foreach ($__fwMenu['main'] as $__item): $__on = ($activePage === $__item['key']); ?>
+            <?php foreach ($__fwMenu['main'] as $__item): $__on = ($__fwActive === $__item['key']); ?>
                 <li><a class="it-pg" href="<?php echo $__h($__item['href']); ?>"<?php echo $__on ? ' aria-current="page"' : ''; ?>><span class="it-pl"><?php echo $__h($__item['label']); ?></span><?php if (!empty($__item['badge']) && (int)$__item['badge'] > 0): ?><span class="it-chip"><?php echo (int)$__item['badge']; ?></span><?php endif; ?></a></li>
             <?php endforeach; ?>
-            <?php if ($__fwMenu['more']): $__moreOpen = in_array($activePage, array_column($__fwMenu['more'], 'key'), true); ?>
+            <?php if ($__fwMenu['more']): $__moreOpen = in_array($__fwActive, array_column($__fwMenu['more'], 'key'), true); ?>
                 <li><details class="it-fw-more"<?php echo $__moreOpen ? ' open' : ''; ?>><summary class="it-pg"><span class="it-pl">More</span></summary>
                     <ul class="it-fwl it-fwl-more">
-                    <?php foreach ($__fwMenu['more'] as $__item): $__on = ($activePage === $__item['key']); ?>
+                    <?php $__fwLastHead = null; foreach ($__fwMenu['more'] as $__item): $__on = ($__fwActive === $__item['key']);
+                        $__fwH = (string)($__fwHeadOf[(string)$__item['key']] ?? '');
+                        if ($__fwH !== '' && $__fwH !== $__fwLastHead): $__fwLastHead = $__fwH; ?>
+                        <li class="it-fw-gh" aria-hidden="true"><?php echo $__h($__fwH); ?></li>
+                        <?php endif; ?>
                         <li><a class="it-pg" href="<?php echo $__h($__item['href']); ?>"<?php echo $__on ? ' aria-current="page"' : ''; ?>><span class="it-pl"><?php echo $__h($__item['label']); ?></span><?php if (!empty($__item['badge']) && (int)$__item['badge'] > 0): ?><span class="it-chip"><?php echo (int)$__item['badge']; ?></span><?php endif; ?></a></li>
                             <?php endforeach; ?>
                     </ul></details></li>
@@ -233,7 +240,7 @@ if (!empty($itShell)):
                 </a>
             </li>
             <?php endforeach; ?>
-            <?php if ($__fwMenu['more']): $__moreOpen = in_array($activePage, array_column($__fwMenu['more'], 'key'), true); ?>
+            <?php if ($__fwMenu['more']): $__moreOpen = in_array($__fwActive, array_column($__fwMenu['more'], 'key'), true); ?>
             <li class="sidebar-item mw-fw-more"><details<?php echo $__moreOpen ? ' open' : ''; ?>>
                 <summary class="sidebar-link"><i class="align-middle" data-feather="more-horizontal"></i> <span class="align-middle">More</span></summary>
                 <ul class="list-unstyled mw-fw-more-list">

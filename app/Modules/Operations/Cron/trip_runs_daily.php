@@ -59,7 +59,7 @@ $__finish = static function (string $status, string $summary, ?string $error = n
 };
 
 $__args = $__cli
-    ? array_values(array_slice($argv ?? [], 1))
+    ? array_values(array_filter(array_slice($argv ?? [], 1), static fn($a) => strncmp((string)$a, '--', 2) !== 0))   // the per-business fan-out passes --tenant=<key> first: options are not dates
     : array_values(array_filter([(string)($_GET['date'] ?? ''), (string)($_GET['to'] ?? '')]));
 $__from = $__args[0] ?? date('Y-m-d', strtotime('-1 day'));
 $__to = $__args[1] ?? $__from;
