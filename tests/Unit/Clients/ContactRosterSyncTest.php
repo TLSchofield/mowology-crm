@@ -43,6 +43,23 @@ final class ContactRosterSyncTest extends TestCase
         $this->db->exec("INSERT INTO job_plans (id, company_id, property_id) VALUES (600, 10, NULL)");
     }
 
+    public function testSiteIdIsNullWhenBusinessHasNoSitesRow(): void
+    {
+        // samtest had no sites row: clients.site_id = 1 broke fk_clients_site (1452) every night
+        $this->db->exec("CREATE TABLE sites (id INTEGER PRIMARY KEY)");
+        (new ContactRosterSync($this->db))->sync();
+        $this->assertSame(0, (int)$this->one("SELECT COUNT(*) FROM clients WHERE site_id IS NOT NULL"));
+        $this->assertGreaterThan(0, (int)$this->one("SELECT COUNT(*) FROM clients"));
+    }
+
+    public function testSiteIdStaysOneWhenSiteExists(): void
+    {
+        $this->db->exec("CREATE TABLE sites (id INTEGER PRIMARY KEY)");
+        $this->db->exec("INSERT INTO sites (id) VALUES (1)");
+        (new ContactRosterSync($this->db))->sync();
+        $this->assertSame(0, (int)$this->one("SELECT COUNT(*) FROM clients WHERE site_id IS NULL OR site_id <> 1"));
+    }
+
     public function testFillsEverythingMissing(): void
     {
         $n = (new ContactRosterSync($this->db))->sync();

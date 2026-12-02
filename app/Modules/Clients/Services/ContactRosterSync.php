@@ -32,12 +32,13 @@ class ContactRosterSync
     public function sync(): array
     {
         $name = $this->fullName();
+        $site = $this->siteId();
         $n = [];
         $n['org_clients'] = $this->exec("
             INSERT INTO clients (site_id, client_type, display_name, billing_address, billing_city, billing_province,
                                  billing_postal_code, billing_email, billing_phone, payment_terms, payment_method,
                                  lifecycle_stage, status, legacy_company_id)
-            SELECT 1, COALESCE(co.company_type, 'business'), co.company_name, co.billing_address, co.billing_city,
+            SELECT {$site}, COALESCE(co.company_type, 'business'), co.company_name, co.billing_address, co.billing_city,
                    co.billing_province, co.billing_postal_code, co.billing_email, co.billing_phone,
                    COALESCE(co.payment_terms, 'Net 30'), COALESCE(co.payment_method, 'invoice'),
                    COALESCE(co.lifecycle_stage, 'prospect'),
@@ -50,7 +51,7 @@ class ContactRosterSync
         $n['person_clients'] = $this->exec("
             INSERT INTO clients (site_id, client_type, display_name, billing_email, billing_phone, lifecycle_stage,
                                  status, legacy_contact_id)
-            SELECT 1, 'individual', {$name}, c.email,
+            SELECT {$site}, 'individual', {$name}, c.email,
                    COALESCE(NULLIF(c.mobile, ''), c.phone), COALESCE(c.lifecycle_stage, 'lead'),
                    CASE WHEN c.is_active = 1 THEN 'active' ELSE 'inactive' END, c.id
             FROM contacts c
@@ -128,6 +129,21 @@ class ContactRosterSync
             $added++;
         }
         return $added;
+    }
+
+    /**
+     * The site every client row belongs to: 1 as before, but clients.site_id has a foreign key to sites, and a business
+     * with no sites row (samtest, 2026-12-02) failed here daily with 1452. NULL is allowed by the column, so use it then.
+     * @return string literal for the SQL: '1' or 'NULL'
+     */
+    private function siteId(): string
+    {
+        try {
+            $has = $this->db->query("SELECT 1 FROM sites WHERE id = 1")->fetchColumn();
+            return $has ? '1' : 'NULL';
+        } catch (Throwable $e) {
+            return '1';   // no sites table (unit-test database): nothing to violate
+        }
     }
 
     private function exec(string $sql): int
