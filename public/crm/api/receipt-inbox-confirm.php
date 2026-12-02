@@ -73,6 +73,10 @@ try {
         exit;
     }
     echo json_encode($result);
+} catch (\InvalidArgumentException $e) {
+    // A rule the person can act on ("Choose how this was paid before it is approved."): say it, do not hide it as a server fault.
+    http_response_code(400);
+    echo json_encode(['ok' => false, 'message' => $e->getMessage()]);
 } catch (\Throwable $e) {
     error_log('[receipt-inbox-confirm] ' . $e->getMessage());
     http_response_code(500);

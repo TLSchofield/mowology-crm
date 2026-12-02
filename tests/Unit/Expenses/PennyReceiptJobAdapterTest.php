@@ -14,7 +14,7 @@ class PennyReceiptJobAdapterTest extends TestCase
         return $over + [
             'id' => 301, 'expense_date' => '2026-11-06', 'vendor_id' => 12, 'vendor_name' => 'Home Depot', 'vendor_name_raw' => 'HOME DEPOT #7054',
             'amount' => '100.00', 'gst_amount' => '5.00', 'pst_amount' => '7.00', 'total' => '112.00', 'accounting_category' => 'Materials',
-            'created_at' => '2026-11-07 09:10:00', 'receipt_media_id' => 88, 'sender_email' => 'orders@homedepot.ca',
+            'created_at' => '2026-11-07 09:10:00', 'receipt_media_id' => 88, 'sender_email' => 'orders@homedepot.ca', 'payment_method' => 'visa',
         ];
     }
 
@@ -48,6 +48,8 @@ class PennyReceiptJobAdapterTest extends TestCase
         $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['receipt_media_id' => null]), '', '2026-01-01'), 'nothing to look at');
         $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['expense_date' => '2025-12-30']), '', '2026-01-01'), 'a filed year is traced, not approved');
         $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['expense_date' => '']), '', '2026-01-01'), 'no date');
+        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['payment_method' => null]), '', '2026-01-01'), 'no way it was paid: the editor, not Approve');
+        $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['payment_method' => '']), '', '2026-01-01'), 'blank way it was paid');
         $this->assertFalse(PennyReceiptJobAdapter::proposes($this->row(['accounting_category' => '']), '', '2026-01-01'), 'no category anywhere');
         $this->assertTrue(PennyReceiptJobAdapter::proposes($this->row(['accounting_category' => '']), 'Fuel', '2026-01-01'));
         $this->assertTrue(PennyReceiptJobAdapter::proposes($this->row(['expense_date' => '2025-12-30']), '', null), 'a business with nothing closed approves an old receipt like any other');

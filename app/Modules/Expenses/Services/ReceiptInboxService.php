@@ -775,7 +775,7 @@ class ReceiptInboxService
     {
         $sql = "SELECT e.id, e.expense_date, e.vendor_id, e.vendor_name_raw, e.description,
                        e.amount, e.gst_amount, e.pst_amount, e.total, e.accounting_category,
-                       e.match_confidence, e.notes, e.created_at, e.receipt_media_id,
+                       e.match_confidence, e.notes, e.created_at, e.receipt_media_id, e.payment_method,
                        v.name AS vendor_name,
                        m.file_path AS receipt_path, m.mime_type AS receipt_mime,
                         rim.note AS inbox_note, rim.sender_email
