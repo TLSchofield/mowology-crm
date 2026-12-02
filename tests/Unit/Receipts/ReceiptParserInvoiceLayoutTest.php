@@ -122,7 +122,7 @@ final class ReceiptParserInvoiceLayoutTest extends TestCase
         $hydro = parseReceiptText("HYDRO\nDESCRIPTION QTY AMOUNT\nPower 1 40.00\nNet 30\nTOTAL 40.00");
         $this->assertNull($hydro['terms']);
         $this->assertNull(extractInvoiceTerms(['DESCRIPTION QTY RATE AMOUNT', 'Net 30']));
-        $this->assertSame('Net 30', extractInvoiceTerms(['DATE ACTIVITY QTY RATE AMOUNT', 'Net 30']));
+        $this->assertNull(extractInvoiceTerms(['DATE ACTIVITY QTY RATE AMOUNT', 'Net 30']));
     }
 
     public function testTaxLikeRowsAreNotItems(): void
@@ -131,5 +131,27 @@ final class ReceiptParserInvoiceLayoutTest extends TestCase
             '11/01/2026 Fuel surcharge 2.00', '11/01/2026 Environmental fee 1.00', '11/01/2026 Bottle deposit 0.10']);
         $this->assertCount(1, $rows);
         $this->assertCount(1, dropTaxLineItems([['name' => 'Carbon Tax', 'line_total' => '5.00'], ['name' => 'Taxidermy', 'line_total' => '9.00']]));
+    }
+
+    public function testRateHeaderIsNotTermsEvidence(): void
+    {
+        $this->assertNull(extractInvoiceTerms(['DATE ACTIVITY RATE AMOUNT', 'Net 30']));
+    }
+
+    public function testPhoneNumberIsNotAnAmount(): void
+    {
+        $rows = extractInvoiceActivityItems(['DATE ACTIVITY QTY AMOUNT', '11/01/2026 Call 604.555.1212', '11/02/2026 Repair 25.00']);
+        $this->assertCount(1, $rows);
+        $this->assertSame('Repair', $rows[0]['name']);
+    }
+
+    public function testRoundedUnitPriceWithinTolerance(): void
+    {
+        $rows = extractInvoiceActivityItems(['DATE ACTIVITY QTY RATE AMOUNT', '11/01/2026 2 Man Crew 6 16.67 100.00']);
+        $this->assertSame('2 Man Crew', $rows[0]['name']);
+        $this->assertEquals(6, $rows[0]['quantity']);
+        $this->assertEquals(16.67, $rows[0]['unit_price']);
+        $this->assertSame('100.00', $rows[0]['line_total']);
+        $this->assertSame([], extractInvoiceActivityItems(['DATE ACTIVITY QTY RATE AMOUNT', '11/01/2026 Crew 6 16.67 120.00']));
     }
 }

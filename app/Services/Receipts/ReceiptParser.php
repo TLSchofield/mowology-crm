@@ -1409,11 +1409,7 @@ function extractInvoiceTerms(array $lines): ?string
     $isInvoice = extractInvoiceNumber($lines) !== null;
     foreach ($lines as $rawLine) {
         $line = trim($rawLine);
-        if (preg_match('/^(?:INVOICE|BILL\s+TO)\s*:?$/i', $line)
-            || (preg_match('/\bDATE\b.*\bACTIVITY\b/i', $line) && preg_match('/\bAMOUNT\b/i', $line)
-                && preg_match('/\b(?:QTY|QUANTITY|RATE)\b/i', $line))) {
-            $isInvoice = true;
-        }
+        if (preg_match('/^(?:INVOICE|BILL\s+TO)\s*:?$/i', $line)) $isInvoice = true;
     }
     foreach ($lines as $rawLine) {
         $line = trim($rawLine);
@@ -1445,7 +1441,7 @@ function extractInvoiceActivityItems(array $lines, ?string $order = null): array
 {
     $items = [];
     $inTable = false;
-    $money = '(?:(?:CA|C|US)\$|\$)?\s*(\d+\.\d{2})';
+    $money = '(?:(?:CA|C|US)\$|\$)?\s*(?<![\w.])(\d+\.\d{2})';   // a standalone token, never the tail of 604.555.1212
     $datePart = '^(?:(\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4})\s+)?';
     $qtyPattern = '/' . $datePart . '(.+?)\s+(\d+(?:\.\d{1,2})?)\s+' . $money . '\s+' . $money . '\s*$/i';
     $simplePattern = '/' . $datePart . '(.+?)\s+' . $money . '\s*$/i';
@@ -1469,8 +1465,12 @@ function extractInvoiceActivityItems(array $lines, ?string $order = null): array
 
         // Qty and rate columns are read only when the header names both and qty x rate = amount.
         $m = null;
-        if ($hasQtyRate && preg_match($qtyPattern, $line, $q)
-            && abs((float)$q[3] * (float)$q[4] - (float)$q[5]) <= 0.01 + 0.000000001) {
+        if ($hasQtyRate && preg_match($qtyPattern, $line, $q)) {
+            // Printed unit prices are rounded, so allow half a cent per unit; a row that fails is not a purchase to guess at.
+            if (abs((float)$q[3] * (float)$q[4] - (float)$q[5]) > max(0.01, (float)$q[3] * 0.005) + 0.000000001) {
+                $skippedLast = true;
+                continue;
+            }
             $m = [1 => $q[1], 2 => $q[2], 3 => $q[3], 4 => $q[4], 5 => '', 6 => $q[5]];
         } elseif (preg_match($simplePattern, $line, $q)) {
             $m = [1 => $q[1], 2 => $q[2], 3 => '', 4 => '', 5 => '', 6 => $q[3]];
