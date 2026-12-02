@@ -27,7 +27,8 @@ require_once APP_ROOT . '/Services/Messaging/IdentityMail.php';
 function alertOwnerMailAllowed(): bool
 {
     $coreDir = (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 4) . '/app') . '/Core';
-    if (!is_file($coreDir . '/Tenant.php') || !is_file($coreDir . '/TenantMailPolicy.php')) return true;
+    if (!is_file($coreDir . '/Tenant.php')) return true;                 // isolated harness without app/Core: no tenants there
+    if (!is_file($coreDir . '/TenantMailPolicy.php')) return false;       // a tenant install missing the policy file: fail closed
     require_once $coreDir . '/Tenant.php';
     require_once $coreDir . '/TenantMailPolicy.php';
     try { return TenantMailPolicy::forCurrentBusiness(getDB())->ownerAutomationMailAllowed(); }
@@ -148,7 +149,7 @@ function sendWeatherEmailAlert(string $visitNumber, string $date, string $proper
         </div>
     ";
 
-    if (!alertOwnerMailAllowed()) return true;   // held for this business: nothing to retry
+    if (!alertOwnerMailAllowed()) return ['success' => true, 'held' => true];   // held for this business: nothing to retry (same array shape as sendEmail)
     return sendEmail($adminEmail, $subject, $htmlBody);
 }
 
@@ -326,7 +327,7 @@ function sendSaltEmailAlert(string $date, string $dayName, string $dateLabel, st
         </div>
     ";
 
-    if (!alertOwnerMailAllowed()) return true;   // held for this business: nothing to retry
+    if (!alertOwnerMailAllowed()) return ['success' => true, 'held' => true];   // held for this business: nothing to retry (same array shape as sendEmail)
     return sendEmail($adminEmail, $subject, $htmlBody);
 }
 
