@@ -233,6 +233,8 @@
 		73D386DC9743DEA2A4E1FA21 /* InvoiceSnapStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E53DED9FEEFF5638856A88B4 /* InvoiceSnapStore.swift */; };
 		911181BDBD093584C4065B5E /* InvoiceSnapSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C5DEE610E3CEF49D1B81B7C /* InvoiceSnapSender.swift */; };
 		EBB1AE1AAD395AC10EB77E31 /* InvoicePageThumb.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49D5F3E52648D02889B545AB /* InvoicePageThumb.swift */; };
+		3BC221967BF5035552E49DF1 /* SnapRecorderLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EEB60CA1816B23377B6EC30 /* SnapRecorderLogic.swift */; };
+		05CF01A98CEAA38B23E83564 /* SnapRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF5BB7AC020C88CE1EA86C0 /* SnapRecorder.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -464,6 +466,8 @@
 		E53DED9FEEFF5638856A88B4 /* InvoiceSnapStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceSnapStore.swift; sourceTree = "<group>"; };
 		0C5DEE610E3CEF49D1B81B7C /* InvoiceSnapSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoiceSnapSender.swift; sourceTree = "<group>"; };
 		49D5F3E52648D02889B545AB /* InvoicePageThumb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvoicePageThumb.swift; sourceTree = "<group>"; };
+		0EEB60CA1816B23377B6EC30 /* SnapRecorderLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapRecorderLogic.swift; sourceTree = "<group>"; };
+		4CF5BB7AC020C88CE1EA86C0 /* SnapRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapRecorder.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -492,6 +496,7 @@
 				241602C8236F958C5CC2C2D9 /* VisitWorkQueueLogic.swift */,
 				E53DED9FEEFF5638856A88B4 /* InvoiceSnapStore.swift */,
 				0C5DEE610E3CEF49D1B81B7C /* InvoiceSnapSender.swift */,
+				4CF5BB7AC020C88CE1EA86C0 /* SnapRecorder.swift */,
 			);
 			path = Offline;
 			sourceTree = "<group>";
@@ -807,6 +812,7 @@
 				3A0940C690E40A426E535953 /* MarkupEditorView.swift */,
 				EC39C8FF29F8634E0470F4CA /* BatchCameraView.swift */,
 				F20ED7D7CCD650C26AF73140 /* ReceiptSteadyGate.swift */,
+				0EEB60CA1816B23377B6EC30 /* SnapRecorderLogic.swift */,
 			);
 			path = Camera;
 			sourceTree = "<group>";
@@ -1208,6 +1214,8 @@
 				73D386DC9743DEA2A4E1FA21 /* InvoiceSnapStore.swift in Sources */,
 				911181BDBD093584C4065B5E /* InvoiceSnapSender.swift in Sources */,
 				EBB1AE1AAD395AC10EB77E31 /* InvoicePageThumb.swift in Sources */,
+				3BC221967BF5035552E49DF1 /* SnapRecorderLogic.swift in Sources */,
+				05CF01A98CEAA38B23E83564 /* SnapRecorder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
