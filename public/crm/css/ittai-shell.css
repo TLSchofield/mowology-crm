@@ -881,3 +881,24 @@ body.it-shell.it-shell .it-fw-card .it-fwc-box.it-card-fade-in { animation: it-c
 /* Edit Expense (and the other expense form sections): every label sits ABOVE its field. The date button and the payment select are
    inline-level, so their labels ran in line with them while Vendor's, on a block input, sat above (Tim, 2026-12-02). */
 body.it-shell.it-shell .mw-expense-form-section .form-label { display: block; margin-bottom: 4px; }
+
+/* Receipts from email, pending review (Tim, 2026-12-02: "columns are not aligned", "values right aligned, text left aligned", "category is not
+   styled correctly"). The row was a wrapping flex, so its columns moved with the width of each row's flag chip and buttons. It is now a grid with
+   fixed column tracks (receipt | fields | actions) and the fields grid has fixed numeric tracks, so Vendor, Date, Total, GST, PST and Category
+   start at the same x on every row. Every control is one height; numbers sit right-aligned with their labels, text left. */
+body.it-shell.it-shell .mw-ri-row { display: grid; grid-template-columns: 210px minmax(0, 1fr) 400px; align-items: end; gap: .5rem 1rem; }
+body.it-shell.it-shell .mw-ri-receipt { min-width: 0; align-self: start; text-align: left; overflow-wrap: anywhere; }
+body.it-shell.it-shell .mw-ri-fields { grid-template-columns: minmax(150px, 1.8fr) 138px 104px 92px 92px minmax(150px, 1.4fr); min-width: 0; }
+body.it-shell.it-shell .mw-ri-fields label { min-width: 0; }
+body.it-shell.it-shell .mw-ri-fields label:nth-child(3), body.it-shell.it-shell .mw-ri-fields label:nth-child(4), body.it-shell.it-shell .mw-ri-fields label:nth-child(5) { text-align: right; }
+body.it-shell.it-shell .mw-ri-fields .form-control, body.it-shell.it-shell .mw-ri-fields .form-select, body.it-shell.it-shell .mw-ri-fields .mw-datepicker-trigger {
+    box-sizing: border-box; height: 34px; min-height: 34px; font-size: .85rem; line-height: 1.2; padding-top: 0; padding-bottom: 0; }
+body.it-shell.it-shell .mw-ri-fields input.mw-ri-total, body.it-shell.it-shell .mw-ri-fields input.mw-ri-gst, body.it-shell.it-shell .mw-ri-fields input.mw-ri-pst { text-align: right; }
+body.it-shell.it-shell .mw-ri-fields .form-select { width: 100%; padding-left: .6rem; padding-right: 1.9rem; border: 1px solid #ced4da; border-radius: .375rem; background-color: #fff; color: var(--it-text, #131D17); }
+body.it-shell.it-shell .mw-ri-actions { flex-wrap: nowrap; justify-content: flex-end; align-items: flex-end; }
+body.it-shell.it-shell .mw-ri-actions .btn { height: 34px; white-space: nowrap; }
+@media (max-width: 1280px) {
+    body.it-shell.it-shell .mw-ri-row { grid-template-columns: 1fr; }
+    body.it-shell.it-shell .mw-ri-actions { justify-content: flex-start; flex-wrap: wrap; }
+}
+@media (max-width: 768px) { body.it-shell.it-shell .mw-ri-fields { grid-template-columns: 1fr 1fr; } }
