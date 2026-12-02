@@ -579,6 +579,7 @@ function handleGet(PDO $db): void
                jp.plan_number AS job_plan_number,
                jp.service_type AS job_service_type,
                p.address AS job_address,
+               p.property_name AS job_property_name,
                CONCAT(c.first_name, ' ', c.last_name) AS job_contact_name
         FROM expenses e
         LEFT JOIN vendors v ON v.id = e.vendor_id

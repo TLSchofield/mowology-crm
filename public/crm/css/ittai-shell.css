@@ -902,3 +902,8 @@ body.it-shell.it-shell .mw-ri-actions .btn { height: 34px; white-space: nowrap; 
     body.it-shell.it-shell .mw-ri-actions { justify-content: flex-start; flex-wrap: wrap; }
 }
 @media (max-width: 768px) { body.it-shell.it-shell .mw-ri-fields { grid-template-columns: 1fr 1fr; } }
+
+/* The job the receipt is linked to (Edit Expense): a quiet chip that wraps inside the column, never a bright bar that runs off the page
+   (Tim, 2026-12-02: "the bright green plan attachment runs off the page and looks noisy"). */
+body.it-shell.it-shell .mw-job-chip { display: inline-block; max-width: calc(100% - 22px); padding: 2px 8px; border: var(--it-stroke-hairline) solid var(--it-line); border-radius: 6px;
+    background: var(--it-surface); color: var(--it-text); font-size: .8rem; font-weight: 500; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
