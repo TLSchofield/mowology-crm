@@ -556,6 +556,8 @@
                 else closeCards();
                 follow();
             }
+            // The card was imported above without data-placed: place it after layout, not at the fallback spot.
+            measureFw(); requestAnimationFrame(measureFw);
             seatKan();
             measureLive();
             placeKanLink();
