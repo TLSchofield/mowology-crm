@@ -52,6 +52,7 @@ if ($expenseId <= 0) {
     exit;
 }
 
+if (!class_exists('ApiResponse', false)) require_once APP_ROOT . '/Core/ApiResponse.php';
 $service = new ReceiptInboxService(getDB());
 
 try {
@@ -73,12 +74,11 @@ try {
         exit;
     }
     echo json_encode($result);
-} catch (\InvalidArgumentException $e) {
-    // A rule the person can act on ("Choose how this was paid before it is approved."): say it, do not hide it as a server fault.
-    http_response_code(400);
-    echo json_encode(['ok' => false, 'message' => $e->getMessage()]);
 } catch (\Throwable $e) {
     error_log('[receipt-inbox-confirm] ' . $e->getMessage());
-    http_response_code(500);
-    echo json_encode(['ok' => false, 'message' => 'Server error']);
+    // A rule the person can act on ("Choose how this was paid before it is approved.") is said, not hidden as a server fault;
+    // anything else stays "Server error" (the shared ApiResponse rules decide what is safe to show).
+    $userRule = $e instanceof \InvalidArgumentException && ApiResponse::isSafe($e);
+    http_response_code($userRule ? 400 : 500);
+    echo json_encode(['ok' => false, 'message' => $userRule ? ApiResponse::message($e, 'receipt-inbox-confirm') : 'Server error']);
 }
