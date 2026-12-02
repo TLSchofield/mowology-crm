@@ -31,8 +31,7 @@ final class TenantFanOutCronsTest extends TestCase
     public function testSeoRecommendationsSkipsQuietlyWithoutSearchConsole(): void
     {
         $src = $this->src('app/Modules/Marketing/Cron/seo_recommendations.php');
-        $this->assertStringContainsString('SELECT COUNT(*) FROM gsc_properties', $src);
-        $this->assertStringContainsString('No Search Console connected for this business', $src);
+        $this->assertStringContainsString("'skipped: no Search Console data'", $src);
         $this->assertMatchesRegularExpression("/recordCronRun\('seo_recommendations', 'success', \\\$skipMsg/", $src);
     }
 }
