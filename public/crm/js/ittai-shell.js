@@ -269,37 +269,20 @@
             var outer = strip.closest('.it-job-outer');
             if (outer && window.scrollY < 10) {
                 if (isFw) {
-                    // First-week short menu: the head's card sits at the very top of the list, and the strip can only rise
-                    // 16 px (the top bar is above it). Work out the one height both can share and set both at once:
-                    // the card is pushed down by padding (it does not collapse into its neighbours' margins) and the strip
-                    // is moved up or down to it, so the line always runs level from the card to the decision (Tim, 2026-11-21).
+                    // First-week short menu: the card has ONE fixed place (ittai-shell.css, .it-fw-card padding-top; Tim,
+                    // 2026-12-02: it must not jump when content changes). The strip moves to the card, never the card to the
+                    // strip: down as far as needed, up only by the 16 px the top bar allows. A rail still lower than the
+                    // card (very long text) is joined by the line's step below, and the card stays where it is.
                     var curO = parseFloat(outer.style.marginTop || '0') || 0;
-                    var curP = parseFloat(fwLi.style.paddingTop || '0') || 0;
-                    var C0 = cr.top + cr.height / 2 - curP, R0 = midY() - curO;
-                    var T = Math.max(C0, R0 - 16);
-                    var wantO = Math.round(T - R0), wantP = Math.max(0, Math.round(T - C0));
+                    var wantO = Math.max(-16, Math.round(curO + (cr.top + cr.height / 2) - midY()));
                     if (Math.abs(wantO - curO) > 1) outer.style.marginTop = wantO + 'px';
-                    if (Math.abs(wantP - curP) > 1) { fwLi.style.paddingTop = wantP + 'px'; measureFw(); }
-                    cr = card.getBoundingClientRect(); rr = rail.getBoundingClientRect();
+                    rr = rail.getBoundingClientRect();
                 } else {
                 var cur = parseFloat(outer.style.marginTop || '0') || 0;
                 var want = Math.max(-16, Math.round(cur + (cr.top + cr.height / 2) - midY()));
                 if (Math.abs(want - cur) > 1) { outer.style.marginTop = want + 'px'; rr = rail.getBoundingClientRect(); }
                 }
-                // Full menu: when the card is still higher than the rail, the card goes down to it (its spacer gets a top margin).
-                var spc = spaces[strip.getAttribute('data-head')];
-                var grp = groups.filter(function (x) { return x.getAttribute('data-head') === strip.getAttribute('data-head'); })[0];
-                if (!isFw && spc && grp && !spc.hidden) {
-                    var drop = midY() - (cr.top + cr.height / 2);
-                    var cm = parseFloat(spc.style.marginTop || '0') || 0;
-                    var atTop = (parseFloat(outer.style.marginTop || '0') || 0) <= -15;
-                    if ((atTop && drop > 1) || (drop < -1 && cm > 0)) {
-                        spc.style.transition = 'none';
-                        spc.style.marginTop = Math.max(0, Math.round(cm + drop)) + 'px';
-                        placeCard(grp);
-                        cr = card.getBoundingClientRect();
-                    }
-                }
+                // Full menu: the card stays on its head's row (it is never dropped to the strip); the strip moved to it above.
             }
             var tr = rr;   /* the rail's own middle is the line */
             var cy = cr.top + cr.height / 2, ry = midY(), x0 = cr.right + 16;
@@ -573,6 +556,8 @@
                 else closeCards();
                 follow();
             }
+            // The card was imported above without data-placed: place it after layout, not at the fallback spot.
+            measureFw(); requestAnimationFrame(measureFw);
             seatKan();
             measureLive();
             placeKanLink();
@@ -634,7 +619,7 @@
         li.style.height = card.offsetHeight + 'px';
         var l = li.getBoundingClientRect();
         card.style.setProperty('--fw-l', Math.round(spine - 86) + 'px');
-        card.style.top = Math.round(l.top + (parseFloat(li.style.paddingTop || '0') || 0)) + 'px';
+        card.style.top = Math.round(l.top + (parseFloat(getComputedStyle(li).paddingTop) || 0)) + 'px';   /* the one fixed place: the CSS padding, never a measure of the page */
         li.setAttribute('data-placed', '1');
         if (!li.hasAttribute('data-ready')) requestAnimationFrame(function () { requestAnimationFrame(function () { li.setAttribute('data-ready', '1'); }); });
         if (!pg) return;
