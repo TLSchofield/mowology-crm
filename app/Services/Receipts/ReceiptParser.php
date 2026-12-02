@@ -1405,19 +1405,20 @@ function extractInvoiceNumber(array $lines): ?string
 /** Payment terms printed as "TERMS Due on receipt" or on a line of their own ("Net 30"). Pure. */
 function extractInvoiceTerms(array $lines): ?string
 {
+    $known = '/^(?:Due\s+(?:on|upon)\s+\S.*|Net\s*\d{1,3}(?:\s*days?)?|\d{1,3}\s*days?|Cash\s+on\s+delivery|C\.?O\.?D\.?|Prepaid)$/i';
     $isInvoice = extractInvoiceNumber($lines) !== null;
     foreach ($lines as $rawLine) {
         $line = trim($rawLine);
         if (preg_match('/^(?:INVOICE|BILL\s+TO)\s*:?$/i', $line)
-            || (preg_match('/\b(?:ACTIVITY|DESCRIPTION)\b/i', $line) && preg_match('/\bAMOUNT\b/i', $line)
+            || (preg_match('/\bDATE\b.*\bACTIVITY\b/i', $line) && preg_match('/\bAMOUNT\b/i', $line)
                 && preg_match('/\b(?:QTY|QUANTITY|RATE)\b/i', $line))) {
             $isInvoice = true;
         }
     }
     foreach ($lines as $rawLine) {
         $line = trim($rawLine);
-        if (preg_match('/^TERMS\s*[:\-]?\s*(\S.*)$/i', $line, $m)) return trim($m[1]);
-        if ($isInvoice && preg_match('/^(?:Due\s+(?:on|upon)\s+receipt|Net\s*\d{1,3})$/i', $line, $m)) return $m[0];
+        if (preg_match('/^TERMS\s*[:\-]?\s*(\S.*)$/i', $line, $m) && preg_match($known, trim($m[1]))) return trim($m[1]);
+        if ($isInvoice && preg_match($known, $line, $m)) return $m[0];
     }
     return null;
 }
@@ -1448,7 +1449,7 @@ function extractInvoiceActivityItems(array $lines, ?string $order = null): array
     $datePart = '^(?:(\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4})\s+)?';
     $qtyPattern = '/' . $datePart . '(.+?)\s+(\d+(?:\.\d{1,2})?)\s+' . $money . '\s+' . $money . '\s*$/i';
     $simplePattern = '/' . $datePart . '(.+?)\s+' . $money . '\s*$/i';
-    $skipRow = '/^(?:balance|previous\s+balance|prior\s+balance|payments?|credit|discount|deposit)\b/i';
+    $skipRow = '/^(?:balance|previous\s+balance|prior\s+balance|payments?|credit|discount|deposit)\b|\b(?:tax|gst|pst|hst|levy|surcharge|deposit|environmental)\b/i';
     $hasQtyRate = false;
     $skippedLast = false;
 
@@ -1662,6 +1663,7 @@ function dropTaxLineItems(array $items): array
 {
     return array_values(array_filter($items, fn($it) => !empty($it['is_bottle_deposit'])
         || !empty($it['is_deposit_adjustment']) || (!isTaxOrSummaryLabel((string)($it['name'] ?? ''))
+        && !preg_match('/\btax\s*:?$/i', trim((string)($it['name'] ?? '')))
         && !isTaxOrSummaryLabel((string)($it['ocr_name'] ?? ''))
         && !isColumnHeading((string)(($it['name'] ?? '') !== '' ? $it['name'] : ($it['ocr_name'] ?? ''))))));
 }

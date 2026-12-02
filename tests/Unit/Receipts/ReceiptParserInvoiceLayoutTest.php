@@ -114,4 +114,22 @@ final class ReceiptParserInvoiceLayoutTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame('Mulch 2 400.00', $rows[0]['name']);
     }
+
+    public function testTermsMustBeKnownPhraseWithInvoiceEvidence(): void
+    {
+        $this->assertNull(parseReceiptText("ACME\nITEM 5.00\nTERMS AND CONDITIONS APPLY\nTOTAL 5.00")['terms']);
+        $this->assertSame('Net 30', extractInvoiceTerms(['TERMS: Net 30']));
+        $hydro = parseReceiptText("HYDRO\nDESCRIPTION QTY AMOUNT\nPower 1 40.00\nNet 30\nTOTAL 40.00");
+        $this->assertNull($hydro['terms']);
+        $this->assertNull(extractInvoiceTerms(['DESCRIPTION QTY RATE AMOUNT', 'Net 30']));
+        $this->assertSame('Net 30', extractInvoiceTerms(['DATE ACTIVITY QTY RATE AMOUNT', 'Net 30']));
+    }
+
+    public function testTaxLikeRowsAreNotItems(): void
+    {
+        $rows = extractInvoiceActivityItems(['DATE ACTIVITY QTY RATE AMOUNT', '11/01/2026 Repair 25.00', '11/01/2026 Carbon Tax 5.00',
+            '11/01/2026 Fuel surcharge 2.00', '11/01/2026 Environmental fee 1.00', '11/01/2026 Bottle deposit 0.10']);
+        $this->assertCount(1, $rows);
+        $this->assertCount(1, dropTaxLineItems([['name' => 'Carbon Tax', 'line_total' => '5.00'], ['name' => 'Taxidermy', 'line_total' => '9.00']]));
+    }
 }
