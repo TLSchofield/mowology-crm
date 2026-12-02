@@ -38,6 +38,12 @@ final class ReceiptCameraModel: ObservableObject {
     private var focusSettled = false
     private var closed = false
     private var gotFrame = false
+    // Snap recorder (numbers only, shadow): see SnapRecorderLogic.swift. Read-only on everything above.
+    private var openedAt: TimeInterval?
+    private var lastKeptAt: TimeInterval?
+    private var snapIds: [String] = []
+    private var shotStartedAt: TimeInterval?
+    private var shotHint = "none"
     /// While the "Discard?" question is up, nothing shoots behind it.
     var paused = false
 
@@ -47,6 +53,7 @@ final class ReceiptCameraModel: ObservableObject {
 
     func start() async {
         camera.flash = .off   // the light is already on; a flash on top only adds glare
+        if openedAt == nil { openedAt = CACurrentMediaTime() }
         camera.receiptFrames = { [weak self] buffer, settled in
             let found = Self.findOutline(buffer)
             let size = CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
@@ -126,6 +133,8 @@ final class ReceiptCameraModel: ObservableObject {
     func shoot(auto: Bool) {
         guard canShoot else { return }
         isChecking = true
+        shotStartedAt = CACurrentMediaTime()
+        shotHint = Self.hintWord(verdict.hint)
         let shotOutline = outline
         let measured = String(format: "rot %.3f acc %.3f angle %.0f", rotationRate, acceleration, camera.receiptCaptureAngle())
         camera.capturePhoto(location: nil, matchPreview: true) { [weak self] data in
@@ -164,6 +173,7 @@ final class ReceiptCameraModel: ObservableObject {
         }
         if let best = bestTry {
             taken.append(best.image)
+            recordSnap(auto: auto, outlineFound: shotOutline != nil, sharpness: best.sharpness)
             showSaved(best.image)
         }
         bestTry = nil
@@ -175,6 +185,45 @@ final class ReceiptCameraModel: ObservableObject {
             verdict.shutterUnlocked = false
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    /// One number-only record per kept shot. Runs after the shot is judged, never before it; nothing here can fail the snap.
+    private func recordSnap(auto: Bool, outlineFound: Bool, sharpness: Double) {
+        let now = CACurrentMediaTime()
+        let snapId = UUID().uuidString
+        snapIds.append(snapId)
+        let shotAt = shotStartedAt ?? now
+        let sincePrev = lastKeptAt.map { Int((shotAt - $0) * 1000) }
+        let record = SnapRecordBuilder.snap(
+            snapId: snapId, at: Date(),
+            openToShotMs: Int(((shotAt - (openedAt ?? shotAt)) * 1000).rounded()),
+            auto: auto, retakeWithin10s: lastKeptAt.map { shotAt - $0 < 10 } ?? false,
+            blurRetakes: retakes, outlineFound: outlineFound, lightOn: lightOn,
+            sharpness: Int(min(max(sharpness, 0), 99999)), hint: shotHint,
+            shotIndex: taken.count, sincePrevShotMs: sincePrev)
+        lastKeptAt = shotAt
+        SnapRecorder.shared.record(record)
+    }
+
+    /// Snap ids of everything `allPhotos()` returns, in the same order (nil for a shot still being retaken).
+    func allSnapIds() -> [String?] {
+        snapIds.map { Optional($0) } + (bestTry == nil ? [] : [nil])
+    }
+
+    /// The person discarded everything taken in this session.
+    func recordDiscardedAll() {
+        for id in snapIds { SnapRecorder.shared.recordOutcome(snapId: id, "deleted") }
+        snapIds = []
+    }
+
+    private nonisolated static func hintWord(_ hint: ReceiptCameraHint) -> String {
+        switch hint {
+        case .holdStill: return "hold_still"
+        case .focusing: return "focusing"
+        case .findingReceipt: return "finding_receipt"
+        case .moveCloser: return "move_closer"
+        case .moveToNext: return "move_to_next"
+        }
     }
 
     /// Freezes the kept photo over the preview for a beat. The live view going straight back to "ready" read as no shot taken.
@@ -245,9 +294,13 @@ struct ReceiptCameraView: View {
         .confirmationDialog("Discard \(model.photoCount) \(model.photoCount == 1 ? "receipt" : "receipts")?",
                             isPresented: $confirmDiscard, titleVisibility: .visible) {
             Button("Save \(model.photoCount == 1 ? "it" : "them") and close") {
-                Task { onCapture(await model.allPhotosWhenSettled()) }
+                Task {
+                    let photos = await model.allPhotosWhenSettled()
+                    SnapRecorder.shared.stageCameraIds(model.allSnapIds())
+                    onCapture(photos)
+                }
             }
-            Button("Discard", role: .destructive) { onCancel() }
+            Button("Discard", role: .destructive) { model.recordDiscardedAll(); onCancel() }
             Button("Keep shooting", role: .cancel) {}
         }
     }
@@ -368,7 +421,11 @@ struct ReceiptCameraView: View {
 
             Spacer()
 
-            Button { onCapture(model.allPhotos()) } label: {
+            Button {
+                let photos = model.allPhotos()
+                SnapRecorder.shared.stageCameraIds(model.allSnapIds())
+                onCapture(photos)
+            } label: {
                 Text("Done").font(.headline).foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(Color.MW.green, in: Capsule())

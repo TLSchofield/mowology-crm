@@ -564,11 +564,35 @@ final class ReceiptsViewModel: ObservableObject {
         try await apiClient.request(.expenseSave, body: expenseBody(d), faultsAreTransient: faultsAreTransient)
     }
 
+    /// Snap recorder (numbers only): what became of each field the reader filled in. Verdicts only, never the values.
+    private func recordSnapFiled(_ d: ExpenseDraft) {
+        let read = d.ocrParsed ?? intakeResponse?.parsed
+        let items = d.lineItems ?? read?.lineItems ?? []
+        let readItems = read?.lineItems ?? []
+        let finalCount = items.filter { !$0.removed }.count
+        let itemsSame = readItems.count == finalCount && !items.contains { $0.removed || $0.manual }
+        func money(_ s: String?) -> Double? { ReceiptNumber.parse(s) }
+        let fields: [String: String] = [
+            "total": SnapReaderField.classify(readHadValue: money(read?.total) != nil,
+                                              same: SnapReaderField.sameMoney(money(read?.total), d.total)),
+            "tax": SnapReaderField.classify(readHadValue: money(read?.gst) != nil,
+                                            same: SnapReaderField.sameMoney(money(read?.gst), d.gst)),
+            "date": SnapReaderField.classify(readHadValue: !(read?.date ?? "").isEmpty,
+                                             same: SnapReaderField.sameText(read?.date, d.date)),
+            "vendor": SnapReaderField.classify(readHadValue: !(read?.vendorHint ?? "").isEmpty,
+                                               same: SnapReaderField.sameText(read?.vendorHint, d.vendorName)),
+            "line_count": SnapReaderField.classify(readHadValue: !readItems.isEmpty, same: itemsSame),
+        ]
+        SnapRecorder.shared.recordFiled(queueId: activeQueueId, engine: intakeResponse?.ocrSource ?? read?.lineItemsSource,
+                                        version: nil, fields: fields)
+    }
+
     func saveExpense(_ d: ExpenseDraft) async -> ExpenseSaveResponse? {
         isSaving   = true
         saveError  = nil
         do {
             let response = try await postExpense(d)
+            if response.success { recordSnapFiled(d) }
             if let id = activeQueueId { ReceiptQueue.shared.finish(id); activeQueueId = nil }
             await loadExpenses()
             isSaving = false

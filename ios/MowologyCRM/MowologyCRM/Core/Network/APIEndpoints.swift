@@ -102,6 +102,9 @@ enum APIEndpoint {
     /// POST /crm/api/app-vitals.php — crash/hang/speed reports batch (VitalsUploader).
     case appVitals
 
+    /// POST /api/snaps/submit.php — snap recorder, numbers only (SnapRecorder).
+    case snapsSubmit
+
     /// POST /crm/api/pow-actions.php — PoW visit lifecycle (start/end/notes).
     case powActions
 
@@ -435,6 +438,9 @@ enum APIEndpoint {
 
         case .appVitals:
             return Server.url("/crm/api/app-vitals.php")
+
+        case .snapsSubmit:
+            return Server.url("/api/snaps/submit.php")
 
         case .powActions:
             return Server.url("/crm/api/pow-actions.php")
@@ -811,6 +817,7 @@ enum APIEndpoint {
              .recommendationRecipients,
              .recommendationAskSend,
              .appVitals,
+             .snapsSubmit,
              .powActions,
              .powGpsSync,
              .scheduleJobs,
@@ -984,6 +991,7 @@ enum APIEndpoint {
 
         case .quizAction,
              .appVitals,
+             .snapsSubmit,
              .recommendationCreate,
              .recommendationAskSend,
              .scheduleJobPhoto,

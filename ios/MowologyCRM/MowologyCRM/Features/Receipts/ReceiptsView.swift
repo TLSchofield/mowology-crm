@@ -232,6 +232,7 @@ struct ReceiptsView: View {
                         showReview = false
                     },
                     onDiscard: {
+                        SnapRecorder.shared.recordDeleted(queueId: reviewQueueId)
                         if let id = reviewQueueId { ReceiptQueue.shared.finish(id) }
                         reviewQueueId = nil
                         viewModel.activeQueueId = nil
@@ -270,6 +271,7 @@ struct ReceiptsView: View {
         // The capture hint: a blurry, skewed or distant receipt photo reads badly on the server.
         .alert(ReceiptPhotoPrep.hintText, isPresented: $showWeakCaptureHint) {
             Button(nextPages.isEmpty ? "Retake" : "Discard") {
+                SnapRecorder.shared.recordDeleted(queueId: weakCaptureId)
                 if let id = weakCaptureId { ReceiptQueue.shared.finish(id) }
                 clearWeakCapture()
                 impact.impactOccurred()
@@ -375,6 +377,7 @@ struct ReceiptsView: View {
         if retakePending, let old = reviewQueueId { ReceiptQueue.shared.finish(old); reviewQueueId = nil; viewModel.activeQueueId = nil }
         retakePending = false
         let asLabel = labelMode   // fixed now: another snap may change labelMode before this uploads
+        let snapIds = SnapRecorder.shared.takeStagedCameraIds()   // numbers-only recorder; nil/empty from any other camera
         isPreparingCapture = true
         captureFixTask = Task { @MainActor in await Self.captureFix() }   // from the shot, alongside the rest
         Task {
@@ -394,7 +397,17 @@ struct ReceiptsView: View {
                 return
             }
             // In front of any pages still waiting from a scan that a retake interrupted.
-            nextPages = usable.map { CapturedPage(data: $0.0, prep: $0.1, queueId: asLabel ? nil : viewModel.reservePhoto($0.0), asLabel: asLabel) } + nextPages
+            // The recorder's snap id rides on the photo by position in `done` (empty photos were dropped from `usable`).
+            var pages: [CapturedPage] = []
+            for (index, item) in done.enumerated() where !item.0.isEmpty {
+                let queueId = asLabel ? nil : viewModel.reservePhoto(item.0)
+                if !asLabel, let queueId, index < snapIds.count, let snap = snapIds[index] {
+                    SnapRecorder.shared.bind(queueId: queueId, snapId: snap)
+                    SnapRecorder.shared.recordOutcome(snapId: snap, "kept")
+                }
+                pages.append(CapturedPage(data: item.0, prep: item.1, queueId: queueId, asLabel: asLabel))
+            }
+            nextPages = pages + nextPages
             await processNextPage()
         }
     }
