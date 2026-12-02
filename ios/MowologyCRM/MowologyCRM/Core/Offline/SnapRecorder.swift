@@ -47,15 +47,27 @@ final class SnapRecorder {
 
     // MARK: - Recording (all cheap; none can throw into the caller)
 
-    /// A new shot: kept for now, open until its outcome is known.
+    /// Read the queue file off the shutter's path's critical moment: the camera calls this before building a record so the
+    /// cost is measured (recorder_overhead_ms) rather than hidden.
+    func warm() { loadIfNeeded() }
+
+    /// A new shot: the row goes out at once, late facts follow as updates.
     func begin(_ record: SnapRecord) {
         loadIfNeeded()
-        guard queue.begin(record) else { return }
+        guard queue.addRow(record) else { return }
         persist()
+        scheduleFlush()
+    }
+
+    private func add(_ u: SnapUpdate) {
+        loadIfNeeded()
+        guard queue.addUpdate(u) else { return }
+        persist()
+        scheduleFlush()
     }
 
     /// The person re-shot within 10 s: the earlier snap was probably bad.
-    func markRetaken(recordId: String) { change(recordId, outcome: "retaken_10s", close: false) }
+    func markRetaken(recordId: String) { add(.make(recordId: recordId, at: Date(), outcome: "retaken_10s")) }
 
     /// The camera closes with these photos, in order. The receipts screen binds them to queue ids a moment later.
     func stageCameraIds(_ ids: [String?]) { stagedCameraIds = ids }
@@ -67,38 +79,25 @@ final class SnapRecorder {
 
     func bind(queueId: String, recordId: String) {
         loadIfNeeded()
-        queue.link(queueId: queueId, recordId: recordId)
+        queue.link(queueId: queueId, recordId: recordId, atMs: Int64(Date().timeIntervalSince1970 * 1000))
         persist()
     }
 
-    /// Thrown away in the camera session (never reached the receipts screen).
-    func recordDeleted(recordId: String) { change(recordId, outcome: "deleted", close: true) }
+    /// Thrown away in the camera session (never reached the receipts screen). The iPhone has no Undo window to wait for.
+    func recordDeleted(recordId: String) { add(.make(recordId: recordId, at: Date(), outcome: "deleted")) }
 
     /// The person threw this one away on the receipts screen.
     func recordDeleted(queueId: String?) {
         loadIfNeeded()
         guard let queueId, let id = queue.takeLink(queueId: queueId) else { return }
-        change(id, outcome: "deleted", close: true)
+        add(.make(recordId: id, at: Date(), outcome: "deleted"))
     }
 
-    /// Filed: outcome and what became of each field the reader gave, in the one record, complete.
+    /// Filed: outcome and what became of each field the reader gave.
     func recordFiled(queueId: String?, engine: String?, version: String?, fields: [String: String]) {
         loadIfNeeded()
         guard let queueId, let id = queue.takeLink(queueId: queueId) else { return }
-        queue.update(id) { r in
-            r.outcome = "filed"
-            SnapRecordBuilder.setReader(&r, engine: engine, version: version, fields: fields)
-        }
-        queue.close(id)
-        persist()
-        scheduleFlush()
-    }
-
-    private func change(_ id: String, outcome: String, close: Bool) {
-        loadIfNeeded()
-        queue.update(id) { $0.outcome = outcome }
-        if close { queue.close(id); scheduleFlush() }
-        persist()
+        add(.make(recordId: id, at: Date(), outcome: "filed", engine: engine, version: version, fields: fields))
     }
 
     // MARK: - Sign-out
@@ -125,15 +124,14 @@ final class SnapRecorder {
     }
 
     private struct Answer: Decodable {
-        struct Result: Decodable { let recordId: String?; let status: String
-            enum CodingKeys: String, CodingKey { case recordId = "record_id", status } }
+        struct Result: Decodable { let status: String; let error: String? }
         let success: Bool?
         let results: [Result]?
     }
 
     func flush() async {
         loadIfNeeded()
-        queue.closeStale(now: Date())
+        queue.prune(now: Date())
         // Battery saver: recording is a few bytes, sending can wait.
         guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         guard !flushing, let client, client.isSignedIn else { return }
@@ -142,23 +140,21 @@ final class SnapRecorder {
         flushing = true
         defer {
             flushing = false
-            // More waiting (a batch is 50), or backing off: come back by ourselves.
-            if queue.readyCount > 0 { scheduleFlush(after: max(5, (queue.retryAfter?.timeIntervalSinceNow ?? 0) + 1)) }
+            // More waiting (a batch is 50), or backing off, or an update waiting for its row: come back by ourselves.
+            if let wait = queue.waitSeconds(now: Date()) { scheduleFlush(after: max(5, wait + 1)) }
         }
-        let ids = batch.map(\.recordId)
         do {
             // A 401 here must not sign the person out: this is a background measurement, not the session.
             let answer: Answer = try await client.request(.snapsSubmit, body: ["records": batch.map(\.wire)],
                                                           faultsAreTransient: true, signsOutOn401: false)
             guard answer.success == true, let results = answer.results else {
-                queue.refused(ids, now: Date()); persist(); return
+                queue.refused(batch, now: Date()); persist(); return
             }
-            queue.sent(results.filter { $0.status == "stored" || $0.status == "duplicate" }.compactMap(\.recordId))
-            queue.rejected(results.filter { $0.status == "rejected" }.compactMap(\.recordId))
-            // rate_limited, or an id the answer left out: kept, sent again later.
-            if results.contains(where: { $0.status == "rate_limited" }) { queue.failed(now: Date()) }
+            // Answers come back in the order sent. 429 (rate_limited) arrives as an error, so the batch is kept and resent:
+            // rows then answer duplicate and updates fill nothing twice.
+            queue.apply(results.map { SnapResult(status: $0.status, error: $0.error) }, to: batch, now: Date())
         } catch APIError.serverError {
-            queue.refused(ids, now: Date())
+            queue.refused(batch, now: Date())
         } catch {
             queue.failed(now: Date())
         }
@@ -169,9 +165,7 @@ final class SnapRecorder {
         guard !loaded else { return }
         loaded = true
         if let data = try? Data(contentsOf: fileURL), let saved = try? JSONDecoder().decode(SnapQueue.self, from: data) {
-            for r in saved.open + saved.ready { queue.begin(r) }
-            for r in saved.ready { queue.close(r.recordId) }
-            for (queueId, id) in saved.links { queue.link(queueId: queueId, recordId: id) }
+            queue = saved
         }
     }
 
@@ -184,6 +178,17 @@ final class SnapRecorder {
         }
     }
 
-    /// The app build, the only identifying label sent (no install id, no model id, no OS version).
+    /// The hardware label (iPhone15,2): a model, never a person's device name. Not an install id.
+    static let deviceModel: String? = {
+        var size = 0
+        sysctlbyname("hw.machine", nil, &size, nil, 0)
+        guard size > 0 else { return nil }
+        var buf = [CChar](repeating: 0, count: size)
+        sysctlbyname("hw.machine", &buf, &size, nil, 0)
+        let m = String(cString: buf).replacingOccurrences(of: ",", with: ".")
+        return m.range(of: "^[A-Za-z0-9._-]{1,24}$", options: .regularExpression) != nil ? m : nil
+    }()
+
+    /// The app build.
     static var build: String? { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String }
 }

@@ -574,14 +574,18 @@ final class ReceiptsViewModel: ObservableObject {
         func money(_ s: String?) -> Double? { ReceiptNumber.parse(s) }
         let fields: [String: String] = [
             "total": SnapReaderField.classify(readHadValue: money(read?.total) != nil,
-                                              same: SnapReaderField.sameMoney(money(read?.total), d.total)),
+                                              same: SnapReaderField.sameMoney(money(read?.total), d.total),
+                                              finalHasValue: d.total > 0),
             "tax": SnapReaderField.classify(readHadValue: money(read?.gst) != nil,
-                                            same: SnapReaderField.sameMoney(money(read?.gst), d.gst)),
+                                            same: SnapReaderField.sameMoney(money(read?.gst), d.gst),
+                                            finalHasValue: d.gst > 0),
             "date": SnapReaderField.classify(readHadValue: !(read?.date ?? "").isEmpty,
-                                             same: SnapReaderField.sameText(read?.date, d.date)),
+                                             same: SnapReaderField.sameText(read?.date, d.date),
+                                             finalHasValue: !d.date.isEmpty),
             "vendor": SnapReaderField.classify(readHadValue: !(read?.vendorHint ?? "").isEmpty,
-                                               same: SnapReaderField.sameText(read?.vendorHint, d.vendorName)),
-            "line_count": SnapReaderField.classify(readHadValue: !readItems.isEmpty, same: itemsSame),
+                                               same: SnapReaderField.sameText(read?.vendorHint, d.vendorName),
+                                               finalHasValue: !d.vendorName.isEmpty),
+            "line_count": SnapReaderField.classify(readHadValue: !readItems.isEmpty, same: itemsSame, finalHasValue: finalCount > 0),
         ]
         SnapRecorder.shared.recordFiled(queueId: activeQueueId, engine: intakeResponse?.ocrSource ?? read?.lineItemsSource,
                                         version: nil, fields: fields)

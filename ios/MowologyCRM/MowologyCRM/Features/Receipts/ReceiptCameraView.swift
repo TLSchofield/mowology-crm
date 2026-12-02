@@ -44,6 +44,7 @@ final class ReceiptCameraModel: ObservableObject {
     private var snapIds: [String] = []
     private var shotStartedAt: TimeInterval?
     private var shotHint = "none"
+    private var lightByPerson = false
     private var shotOutlineForRecord: [CGPoint]?
     /// While the "Discard?" question is up, nothing shoots behind it.
     var paused = false
@@ -106,6 +107,7 @@ final class ReceiptCameraModel: ObservableObject {
 
     func toggleLight() {
         lightOn.toggle()
+        lightByPerson = true
         camera.setReceiptLight(lightOn)
     }
 
@@ -191,14 +193,20 @@ final class ReceiptCameraModel: ObservableObject {
 
     /// One number-only record per kept shot. Runs after the shot is judged, never before it; nothing here can fail the snap.
     private func recordSnap(auto: Bool, outlineFound: Bool, sharpness: Double) {
-        let now = CACurrentMediaTime()
-        let shotAt = shotStartedAt ?? now
+        let began = CACurrentMediaTime()
+        let shotAt = shotStartedAt ?? began
+        SnapRecorder.shared.warm()   // the queue file is read here, inside the measured overhead
         let corners = shotOutlineForRecord.map { $0.map { (x: Double($0.x), y: Double($0.y)) } }
-        let record = SnapRecordBuilder.snap(
-            at: Date(), auto: auto, openToShotMs: Int(((shotAt - (openedAt ?? shotAt)) * 1000).rounded()),
+        let since = lastKeptAt.map { Int(((shotAt - $0) * 1000).rounded()) }
+        // Auto: camera open to shot. Shutter: the press to the photo saved.
+        let timeMs = auto ? Int(((shotAt - (openedAt ?? shotAt)) * 1000).rounded()) : Int(((began - shotAt) * 1000).rounded())
+        var record = SnapRecordBuilder.snap(
+            at: Date(), auto: auto, timeMs: timeMs,
             build: SnapRecorder.build, tablet: UIDevice.current.userInterfaceIdiom == .pad,
             camera: frameSize == .zero ? nil : (Int(frameSize.width), Int(frameSize.height)),
-            outlineArea: corners.flatMap { SnapRecordBuilder.area(of: $0) }, hint: shotHint)
+            outlineArea: corners.flatMap { SnapRecordBuilder.area(of: $0) }, hint: shotHint,
+            torchOn: lightOn, torchByPerson: lightByPerson, deviceModel: SnapRecorder.deviceModel, sincePrevMs: since)
+        record.recorderOverheadMs = min(max(Int(((CACurrentMediaTime() - began) * 1000).rounded()), 0), SnapVocabulary.overheadMax)
         // A second shot within 10 s of the last kept one: the earlier snap was probably bad (best bad-shot signal).
         if let prev = snapIds.last, let last = lastKeptAt, shotAt - last < 10 { SnapRecorder.shared.markRetaken(recordId: prev) }
         snapIds.append(record.recordId)
