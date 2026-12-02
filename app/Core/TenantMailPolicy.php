@@ -33,9 +33,10 @@ final class TenantMailPolicy
         return $this->allowed('tenant_sms_enabled');
     }
 
+    /** Automatic email to a business owner: OFF for every business, the original one included, until ops_settings tenant_owner_mail_enabled = '1' (Tim, 2026-12-02: push is the way to reach an owner). */
     public function ownerAutomationMailAllowed(): bool
     {
-        return $this->allowed('tenant_owner_mail_enabled');
+        return $this->allowed('tenant_owner_mail_enabled', false);
     }
 
     /**
@@ -52,9 +53,9 @@ final class TenantMailPolicy
         }
     }
 
-    private function allowed(string $key): bool
+    private function allowed(string $key, bool $defaultBusinessAlways = true): bool
     {
-        if ($this->defaultBusiness) return true;
+        if ($this->defaultBusiness && $defaultBusinessAlways) return true;
         try {
             return ($this->settingReader)($key) === '1';
         } catch (Throwable $e) {

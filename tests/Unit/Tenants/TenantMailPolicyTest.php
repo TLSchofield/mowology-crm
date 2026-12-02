@@ -13,8 +13,8 @@ final class TenantMailPolicyTest extends TestCase
             throw new RuntimeException('database unavailable');
         });
 
-        self::assertTrue($policy->smsAllowed());
-        self::assertTrue($policy->ownerAutomationMailAllowed());
+        self::assertTrue($policy->smsAllowed(), 'the original business always sends its own texts');
+        self::assertFalse($policy->ownerAutomationMailAllowed(), 'owner automation email is off for it too until switched on');
     }
 
     public function testTenantIsDeniedByDefault(): void
