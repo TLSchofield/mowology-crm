@@ -10,9 +10,17 @@ declare(strict_types=1);
  * characters or a number out of range rejects THAT record. Required per record: record_id (the app's uuid, 8-40 of
  * A-Z a-z 0-9 -), platform (android|ios), shot_kind (auto|shutter|take_anyway|shadow_would), occurred_at_ms (the phone's
  * clock, epoch milliseconds). Everything else is optional.
+ * Extra optional keys: torch (on|off), torch_by (default|person), device_model (^[A-Za-z0-9._-]{1,24}$: a model label such as
+ * SM-X110, NOT free text), press_found, press_big (bool), since_prev_ms (0-600000), recorder_overhead_ms (0-5000); shutter_ms
+ * means press to saved. rd_* values: read_accepted | edited | empty | added (reader found nothing, the person typed it).
+ * UPDATE item (counts in the 50): {"update_of": record_id, <only: outcome, rd_total, rd_date, rd_vendor, rd_tax, rd_line_count,
+ * read_ms, shutter_ms, reader_engine, reader_version, hint_shown, snapped_within_5s>} fills those fields of the SAME user's
+ * existing row, each only while still empty (never overwrites), so a replay is harmless. It does not use the new-record quota.
  * Response: 200 {success:true, results:[{record_id, status, error?}...]} in input order, status:
- *   stored | duplicate        -> done: delete it from the queue (a resend of a stored record is duplicate = success)
- *   rejected (+error code)    -> can never be stored: drop it, resending repeats the refusal
+ *   stored | updated | duplicate -> done: delete it from the queue (a resend is duplicate = success; an update with nothing
+ *                                   left to fill is duplicate)
+ *   rejected + error not_found   -> an update whose row is not stored (yet) for this user: KEEP it and resend later
+ *   rejected (any other error)   -> can never be stored: drop it, resending repeats the refusal
  *   rate_limited              -> only in a 429 answer: keep it and send it again later
  *   400 {error} bad batch (not a list, empty, over 50)  401  405  413  429 (+ Retry-After, results as above)  500.
  * No answer, a 5xx or a 429: keep the records and resend with the same record ids.

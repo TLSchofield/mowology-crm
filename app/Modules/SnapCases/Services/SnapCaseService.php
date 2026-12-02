@@ -29,7 +29,12 @@ class SnapCaseService
     public const SHOT_KINDS = ['auto', 'shutter', 'take_anyway', 'shadow_would'];
     public const HINTS = ['none', 'move_closer', 'fit_whole', 'dark_surface', 'snapped'];
     public const OUTCOMES = ['kept', 'deleted', 'retaken_10s', 'filed', 'unknown'];
-    public const READ_RESULTS = ['read_accepted', 'edited', 'empty'];
+    public const READ_RESULTS = ['read_accepted', 'edited', 'empty', 'added'];   // added = the reader found nothing and the person typed it
+    public const TORCH = ['on', 'off'];
+    public const TORCH_BY = ['default', 'person'];
+    /** The keys an UPDATE item may carry besides update_of: late facts that fill a row's still-empty fields. */
+    public const UPDATE_KEYS = ['outcome', 'rd_total', 'rd_date', 'rd_vendor', 'rd_tax', 'rd_line_count', 'read_ms', 'shutter_ms',
+        'reader_engine', 'reader_version', 'hint_shown', 'snapped_within_5s'];
     public const LIGHT_CLASSES = ['dim', 'normal', 'bright', 'unknown'];
     public const SURFACE_CLASSES = ['dark', 'light', 'mid', 'busy', 'unknown'];
     /** The condition columns a summary may group by. */
@@ -65,7 +70,8 @@ class SnapCaseService
         $keys = ['record_id', 'app_build', 'platform', 'device_class', 'camera_w', 'camera_h', 'analysis_fps',
             'shot_kind', 'would_have_been_earlier_ms', 'false_fire', 'outline_area', 'outline_whole', 'outline_touch',
             'hint_shown', 'snapped_within_5s', 'outcome', 'reader_engine', 'reader_version', 'light_class',
-            'surface_class', 'occurred_at_ms'];
+            'surface_class', 'occurred_at_ms', 'torch', 'torch_by', 'device_model', 'press_found', 'press_big', 'since_prev_ms',
+            'recorder_overhead_ms'];
         foreach (self::MS_FIELDS as $k) $keys[] = $k;
         foreach (self::BLOCKERS as $b) $keys[] = 'blk_' . $b;
         foreach (self::READER_FIELDS as $f) $keys[] = 'rd_' . $f;
@@ -122,11 +128,13 @@ class SnapCaseService
             'outcome'       => [self::OUTCOMES, 'unknown'],
             'light_class'   => [self::LIGHT_CLASSES, 'unknown'],
             'surface_class' => [self::SURFACE_CLASSES, 'unknown'],
+            'torch'         => [self::TORCH, false],
+            'torch_by'      => [self::TORCH_BY, false],
         ];
         foreach ($enums as $k => [$list, $default]) {
             if (!$has($k)) {
                 if ($default === null) return ['ok' => false, 'error' => 'bad_' . $k];
-                $row[$k] = $default;
+                $row[$k] = $default === false ? null : $default;   // false = optional, stays NULL when absent
                 continue;
             }
             if (!is_string($in[$k]) || !in_array($in[$k], $list, true)) return ['ok' => false, 'error' => 'bad_' . $k];
@@ -141,17 +149,29 @@ class SnapCaseService
 
         // Labels.
         foreach (['app_build', 'reader_engine', 'reader_version'] as $k) {
-            if (!$has($k)) { $row[$k] = ''; continue; }
+            if (!$has($k) || $in[$k] === '') { $row[$k] = ''; continue; }   // an empty label means not known
             $l = self::label($in[$k]);
             if ($l === null) return ['ok' => false, 'error' => 'bad_' . $k];
             $row[$k] = $l;
         }
         if (strlen($row['app_build']) > 24) return ['ok' => false, 'error' => 'bad_app_build'];
+        // A model label such as SM-X110: letters, digits . _ - only, 1 to 24 characters. Not free text, never a name or a device nickname with a space.
+        $row['device_model'] = '';
+        if ($has('device_model')) {
+            if (!is_string($in['device_model']) || !preg_match('/^[A-Za-z0-9._-]{1,24}$/D', $in['device_model'])) return ['ok' => false, 'error' => 'bad_device_model'];
+            $row['device_model'] = $in['device_model'];
+        }
 
         // Whole numbers.
         foreach (self::MS_FIELDS as $k) {
             if (!$has($k)) { $row[$k] = null; continue; }
             $n = self::int($in[$k], 0, self::MS_MAX);
+            if ($n === null) return ['ok' => false, 'error' => 'bad_' . $k];
+            $row[$k] = $n;
+        }
+        foreach (['since_prev_ms' => 600000, 'recorder_overhead_ms' => 5000] as $k => $max) {
+            if (!$has($k)) { $row[$k] = null; continue; }
+            $n = self::int($in[$k], 0, $max);
             if ($n === null) return ['ok' => false, 'error' => 'bad_' . $k];
             $row[$k] = $n;
         }
@@ -191,7 +211,7 @@ class SnapCaseService
             if ($b === null) return ['ok' => false, 'error' => 'bad_false_fire'];
             $row['false_fire'] = $b;
         }
-        foreach (['outline_whole', 'outline_touch', 'snapped_within_5s'] as $k) {
+        foreach (['outline_whole', 'outline_touch', 'snapped_within_5s', 'press_found', 'press_big'] as $k) {
             if (!$has($k)) { $row[$k] = null; continue; }
             $b = self::bool($in[$k]);
             if ($b === null) return ['ok' => false, 'error' => 'bad_' . $k];
@@ -216,8 +236,10 @@ class SnapCaseService
      * ['ok' => true, 'http' => 200|429, 'results' => [['record_id' => id|null, 'status' => ..., 'error'? => code], ...]]
      * in the same order as the input. Status is one of:
      *   stored        new record stored
-     *   duplicate     already stored: a resend, counts as success
-     *   rejected      the record can never be stored (error says why): the app drops it, resending would only repeat this
+     *   updated       an update item filled at least one still-empty field of an existing row
+     *   duplicate     already stored (a resend), or an update with nothing left to fill: counts as success
+     *   rejected      the record can never be stored (error says why): the app drops it, resending would only repeat this.
+     *                 The one exception: an update with error not_found may be resent later (its row may not have arrived yet)
      *   rate_limited  over RATE_PER_HOUR for this user: the app keeps it and sends it later (http is 429)
      */
     public function submitBatch(string $business, int $userId, $records, string $now): array
@@ -244,6 +266,10 @@ class SnapCaseService
             $limited = false;
             $seen = [];
             foreach ($records as $rec) {
+                if (is_array($rec) && array_key_exists('update_of', $rec)) {
+                    $results[] = $this->applyUpdate($business, $userId, $rec, $nowTs);
+                    continue;
+                }
                 $c = self::clean($rec, $nowTs);
                 $id = (is_array($rec) && isset($rec['record_id']) && is_string($rec['record_id'])) ? mb_substr($rec['record_id'], 0, 40) : null;
                 if (!$c['ok']) {
@@ -271,6 +297,46 @@ class SnapCaseService
         }
     }
 
+    /**
+     * An UPDATE item {"update_of": record_id, ...UPDATE_KEYS}: fills fields of the same user's and business's existing
+     * row, each only while it is still empty (NULL, 'unknown', 'none' or ''), so a replay changes nothing and nothing is
+     * overwritten. Status: updated (something was filled), duplicate (nothing left to fill), or rejected with error
+     * not_found (no such row for this user: also another user's row, said the same way; the app may resend it later,
+     * for instance when the update arrives before its row) or a bad_* / unknown_key error (never retry).
+     */
+    private function applyUpdate(string $business, int $userId, array $in, int $nowTs): array
+    {
+        $id = $in['update_of'];
+        $rid = (is_string($id) && preg_match('/^[A-Za-z0-9-]{8,40}$/D', $id)) ? $id : null;
+        if ($rid === null) return ['record_id' => null, 'status' => 'rejected', 'error' => 'bad_record_id'];
+        $fields = $in;
+        unset($fields['update_of']);
+        foreach ($fields as $k => $_) {
+            if (!is_string($k) || !in_array($k, self::UPDATE_KEYS, true)) return ['record_id' => $rid, 'status' => 'rejected', 'error' => 'unknown_key'];
+        }
+        // The same checks as a new record: borrow them with stand-ins for the required keys, then keep only what was sent.
+        $c = self::clean($fields + ['record_id' => $rid, 'platform' => 'android', 'shot_kind' => 'shutter', 'occurred_at_ms' => $nowTs * 1000], $nowTs);
+        if (!$c['ok']) return ['record_id' => $rid, 'status' => 'rejected', 'error' => $c['error']];
+
+        $st = $this->db->prepare('SELECT 1 FROM snap_cases WHERE record_id = ? AND user_id = ? AND business = ? LIMIT 1');
+        $st->execute([$rid, $userId, self::label($business) ?? '']);
+        if ($st->fetchColumn() === false) return ['record_id' => $rid, 'status' => 'rejected', 'error' => 'not_found'];
+
+        $empty = ['outcome' => "outcome = 'unknown'", 'hint_shown' => "hint_shown = 'none'", 'reader_engine' => "reader_engine = ''",
+            'reader_version' => "reader_version = ''"];
+        $filled = 0;
+        foreach (self::UPDATE_KEYS as $k) {
+            if (!array_key_exists($k, $fields) || $fields[$k] === null) continue;
+            $v = $c['row'][$k];
+            if ($v === null || $v === 'unknown' || $v === 'none' || $v === '') continue;   // nothing to fill in
+            $cond = $empty[$k] ?? ($k . ' IS NULL');
+            $u = $this->db->prepare('UPDATE snap_cases SET ' . $k . ' = ? WHERE record_id = ? AND user_id = ? AND business = ? AND ' . $cond);
+            $u->execute([$v, $rid, $userId, self::label($business) ?? '']);
+            $filled += $u->rowCount();
+        }
+        return ['record_id' => $rid, 'status' => $filled > 0 ? 'updated' : 'duplicate'];
+    }
+
     /** Inserts one cleaned record. Returns true when it was already there (a race between two resends). */
     private function insert(array $row, string $occurredAt, string $business, int $userId, string $now): bool
     {
@@ -278,7 +344,8 @@ class SnapCaseService
             'find_ms_median', 'analysis_ms_median', 'first_outline_to_shot_ms', 'longest_no_outline_ms'];
         foreach (self::BLOCKERS as $b) $cols[] = 'blk_' . $b;
         $cols = array_merge($cols, ['shot_kind', 'gate_would_shoot_ms', 'shutter_ms', 'would_have_been_earlier_ms', 'false_fire',
-            'outline_area', 'outline_whole', 'outline_touch', 'hint_shown', 'snapped_within_5s', 'outcome']);
+            'outline_area', 'outline_whole', 'outline_touch', 'hint_shown', 'snapped_within_5s', 'outcome',
+            'torch', 'torch_by', 'device_model', 'press_found', 'press_big', 'since_prev_ms', 'recorder_overhead_ms']);
         foreach (self::READER_FIELDS as $f) $cols[] = 'rd_' . $f;
         $cols = array_merge($cols, ['reader_engine', 'reader_version', 'read_ms', 'light_class', 'surface_class']);
 
@@ -376,7 +443,7 @@ class SnapCaseService
         $add = function (string $key, array $r) use (&$acc): void {
             if (!isset($acc[$key])) {
                 $acc[$key] = ['n' => 0, 'gate' => 0, 'shot' => [], 'earlier' => [], 'retake' => 0, 'known' => 0, 'ff' => 0, 'rd' => []];
-                foreach (self::READER_FIELDS as $f) $acc[$key]['rd'][$f] = ['read_accepted' => 0, 'edited' => 0, 'empty' => 0];
+                foreach (self::READER_FIELDS as $f) $acc[$key]['rd'][$f] = ['read_accepted' => 0, 'edited' => 0, 'empty' => 0, 'added' => 0];
             }
             $a = &$acc[$key];
             $a['n']++;
@@ -400,8 +467,8 @@ class SnapCaseService
             $reader = [];
             foreach (self::READER_FIELDS as $f) {
                 $c = $a['rd'][$f];
-                $n = $c['read_accepted'] + $c['edited'] + $c['empty'];
-                $reader[$f] = ['n' => $n, 'accepted' => $c['read_accepted'], 'edited' => $c['edited'], 'empty' => $c['empty'],
+                $n = $c['read_accepted'] + $c['edited'] + $c['empty'] + $c['added'];
+                $reader[$f] = ['n' => $n, 'accepted' => $c['read_accepted'], 'edited' => $c['edited'], 'empty' => $c['empty'], 'added' => $c['added'],
                     'accept_rate' => $n > 0 ? $c['read_accepted'] / (float)$n : null];
             }
             $out[$key] = [
