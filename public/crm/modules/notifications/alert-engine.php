@@ -23,6 +23,17 @@ require_once APP_ROOT . '/Services/Messaging/IdentityMail.php';
  *   [{visit_id, status, reason, summary, suggested_slot, visit_data}]
  * @return array Summary: ['sent' => int, 'skipped' => int, 'errors' => []]
  */
+/** Weather alert emails to the owner are automatic mail: held for a tenant business unless its owner-mail switch is on (2026-12-01). */
+function alertOwnerMailAllowed(): bool
+{
+    $coreDir = (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 4) . '/app') . '/Core';
+    if (!is_file($coreDir . '/Tenant.php') || !is_file($coreDir . '/TenantMailPolicy.php')) return true;
+    require_once $coreDir . '/Tenant.php';
+    require_once $coreDir . '/TenantMailPolicy.php';
+    try { return TenantMailPolicy::forCurrentBusiness(getDB())->ownerAutomationMailAllowed(); }
+    catch (Throwable $e) { return class_exists('Tenant', false) ? Tenant::isDefault() : true; }
+}
+
 function sendWeatherAlerts(array $actionItems): array
 {
     require_once dirname(dirname(__DIR__)) . '/includes/messaging.php';
@@ -137,6 +148,7 @@ function sendWeatherEmailAlert(string $visitNumber, string $date, string $proper
         </div>
     ";
 
+    if (!alertOwnerMailAllowed()) return true;   // held for this business: nothing to retry
     return sendEmail($adminEmail, $subject, $htmlBody);
 }
 
@@ -314,6 +326,7 @@ function sendSaltEmailAlert(string $date, string $dayName, string $dateLabel, st
         </div>
     ";
 
+    if (!alertOwnerMailAllowed()) return true;   // held for this business: nothing to retry
     return sendEmail($adminEmail, $subject, $htmlBody);
 }
 

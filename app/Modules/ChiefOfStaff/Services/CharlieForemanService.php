@@ -14,6 +14,8 @@ require_once __DIR__ . '/CharlieInboxService.php';
 require_once __DIR__ . '/CharlieUrgentService.php';
 require_once __DIR__ . '/DeadlineService.php';
 require_once dirname(__DIR__, 3) . '/Services/HeadIdentity.php';
+require_once dirname(__DIR__, 3) . '/Core/Tenant.php';
+require_once dirname(__DIR__, 3) . '/Core/TenantMailPolicy.php';
 
 class CharlieForemanService
 {
@@ -72,6 +74,9 @@ class CharlieForemanService
         if (!$this->urgent->ready()) return ['sent' => 0, 'error' => null];
         $new = $this->urgent->unsent($this->urgent->find());
         if (!$new) return ['sent' => 0, 'error' => null];
+        if (!TenantMailPolicy::forCurrentBusiness($this->db)->ownerAutomationMailAllowed()) {
+            return ['sent' => 0, 'error' => null, 'off' => true];
+        }
         $to = trim((string)($owner['email'] ?? ''));
         if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL) || !function_exists('sendEmail')) {
             return ['sent' => 0, 'error' => 'Owner has no valid email'];

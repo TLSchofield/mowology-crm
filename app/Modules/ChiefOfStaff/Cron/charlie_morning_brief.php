@@ -50,6 +50,8 @@ require_once APP_ROOT . '/Services/CrmFunctions.php';
 require_once APP_ROOT . '/Services/Messaging/EmailWrapper.php';
 require_once APP_ROOT . '/Modules/ChiefOfStaff/Services/CharlieForemanService.php';
 require_once APP_ROOT . '/Modules/ChiefOfStaff/Services/CharlieBriefEmail.php';
+require_once APP_ROOT . '/Core/Tenant.php';
+require_once APP_ROOT . '/Core/TenantMailPolicy.php';
 
 $__finish = static function (string $status, string $summary, ?string $error = null) use ($__cronStart, $__cli): void {
     if (function_exists('recordCronRun')) {
@@ -79,6 +81,7 @@ try {
         error_log('charlie_morning_brief: missed-visit review failed: ' . $e->getMessage());
     }
     $f = new CharlieForemanService($db);
+    $mailPolicy = TenantMailPolicy::forCurrentBusiness($db);
     $desk = $f->desk;
     if (!$desk->ready()) {
         $__finish('warning', 'Migration 1170 not run yet — nothing to do');
@@ -113,6 +116,7 @@ try {
 
     // Urgent — every run.
     $parts = $__missedNote ? [$__missedNote] : [];
+    if (!$mailPolicy->ownerAutomationMailAllowed()) $parts[] = 'owner email off for this business';
     $u = $f->sendUrgent($owner, $base, $company);
     if ($u['sent'] > 0) $parts[] = $u['sent'] . ' urgent alert' . ($u['sent'] === 1 ? '' : 's') . ' emailed';
     if ($u['error']) $parts[] = 'urgent alert failed: ' . $u['error'];
@@ -124,7 +128,7 @@ try {
             $mcl = new MonthCloseListService($db);
             if ($due = $mcl->due()) {
                 $to = trim((string)($owner['email'] ?? ''));
-                if ($to !== '' && filter_var($to, FILTER_VALIDATE_EMAIL) && function_exists('sendEmail')) {
+                if ($mailPolicy->ownerAutomationMailAllowed() && $to !== '' && filter_var($to, FILTER_VALIDATE_EMAIL) && function_exists('sendEmail')) {
                     $mail = MonthCloseListService::email($mcl->items($due), $name, $base);
                     $html = EmailWrapper::wrap($mail['body'], "Open Penny's card", rtrim($base, '/') . '/crm/dashboard_appstack.php#mw-penny', $company);
                     $res = sendEmail($to, $mail['subject'], $html, null, 'Penny at ' . ($company['company_name'] ?? ''));
@@ -187,6 +191,10 @@ try {
     }
     if ($brief && $brief['emailed_at'] !== null) {
         $__finish('success', $summary . '; brief already emailed at ' . date('g:i a', strtotime((string)$brief['emailed_at'])));
+        exit;
+    }
+    if (!$mailPolicy->ownerAutomationMailAllowed()) {
+        $__finish('success', $summary);
         exit;
     }
     $to = trim((string)($owner['email'] ?? ''));

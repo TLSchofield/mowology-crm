@@ -314,6 +314,29 @@ function sendSms(
     $sentCarriers = [];
     $fromEmail = _idFromEmail();
 
+    // This shared service is also loaded from isolated endpoint harnesses that do not contain app/Core:
+    // load the tenant policy only when it exists, and treat "no policy" as allowed (as for the default business).
+    $smsAllowed = true;
+    $coreDir = dirname(__DIR__, 2) . '/Core';
+    if (is_file($coreDir . '/Tenant.php') && is_file($coreDir . '/TenantMailPolicy.php')) {
+        require_once $coreDir . '/Tenant.php';
+        require_once $coreDir . '/TenantMailPolicy.php';
+        try {
+            $smsAllowed = TenantMailPolicy::forCurrentBusiness(getDB())->smsAllowed();
+        } catch (Throwable $e) {
+            $smsAllowed = class_exists('Tenant', false) ? Tenant::isDefault() : true;
+        }
+    }
+    if (!$smsAllowed) {
+        logEmailAttempt('[masked]', 'SMS blocked by tenant policy', '', 'SMS gateway (blocked)', false);
+        return [
+            'success' => false,
+            'carrier' => null,
+            'attempts' => 0,
+            'errors' => ['SMS is disabled for this business'],
+        ];
+    }
+
     // Use native mail() for SMS gateways — NOT PHPMailer.
     // PHPMailer adds MIME headers (Content-Type, MIME-Version, Message-ID, etc.)
     // that carrier email-to-SMS gateways reject. Native mail() with minimal
