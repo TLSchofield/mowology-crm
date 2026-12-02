@@ -57,6 +57,7 @@
                 <li>To power the AI assistants inside Ittai, which read your records to draft messages, suggest entries and read receipts. You stay in control of what they may do.</li>
                 <li>To support you, fix problems, prevent misuse and keep the service secure.</li>
                 <li>To improve suggestions using aggregated, de-identified patterns across businesses (for example, which products a supplier carries). This never includes your clients&rsquo; personal information or your private records.</li>
+                <li>To measure and improve the camera and the receipt reader, using timing numbers and result labels (never receipt text, amounts, names, addresses or pictures), which are tied to your account for up to 180 days and combined across businesses. Pictures are collected only if you switch on &ldquo;Help improve snapping&rdquo;.</li>
                 <li>To meet legal obligations.</li>
             </ul>
         </section>

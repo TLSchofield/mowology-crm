@@ -382,13 +382,13 @@ $__ijMoneyViz = static function (array $d) use ($__ijMoney, $__ijShort): string 
         $lh = (int)round($ly / $max * $scale); $th = (int)round($ty / $max * $scale);
         if ($lh > 0) $bars .= '<rect x="' . $x . '" y="' . ($base - $lh) . '" width="' . $bw . '" height="' . $lh . '" rx="2" class="it-viz-ly" style="--i:' . (int)$i . '"></rect>';
         $bars .= '<rect x="' . ($x + $bw + 2) . '" y="' . ($base - max($th, 1)) . '" width="' . $bw . '" height="' . max($th, 1) . '" rx="2" class="' . ($m['now'] ? 'it-viz-now' : 'it-viz-yr') . '" style="--i:' . (int)$i . '"></rect>';
-        $lbl .= '<text x="' . round($x + $bw + 1, 1) . '" y="112" text-anchor="middle" class="it-viz-lbl">' . h($m['label']) . '</text>';
+        $lbl .= '<text x="' . round($x + $bw + 1, 1) . '" y="112" text-anchor="middle" class="it-viz-lbl"><title>' . h($m['label']) . '</title>' . h(function_exists('mb_substr') ? mb_substr((string)$m['label'], 0, 1, 'UTF-8') : substr((string)$m['label'], 0, 1)) . '</text>';   // one letter per month so 12 labels never touch (Tim, 2026-12-02); the full name stays as the tooltip
     }
     $line = '';
     if ($target) {
         $ty = round($base - $target / $max * $scale, 1);
         $line = '<line class="it-viz-target" x1="' . $pad . '" y1="' . $ty . '" x2="' . ($w - $pad) . '" y2="' . $ty . '"></line>'
-            . '<text x="' . $pad . '" y="' . max(10.0, $ty - 3) . '" text-anchor="start" class="it-viz-lbl it-viz-cash-lbl">target ' . h($__ijShort($target)) . '/mo</text>';
+            ;   // the target is named in the footer line; a label at the left edge ran over the first bars
     }
     $foot = '<b>' . h($__ijMoney((float)$d['year_total'])) . '</b> paid in the last 12 months. ' . (array_sum(array_column($d['months'], 'last_year')) > 0 ? 'Hollow bars: the same month last year.' : 'No invoices from last year to compare with yet.')
         . (!empty($d['uses_books']) ? ' Months before invoices were kept here come from your books.' : '')

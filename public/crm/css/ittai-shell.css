@@ -796,7 +796,11 @@ body.it-shell.it-shell .it-inv-viz .it-viz-yr { fill: var(--it-tenant); fill-opa
 body.it-shell.it-shell .it-inv-viz .it-viz-target { stroke: var(--it-text); stroke-width: 1; stroke-dasharray: 4 3; }
 
 /* First-week short menu: the page's head keeps her card under the page's row; introduction left of the face, card runs left from the spine */
-body.it-shell.it-shell .it-fw-card { display: block; margin: 4px 0 10px; }
+/* The card's ONE place (Tim, 2026-12-02: "the heads card should always be positioned there so that it doesn't jump around when
+   content changes"): the same drop below the top of the list on every page, width and state. Nothing on the page moves it; the job
+   strip moves to it (ittai-shell.js placeLink). 64 px = where the card sits with the usual strip at 1440 px. */
+body.it-shell.it-shell { --it-card-drop: 64px; }
+body.it-shell.it-shell .it-fw-card { display: block; margin: 4px 0 10px; padding-top: var(--it-card-drop); }
 /* The card is the head's normal card: centred on the spine, floating over the page edge (JS places it), her face on the spine,
    her introduction to the left of it, her name and role to the right */
 body.it-shell.it-shell .it-fwc-box { position: fixed; z-index: 1045; left: var(--fw-l, 0px); top: 0; width: 172px; display: flex; align-items: stretch; border: var(--it-stroke-hairline) solid var(--it-line); border-radius: 14px; background: var(--it-surface); box-shadow: var(--it-shadow-menu); overflow: hidden; }
@@ -814,9 +818,14 @@ body.it-shell.it-shell .it-fwc-face:focus-visible { outline: var(--it-stroke-foc
    is already reserved, so the menu never shows without her and never jumps when the script runs (Tim, 2026-11-21).
    Same spot the script uses: 24 px in from the sidebar's edge, 86 px to the left of that. */
 body.it-shell.it-shell .it-fw-card:not([data-placed]) { position: relative; min-height: 124px; }
-body.it-shell.it-shell .it-fw-card:not([data-placed]) .it-fwc-box { position: absolute; left: calc(280px - 24px - 86px); top: 0; }
+/* position: fixed, not absolute (Tim, 2026-12-02: "half of it is hidden for a few seconds"): the sidebar's scroll box (simplebar,
+   overflow hidden) clips an absolute card at the sidebar's edge, and the card sticks out 62 px past it, so until the script placed it
+   (slow load, page change) only its left half showed. Fixed escapes the clip, as the placed card does. */
+body.it-shell.it-shell .it-fw-card:not([data-placed]) .it-fwc-box { position: fixed; left: calc(280px - 24px - 86px); top: auto; }   /* top: auto = its place in the list (the list's top + the drop), the same number the script computes */
 body.it-shell.it-shell .it-fw-card .it-pt-lg { margin: 0 auto 2px; }
 body.it-shell.it-shell .sidebar.collapsed .it-fw-card { display: none; }
+/* Under 992 px the sidebar is off-canvas (the phone has its own menu): the card is never drawn over the page. */
+@media (max-width: 991px) { body.it-shell.it-shell .it-fw-card { display: none; } }
 
 /* Every head's card: tapping her face opens the card to the left with her introduction; the face and the line stay put */
 body.it-shell.it-shell .it-hp { transition: opacity 120ms ease-in, transform 120ms ease-in, display 120ms allow-discrete, margin-left 260ms ease-out, width 260ms ease-out, padding-left 260ms ease-out; }
@@ -863,3 +872,48 @@ body.it-shell.it-shell .it-kan-mark { display: none; }
   body.it-shell.it-shell .it-kan-line.is-top .it-kan-mark:focus-visible { outline: var(--it-stroke-focus) solid var(--it-focus); outline-offset: 3px; }
   body.it-kan-seated.it-shell .sidebar.it-sidebar:not(.collapsed) .it-logo { display: none; }
 }
+
+/* A different head's card fades in after a page change (ittai-shell.js measureFw); the same head's card never animates. */
+body.it-shell.it-shell .it-fw-card .it-fwc-box.it-card-fade-in { animation: it-card-in 180ms ease-out both; }
+@keyframes it-card-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { body.it-shell.it-shell .it-fw-card .it-fwc-box.it-card-fade-in { animation: none; } }
+
+/* Edit Expense (and the other expense form sections): every label sits ABOVE its field. The date button and the payment select are
+   inline-level, so their labels ran in line with them while Vendor's, on a block input, sat above (Tim, 2026-12-02). */
+body.it-shell.it-shell .mw-expense-form-section .form-label { display: block; margin-bottom: 4px; }
+
+/* Receipts from email, pending review (Tim, 2026-12-02: "columns are not aligned", "values right aligned, text left aligned", "category is not
+   styled correctly"). The row was a wrapping flex, so its columns moved with the width of each row's flag chip and buttons. It is now a grid with
+   fixed column tracks (receipt | fields | actions) and the fields grid has fixed numeric tracks, so Vendor, Date, Total, GST, PST and Category
+   start at the same x on every row. Every control is one height; numbers sit right-aligned with their labels, text left. */
+body.it-shell.it-shell .mw-ri-row { display: grid; grid-template-columns: 210px minmax(0, 1fr) 400px; align-items: end; gap: .5rem 1rem; }
+body.it-shell.it-shell .mw-ri-receipt { min-width: 0; align-self: start; text-align: left; overflow-wrap: anywhere; }
+body.it-shell.it-shell .mw-ri-fields { grid-template-columns: minmax(150px, 1.8fr) 138px 104px 92px 92px minmax(150px, 1.4fr); min-width: 0; }
+body.it-shell.it-shell .mw-ri-fields label { min-width: 0; }
+body.it-shell.it-shell .mw-ri-fields label:nth-child(3), body.it-shell.it-shell .mw-ri-fields label:nth-child(4), body.it-shell.it-shell .mw-ri-fields label:nth-child(5) { text-align: right; }
+body.it-shell.it-shell .mw-ri-fields .form-control, body.it-shell.it-shell .mw-ri-fields .form-select, body.it-shell.it-shell .mw-ri-fields .mw-datepicker-trigger {
+    box-sizing: border-box; height: 34px; min-height: 34px; font-size: .85rem; line-height: 1.2; padding-top: 0; padding-bottom: 0; }
+body.it-shell.it-shell .mw-ri-fields input.mw-ri-total, body.it-shell.it-shell .mw-ri-fields input.mw-ri-gst, body.it-shell.it-shell .mw-ri-fields input.mw-ri-pst { text-align: right; }
+body.it-shell.it-shell .mw-ri-fields .form-select { width: 100%; padding-left: .6rem; padding-right: 1.9rem; border: var(--it-stroke-hairline) solid var(--it-field-border); border-radius: .375rem; background-color: var(--it-surface); color: var(--it-text); }
+body.it-shell.it-shell .mw-ri-actions { flex-wrap: nowrap; justify-content: flex-end; align-items: flex-end; }
+body.it-shell.it-shell .mw-ri-actions .btn { height: 34px; white-space: nowrap; }
+@media (max-width: 1280px) {
+    body.it-shell.it-shell .mw-ri-row { grid-template-columns: 1fr; }
+    body.it-shell.it-shell .mw-ri-actions { justify-content: flex-start; flex-wrap: wrap; }
+}
+@media (max-width: 768px) { body.it-shell.it-shell .mw-ri-fields { grid-template-columns: 1fr 1fr; } }
+
+/* The job the receipt is linked to (Edit Expense): a quiet chip that wraps inside the column, never a bright bar that runs off the page
+   (Tim, 2026-12-02: "the bright green plan attachment runs off the page and looks noisy"). */
+body.it-shell.it-shell .mw-job-chip { display: inline-block; max-width: calc(100% - 22px); padding: 2px 8px; border: var(--it-stroke-hairline) solid var(--it-line); border-radius: 6px;
+    background: var(--it-surface); color: var(--it-text); font-size: .8rem; font-weight: 500; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
+
+/* Help "?" tooltips: the pointer under the bubble showed all the time as a stray triangle above field labels
+   (Settings, 2026-12-02 design pass). It belongs to the bubble, so it appears only when the bubble does. */
+body.it-shell.it-shell .mw-help-tooltip::before { display: none; }
+body.it-shell.it-shell .mw-help-tooltip:hover::before, body.it-shell.it-shell .mw-help-tooltip.show::before { display: block; left: 4px; }
+
+/* "More" in the short menu: the pages are grouped under the head that looks after them, so a 40-item list reads as
+   seven short ones (Hick, Chunking; design pass 2026-12-02). */
+body.it-shell.it-shell .it-fwl-more .it-fw-gh { padding: 12px 12px 4px 28px; font-size: var(--it-caption-12-size); line-height: var(--it-caption-12-line); font-weight: 600; color: var(--it-meta); list-style: none; }
+body.it-shell.it-shell .it-fwl-more .it-fw-gh:first-child { padding-top: 4px; }

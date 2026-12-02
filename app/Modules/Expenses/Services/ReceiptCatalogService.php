@@ -231,6 +231,13 @@ class ReceiptCatalogService
             elseif ($id !== null)     { $this->setMatch((int)$l['id'], $id, $how, null, $score); $r['linked']++; }
             else                      { $this->setMatch((int)$l['id'], null, 'open', null, null); $r['open']++; }
         }
+        // Lines now on a catalogue product take the business's own product when that is clear (never a guess, never a hand choice).
+        try {
+            require_once __DIR__ . '/LineProductLinkService.php';
+            (new LineProductLinkService($this->db))->fillExpense($expenseId);
+        } catch (Throwable $e) {
+            error_log('Own product link #' . $expenseId . ': ' . $e->getMessage());
+        }
         return $r;
     }
 
@@ -378,6 +385,14 @@ class ReceiptCatalogService
                 'add' => ['name' => $clean, 'family' => self::guessFamily($cat, (string)$r['name'], (string)($e['vendor'] ?? '')), 'size' => self::parseSize((string)$r['name'])],
                 'hint' => $r['catalog_product_id'] && $prices ? $prices->hint((int)$r['catalog_product_id'], (int)$r['id']) : null,
             ];
+        }
+        try {
+            require_once __DIR__ . '/LineProductLinkService.php';
+            foreach ((new LineProductLinkService($this->db))->forExpense($expenseId) as $lid => $own) {
+                if (isset($out[$lid])) $out[$lid]['own'] = $own;
+            }
+        } catch (Throwable $e) {
+            error_log('Own product states #' . $expenseId . ': ' . $e->getMessage());
         }
         return $out;
     }

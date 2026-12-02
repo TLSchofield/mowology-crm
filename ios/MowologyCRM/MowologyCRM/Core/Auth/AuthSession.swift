@@ -200,6 +200,7 @@ final class AuthSession: ObservableObject {
         ScheduleCache.shared.clear()   // the next person on this phone must not see this schedule offline
         InvoiceSnapStore.wipeAll()     // photographed invoices waiting to send are the signed-out person's, not the next one's
         InvoiceSnapSender.shared.reset()
+        SnapRecorder.shared.wipe()     // snap-recorder numbers waiting to send belong to the signed-out person's session
         token           = nil
         user            = nil
         isAuthenticated = false

@@ -236,32 +236,44 @@ class ExpenseLineItemService
     }
 
     /**
+     * Move a line's own product in ONE transaction: lock the line, read the old product inside the lock, reverse its
+     * stock, set the new link, add its stock, and note the choice so the catalogue never refills it (LineProductLinkService).
+     * $inside runs in the same transaction (the catalogue → product lesson). Two people at once serialise on the line lock.
+     */
+    public function moveOwnProduct(int $lineItemId, ?int $newProductId, ?int $by = null, ?callable $inside = null): void
+    {
+        require_once __DIR__ . '/LineProductLinkService.php';
+        $own = !$this->db->inTransaction();
+        if ($own) $this->db->beginTransaction();
+        try {
+            $lock = $this->db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $s = $this->db->prepare("SELECT product_id, quantity FROM expense_line_items WHERE id = ?" . $lock);
+            $s->execute([$lineItemId]);
+            $row = $s->fetch(PDO::FETCH_ASSOC);
+            if (!$row) throw new Exception('Line item not found');
+            $oldProductId = !empty($row['product_id']) ? (int)$row['product_id'] : null;
+            $qty = (float)$row['quantity'];
+            if ($oldProductId) updateProductInventory($this->db, $oldProductId, -$qty);
+            $this->db->prepare("UPDATE expense_line_items SET product_id = ? WHERE id = ?")->execute([$newProductId, $lineItemId]);
+            if ($newProductId) updateProductInventory($this->db, $newProductId, $qty);
+            (new LineProductLinkService($this->db))->noteChoice($lineItemId, $newProductId, $by);
+            if ($inside) $inside();
+            if ($own) $this->db->commit();
+        } catch (Throwable $e) {
+            if ($own && $this->db->inTransaction()) $this->db->rollBack();
+            throw $e;
+        }
+    }
+
+    /**
      * Link (or unlink with null) a line item to a CRM product. Reverses/applies
      * inventory, trains the vendor catalog, and remembers the SKU → product mapping.
      */
     public function link(int $lineItemId, ?int $newProductId): array
     {
         $li = $this->fetchWithVendor($lineItemId);
-
-        $oldProductId = !empty($li['product_id']) ? (int)$li['product_id'] : null;
-        $qty = (float)$li['quantity'];
-
-        // Reverse old stock, move the link, add new stock: all or none (Codex nightly 2026-11-13).
-        $own = !$this->db->inTransaction();
-        if ($own) $this->db->beginTransaction();
-        try {
-            if ($oldProductId) {
-                updateProductInventory($this->db, $oldProductId, -$qty);
-            }
-            $this->db->prepare("UPDATE expense_line_items SET product_id = ? WHERE id = ?")->execute([$newProductId, $lineItemId]);
-            if ($newProductId) {
-                updateProductInventory($this->db, $newProductId, $qty);
-            }
-            if ($own) $this->db->commit();
-        } catch (Throwable $e) {
-            if ($own && $this->db->inTransaction()) $this->db->rollBack();
-            throw $e;
-        }
+        // Reverse old stock, move the link, add new stock, note the hand choice: all or none (Codex nightly 2026-11-13).
+        $this->moveOwnProduct($lineItemId, $newProductId);
 
         // Train as you link — vendor catalog alias + SKU memory
         if ($newProductId && !empty($li['vendor_id'])) {

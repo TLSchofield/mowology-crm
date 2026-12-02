@@ -23,6 +23,18 @@ require_once APP_ROOT . '/Services/Messaging/IdentityMail.php';
  *   [{visit_id, status, reason, summary, suggested_slot, visit_data}]
  * @return array Summary: ['sent' => int, 'skipped' => int, 'errors' => []]
  */
+/** Weather alert emails to the owner are automatic mail: held for a tenant business unless its owner-mail switch is on (2026-12-01). */
+function alertOwnerMailAllowed(): bool
+{
+    $coreDir = (defined('APP_ROOT') ? APP_ROOT : dirname(__DIR__, 4) . '/app') . '/Core';
+    if (!is_file($coreDir . '/Tenant.php')) return true;                 // isolated harness without app/Core: no tenants there
+    if (!is_file($coreDir . '/TenantMailPolicy.php')) return false;       // a tenant install missing the policy file: fail closed
+    require_once $coreDir . '/Tenant.php';
+    require_once $coreDir . '/TenantMailPolicy.php';
+    try { return TenantMailPolicy::forCurrentBusiness(getDB())->ownerAutomationMailAllowed(); }
+    catch (Throwable $e) { return class_exists('Tenant', false) ? Tenant::isDefault() : true; }
+}
+
 function sendWeatherAlerts(array $actionItems): array
 {
     require_once dirname(dirname(__DIR__)) . '/includes/messaging.php';
@@ -137,6 +149,7 @@ function sendWeatherEmailAlert(string $visitNumber, string $date, string $proper
         </div>
     ";
 
+    if (!alertOwnerMailAllowed()) return ['success' => true, 'held' => true];   // held for this business: nothing to retry (same array shape as sendEmail)
     return sendEmail($adminEmail, $subject, $htmlBody);
 }
 
@@ -314,6 +327,7 @@ function sendSaltEmailAlert(string $date, string $dayName, string $dateLabel, st
         </div>
     ";
 
+    if (!alertOwnerMailAllowed()) return ['success' => true, 'held' => true];   // held for this business: nothing to retry (same array shape as sendEmail)
     return sendEmail($adminEmail, $subject, $htmlBody);
 }
 

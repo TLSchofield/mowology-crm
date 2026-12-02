@@ -29,7 +29,8 @@ class ReceiptIntakeService
     public const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif'];
     public const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif'];
     public const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
-    public const RATE_LIMIT_PER_HOUR = 20;
+    /** 60, not 20: a first-day pile of old receipts (Tim, 2026-12-02) must not be stopped part-way. */
+    public const RATE_LIMIT_PER_HOUR = 60;
 
     private PDO $db;
 
@@ -165,7 +166,7 @@ class ReceiptIntakeService
         require_once APP_ROOT . '/Services/Receipts/ReceiptReadCrossCheck.php';
         require_once APP_ROOT . '/Services/Receipts/ReceiptModelReadStore.php';
 
-        // ── Rate limiting: max 20 receipt uploads per user per hour ──────
+        // ── Rate limiting: max 60 receipt uploads per user per hour ──────
         // Read-before-write so a rejected upload never permanently consumes a slot.
         try {
             $rlWindow = date('Y-m-d H:00:00');
@@ -179,7 +180,7 @@ class ReceiptIntakeService
             if (self::isRateLimited($rlCount)) {
                 return [
                     'success'   => false,
-                    'error'     => 'Too many uploads — please wait before uploading more receipts (limit: 20/hour)',
+                    'error'     => 'Too many uploads — please wait before uploading more receipts (limit: 60/hour)',
                     'http_code' => 429,
                 ];
             }

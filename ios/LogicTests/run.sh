@@ -184,3 +184,7 @@ run onboardingbar "$SRC/Features/Onboarding/OnboardingBarLogic.swift" "$OUT/main
 # Kaname's onboarding-spine brain: persisted done count, completion face, motion phases and screenshot demo states.
 cp "$ROOT/ios/LogicTests/BrainOnSpineTests.swift" "$OUT/main.swift"
 run brainonspine "$SRC/Features/Onboarding/BusinessOnboardingLogic.swift" "$OUT/main.swift"
+
+# Snap recorder, numbers layer (2026-12-02): record content (no text, values or pictures), queue cap 200, batches of 50, offline back-off, resend, sign-out wipe.
+cp "$ROOT/ios/LogicTests/SnapRecorderTests.swift" "$OUT/main.swift"
+run snaprecorder "$SRC/Features/Camera/SnapRecorderLogic.swift" "$OUT/main.swift"

@@ -585,7 +585,9 @@ class TripReportService
                 PushDispatcher::notifyUsers($ids, 'Vehicle not safe to drive', substr($summary, 0, 170), ['type' => 'trip_report_unsafe', 'report_id' => $reportId]);
             }
 
-            if (is_file(CRM_INCLUDES . '/messaging.php')) {
+            require_once dirname(__DIR__, 3) . '/Core/Tenant.php';
+            require_once dirname(__DIR__, 3) . '/Core/TenantMailPolicy.php';
+            if (TenantMailPolicy::forCurrentBusiness($this->db)->ownerAutomationMailAllowed() && is_file(CRM_INCLUDES . '/messaging.php')) {
                 require_once CRM_INCLUDES . '/messaging.php';
                 $biz = $this->db->query("SELECT * FROM business_settings WHERE id = 1")->fetch(PDO::FETCH_ASSOC) ?: [];
                 $to  = trim((string)($biz['company_email'] ?? ''));

@@ -55,6 +55,8 @@ struct MowologyCRMApp: App {
                     PlantSendQueue.shared.configure(apiClient: client)
                     VitalsUploader.shared.configure(apiClient: client)
                     Task { await VitalsUploader.shared.flush() }
+                    SnapRecorder.shared.configure(apiClient: client)
+                    Task { await SnapRecorder.shared.flush() }
                     Task { await PlantSendQueue.shared.drain() }   // plants sent with no signal carry on
                 }
         }
@@ -69,6 +71,7 @@ struct MowologyCRMApp: App {
                 Task { await AppPhotoQueueDrainService.shared.drain() }
                 Task { await PlantSendQueue.shared.drain() }
                 Task { await VitalsUploader.shared.flush() }
+                Task { await SnapRecorder.shared.flush() }
                 // Re-registering is idempotent server-side (upsert) and gives retry
                 // coverage if the token arrived while offline on a previous launch.
                 UIApplication.shared.registerForRemoteNotifications()
