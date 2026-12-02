@@ -1345,7 +1345,7 @@ async function submitReceiptExport() {
                                     <input type="hidden" id="expJobId">
                                     <div class="dropdown-menu w-100" id="jobSearchDropdown" style="max-height:220px;overflow-y:auto;font-size:.85rem;"></div>
                                     <div id="expJobLinked" class="mt-1" style="display:none;">
-                                        <span class="badge bg-success" id="expJobLinkedBadge"></span>
+                                        <span class="mw-job-chip" id="expJobLinkedBadge"></span>
                                         <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-danger" onclick="clearJobLink()" title="Remove job link" style="line-height:1;">×</button>
                                     </div>
                                 </div>
@@ -3858,6 +3858,7 @@ window.localDateYmd = function (date) {
                         dropdown.innerHTML = d.jobs.map(function(j) {
                             var label = esc(j.plan_number || ('#' + j.id));
                             var sub   = [j.service_type, j.contact_name, j.address].filter(Boolean).map(esc).join(' · ');
+                            var chipText = [j.property_name || j.contact_name || j.address || '', j.service_type].filter(Boolean).join(' \u2014 ');
                             return '<div class="mw-jpop-item" data-jid="' + j.id + '" data-jlabel="' + label + '" style="padding:6px 10px;cursor:pointer;border-bottom:1px solid #f0f0f0;">' +
                                 '<strong>' + label + '</strong>' +
                                 (j.status === 'active' ? ' <span style="color:#2d8659;font-size:.7rem;">(active)</span>' : '') +
@@ -3957,8 +3958,10 @@ window.localDateYmd = function (date) {
             document.getElementById('expAcctCategory').value = e.accounting_category || '';
             document.getElementById('expGbpCategory').value = e.gbp_category || '';
             // Job link — populate the search field display and hidden ID
-            var jobSub = [e.job_service_type, e.job_contact_name, e.job_address].filter(Boolean).join(' · ');
-            setJobLink(e.job_id || null, e.job_plan_number || (e.job_id ? '#' + e.job_id : null), null, jobSub || null);
+            // The chip says WHICH place and WHAT kind of plan ("Oakridge Gardens, maintenance"); the plan number is only the tooltip (Tim, 2026-12-02).
+            var jobWho  = e.job_property_name || e.job_contact_name || e.job_address || '';
+            var jobText = [jobWho, e.job_service_type].filter(Boolean).join(' \u2014 ');
+            setJobLink(e.job_id || null, e.job_plan_number || (e.job_id ? '#' + e.job_id : null), null, null, jobText || null);
             document.getElementById('expApproved').checked = (e.status === 'approved' || e.status === 'forwarded');
             document.getElementById('expStatusText').textContent =
                 e.status === 'approved' ? 'Approved' :
@@ -4595,7 +4598,7 @@ window.localDateYmd = function (date) {
                             var statusBadge = j.status === 'active'
                                 ? '<span class="badge bg-success ms-1" style="font-size:.65rem;">active</span>'
                                 : '<span class="badge bg-secondary ms-1" style="font-size:.65rem;">' + esc(j.status) + '</span>';
-                            return '<a class="dropdown-item py-1" href="#" data-jid="' + j.id + '" data-jlabel="' + label + '" data-jsub="' + esc(sub) + '">' +
+                            return '<a class="dropdown-item py-1" href="#" data-jid="' + j.id + '" data-jlabel="' + label + '" data-jsub="' + esc(sub) + '" data-jchip="' + esc(chipText) + '">' +
                                 '<strong>' + label + '</strong>' + statusBadge +
                                 (sub ? '<br><small class="text-muted">' + esc(sub) + '</small>' : '') +
                                 '</a>';
@@ -4603,7 +4606,7 @@ window.localDateYmd = function (date) {
                         dropdown.querySelectorAll('.dropdown-item').forEach(function(item) {
                             item.addEventListener('click', function(e) {
                                 e.preventDefault();
-                                setJobLink(this.dataset.jid, this.dataset.jlabel, null, this.dataset.jsub);
+                                setJobLink(this.dataset.jid, this.dataset.jlabel, null, this.dataset.jsub, this.dataset.jchip);
                                 dropdown.classList.remove('show');
                             });
                         });
@@ -4624,7 +4627,7 @@ window.localDateYmd = function (date) {
     }
 
     // Sets the job link state in the edit modal
-    window.setJobLink = function(jobId, planNumber, serviceType, sub) {
+    window.setJobLink = function(jobId, planNumber, serviceType, sub, chipText) {
         var hiddenId = document.getElementById('expJobId');
         var searchEl = document.getElementById('expJobSearch');
         var linkedEl = document.getElementById('expJobLinked');
@@ -4635,8 +4638,9 @@ window.localDateYmd = function (date) {
             hiddenId.value = jobId;
             searchEl.value = '';
             var label = planNumber || ('#' + jobId);
-            if (sub) label += ' — ' + sub;
-            badgeEl.textContent = label;
+            var full = sub ? (label + ' \u2014 ' + sub) : label;
+            badgeEl.textContent = chipText || full;   // place and plan type; the plan number and the rest stay in the tooltip
+            badgeEl.title = full;
             linkedEl.style.display = '';
             searchEl.placeholder = 'Search to change…';
         } else {
