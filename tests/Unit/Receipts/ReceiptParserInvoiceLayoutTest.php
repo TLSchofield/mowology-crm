@@ -1,0 +1,90 @@
+<?php
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+require_once dirname(__DIR__, 3) . '/app/Services/Receipts/ReceiptParser.php';
+
+/** Accounting-software invoice layout: activity table, invoice number, terms, due date. Invented names. */
+final class ReceiptParserInvoiceLayoutTest extends TestCase
+{
+    private function invoice(string $table, string $subtotal = '1,547.00', string $total = '1,624.35'): string
+    {
+        return "Acme Gardens\n1 Example St\nVancouver BC V0V 0V0\n7780000000\nowner@acme.example\n"
+            . "GST/HST Registration No.: 000000000RT0001\nINVOICE\nBILL TO\nSample Client\n10 Demo Ave\n"
+            . "INVOICE 1881\nDATE 29/11/2026\nTERMS Due on receipt\nDUE DATE 29/11/2026\n"
+            . "DATE ACTIVITY QTY RATE AMOUNT\n" . $table
+            . " SUBTOTAL $subtotal\nGST @ 5% 77.35\nTOTAL $total\nBALANCE DUE \$$total\nThank you for your business!\nPage 1 of 1";
+    }
+
+    public function testFullExample(): void
+    {
+        $r = parseReceiptText($this->invoice("19/11/2026 Gardening Services 1,547.00\n"));
+        $this->assertSame('1624.35', $r['total']);
+        $this->assertSame('1881', $r['invoice_number']);
+        $this->assertSame('Due on receipt', $r['terms']);
+        $this->assertSame('2026-11-29', $r['due_date']);
+        $this->assertCount(1, $r['line_items']);
+        $it = $r['line_items'][0];
+        $this->assertSame('Gardening Services', $it['name']);
+        $this->assertEquals(1, $it['quantity']);
+        $this->assertEquals(1547.00, $it['unit_price']);
+        $this->assertEquals(1547.00, (float)$it['line_total']);
+        $this->assertSame('2026-11-19', $it['date']);
+        $this->assertSame('match', $r['line_items_quality']);
+    }
+
+    public function testTwoRowsAndContinuation(): void
+    {
+        $r = parseReceiptText($this->invoice("19/11/2026 Pruning 1,000.00\n(front beds)\n20/11/2026 Cleanup 547.00\n"));
+        $this->assertCount(2, $r['line_items']);
+        $this->assertSame('Pruning (front beds)', $r['line_items'][0]['name']);
+        $this->assertSame('2026-11-20', $r['line_items'][1]['date']);
+        $this->assertSame('match', $r['line_items_quality']);
+    }
+
+    public function testQtyAndRate(): void
+    {
+        $r = parseReceiptText($this->invoice("19/11/2026 Mulch 2 400.00 800.00\n20/11/2026 Labour 7.5 99.6 747.00\n"));
+        $this->assertCount(2, $r['line_items']);
+        $this->assertEquals(2, $r['line_items'][0]['quantity']);
+        $this->assertEquals(400.00, $r['line_items'][0]['unit_price']);
+        $this->assertSame('800.00', $r['line_items'][0]['line_total']);
+    }
+
+    public function testThousandsCommaInTable(): void
+    {
+        $r = parseReceiptText($this->invoice("19/11/2026 Install 1 1,200.00 1,200.00\n20/11/2026 Soil 347.00\n"));
+        $this->assertCount(2, $r['line_items']);
+        $this->assertSame('1200.00', $r['line_items'][0]['line_total']);
+        $this->assertSame('match', $r['line_items_quality']);
+    }
+
+    public function testItemsThatDoNotAddUpAreNotAdopted(): void
+    {
+        $r = parseReceiptText($this->invoice("19/11/2026 Gardening Services 1,000.00\n"));
+        $this->assertSame([], $r['line_items']);
+    }
+
+    public function testBareInvoiceWordAndVariants(): void
+    {
+        $this->assertNull(extractInvoiceNumber(['INVOICE', 'DATE 29/11/2026']));
+        $this->assertSame('1881', extractInvoiceNumber(['Invoice #1881']));
+        $this->assertSame('A-77', extractInvoiceNumber(['INVOICE NO. A-77']));
+        $this->assertSame('Net 30', extractInvoiceTerms(['Net 30']));
+    }
+
+    public function testOrdinaryTillReceiptUnchanged(): void
+    {
+        $r = parseReceiptText("HARDWARE STORE\n2026-11-02 14:31\nGLOVES 12.00\nTWINE 8.00\nSUBTOTAL 20.00\nGST 1.00\nTOTAL 21.00\nVISA 21.00");
+        $this->assertNull($r['invoice_number']);
+        $this->assertNull($r['terms']);
+        $this->assertNull($r['due_date']);
+        $this->assertSame('21.00', $r['total']);
+        $this->assertSame('1.00', $r['gst']);
+        $this->assertSame('2026-11-02', $r['date']);
+        foreach ($r['line_items'] as $it) {
+            $this->assertNotSame('invoice_activity', $it['name_source'] ?? '');
+        }
+    }
+}
