@@ -29,8 +29,23 @@ if (!defined('APP_ROOT')) {
  * @param array|null $rawResponse Full Vision API response (for position-aware line items)
  * @return array Parsed fields with values (null if not found)
  */
+/**
+ * "1,624.35" read as the money amount 1.62 (every amount pattern is \d{1,6}[.,]\d{2}, so the comma was taken for a decimal
+ * point): a $1,624.35 emailed invoice filed as $1.62 (expense 617, 2026-12-01). A thousands comma is a comma between digit
+ * groups of exactly three that is followed by ".dd": drop it. One group only (up to 999,999.99): the amount patterns below read at most six whole digits, so a 7-digit amount stays as printed rather than being cut to its last six (Codex 2026-12-02). A decimal comma ("1,62") and a bare "1,000" are left alone. Pure.
+ */
+function stripThousandsSeparators(string $text): string
+{
+    return (string)preg_replace_callback(
+        '/(?<![\d.,])(\d{1,3},\d{3})(?=\.\d{2}(?!\d))/',
+        static fn(array $m): string => str_replace(',', '', $m[1]),
+        $text
+    );
+}
+
 function parseReceiptText(string $ocrText, ?array $rawResponse = null, ?array $vendorProfile = null): array
 {
+    $ocrText = stripThousandsSeparators($ocrText);   // 1,624.35 -> 1624.35 before any amount pattern runs
     $result = [
         'total'          => null,
         'gst'            => null,

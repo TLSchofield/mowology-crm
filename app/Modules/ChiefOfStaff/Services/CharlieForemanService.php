@@ -75,6 +75,17 @@ class CharlieForemanService
         $new = $this->urgent->unsent($this->urgent->find());
         if (!$new) return ['sent' => 0, 'error' => null];
         if (!TenantMailPolicy::forCurrentBusiness($this->db)->ownerAutomationMailAllowed()) {
+            // Email is off. The original business's owner gets the urgent line as a push instead (Tim, 2026-12-02); tenants stay held.
+            if (Tenant::isDefault() && !empty($owner['id']) && class_exists('PushDispatcher')) {
+                try {
+                    $mail = CharlieUrgentService::email($new, CharlieVoice::firstName($owner), $baseUrl);
+                    PushDispatcher::notifyUser((int)$owner['id'], 'Needs you', mb_substr((string)$mail['subject'], 0, 180), ['screen' => 'kaname']);
+                    $this->urgent->record($new, null);
+                    return ['sent' => count($new), 'error' => null, 'via' => 'push'];
+                } catch (Throwable $e) {
+                    error_log('Charlie urgent push: ' . $e->getMessage());
+                }
+            }
             return ['sent' => 0, 'error' => null, 'off' => true];
         }
         $to = trim((string)($owner['email'] ?? ''));

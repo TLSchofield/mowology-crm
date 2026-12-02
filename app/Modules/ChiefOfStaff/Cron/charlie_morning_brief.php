@@ -197,6 +197,10 @@ try {
         $__finish('success', $summary);
         exit;
     }
+    if (!$mailPolicy->dailyBriefEmailEnabled()) {   // off for everyone unless the owner turned it on (Tim, 2026-12-02)
+        $__finish('success', $summary . '; daily brief email is off (it stays on the dashboard)');
+        exit;
+    }
     $to = trim((string)($owner['email'] ?? ''));
     if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
         $desk->markEmailed($today, 'Owner has no valid email');
