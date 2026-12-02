@@ -87,4 +87,31 @@ final class ReceiptParserInvoiceLayoutTest extends TestCase
             $this->assertNotSame('invoice_activity', $it['name_source'] ?? '');
         }
     }
+
+    public function testTermsNeedInvoiceStructure(): void
+    {
+        $r = parseReceiptText("ACME GAS\nDue on receipt\nFuel 50.00\nTOTAL 50.00");
+        $this->assertNull($r['terms']);
+        $this->assertNull(extractInvoiceTerms(['BANK', 'Net 30']));
+        $this->assertSame('Net 30', extractInvoiceTerms(['TERMS Net 30']));
+        $this->assertSame('Net 30', extractInvoiceTerms(['INVOICE', 'Net 30']));
+    }
+
+    public function testBalanceForwardRowsAreNotItems(): void
+    {
+        $r = parseReceiptText("ACME SERVICES\nINVOICE 42\nDATE ACTIVITY QTY RATE AMOUNT\n11/01/2026 Balance forward 75.00\n11/02/2026 Repair 25.00\nTOTAL 100.00");
+        $this->assertSame([], $r['line_items']);
+        $rows = extractInvoiceActivityItems(['DATE ACTIVITY QTY RATE AMOUNT', '11/01/2026 Payment received 75.00', 'thanks', '11/02/2026 Repair 25.00']);
+        $this->assertCount(1, $rows);
+        $this->assertSame('Repair', $rows[0]['name']);
+    }
+
+    public function testDecimalEndingDescriptionKeepsWholeText(): void
+    {
+        $rows = extractInvoiceActivityItems(['DATE ACTIVITY QTY RATE AMOUNT', '11/01/2026 Treatment area 1.25 100.00']);
+        $this->assertSame('Treatment area 1.25', $rows[0]['name']);
+        $rows = extractInvoiceActivityItems(['DATE ACTIVITY AMOUNT', '11/01/2026 Mulch 2 400.00 800.00']);
+        $this->assertCount(1, $rows);
+        $this->assertSame('Mulch 2 400.00', $rows[0]['name']);
+    }
 }

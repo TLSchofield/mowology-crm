@@ -1405,10 +1405,19 @@ function extractInvoiceNumber(array $lines): ?string
 /** Payment terms printed as "TERMS Due on receipt" or on a line of their own ("Net 30"). Pure. */
 function extractInvoiceTerms(array $lines): ?string
 {
+    $isInvoice = extractInvoiceNumber($lines) !== null;
+    foreach ($lines as $rawLine) {
+        $line = trim($rawLine);
+        if (preg_match('/^(?:INVOICE|BILL\s+TO)\s*:?$/i', $line)
+            || (preg_match('/\b(?:ACTIVITY|DESCRIPTION)\b/i', $line) && preg_match('/\bAMOUNT\b/i', $line)
+                && preg_match('/\b(?:QTY|QUANTITY|RATE)\b/i', $line))) {
+            $isInvoice = true;
+        }
+    }
     foreach ($lines as $rawLine) {
         $line = trim($rawLine);
         if (preg_match('/^TERMS\s*[:\-]?\s*(\S.*)$/i', $line, $m)) return trim($m[1]);
-        if (preg_match('/^(?:Due\s+(?:on|upon)\s+receipt|Net\s*\d{1,3})$/i', $line, $m)) return $m[0];
+        if ($isInvoice && preg_match('/^(?:Due\s+(?:on|upon)\s+receipt|Net\s*\d{1,3})$/i', $line, $m)) return $m[0];
     }
     return null;
 }
@@ -1436,7 +1445,12 @@ function extractInvoiceActivityItems(array $lines, ?string $order = null): array
     $items = [];
     $inTable = false;
     $money = '(?:(?:CA|C|US)\$|\$)?\s*(\d+\.\d{2})';
-    $pattern = '/^(?:(\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4})\s+)?(.+?)(?:\s+(\d+(?:\.\d+)?)\s+' . $money . '|\s+' . $money . ')?\s+' . $money . '\s*$/i';
+    $datePart = '^(?:(\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4})\s+)?';
+    $qtyPattern = '/' . $datePart . '(.+?)\s+(\d+(?:\.\d{1,2})?)\s+' . $money . '\s+' . $money . '\s*$/i';
+    $simplePattern = '/' . $datePart . '(.+?)\s+' . $money . '\s*$/i';
+    $skipRow = '/^(?:balance|previous\s+balance|prior\s+balance|payments?|credit|discount|deposit)\b/i';
+    $hasQtyRate = false;
+    $skippedLast = false;
 
     foreach ($lines as $rawLine) {
         $line = trim(stripThousandsSeparators($rawLine));
@@ -1446,18 +1460,32 @@ function extractInvoiceActivityItems(array $lines, ?string $order = null): array
             if (preg_match('/\b(?:ACTIVITY|DESCRIPTION)\b/i', $line) && preg_match('/\bAMOUNT\b/i', $line)
                 && preg_match('/\b(?:QTY|QUANTITY|RATE)\b/i', $line)) {
                 $inTable = true;
+                $hasQtyRate = (bool)preg_match('/\bQTY\b|\bQUANTITY\b/i', $line) && preg_match('/\bRATE\b/i', $line);
             }
             continue;
         }
-        if (preg_match('/^(?:SUB\s*TOTAL|TOTAL|BALANCE|TAX|GST|PST|HST)\b/i', $line)) break;
+        if (preg_match('/^(?:SUB\s*TOTAL|TOTAL|BALANCE\s+DUE|TAX|GST|PST|HST)\b/i', $line)) break;
 
-        if (!preg_match($pattern, $line, $m)) {
-            if ($items && !preg_match('/\d+\.\d{2}/', $line)) {
+        // Qty and rate columns are read only when the header names both and qty x rate = amount.
+        $m = null;
+        if ($hasQtyRate && preg_match($qtyPattern, $line, $q)
+            && abs((float)$q[3] * (float)$q[4] - (float)$q[5]) <= 0.01 + 0.000000001) {
+            $m = [1 => $q[1], 2 => $q[2], 3 => $q[3], 4 => $q[4], 5 => '', 6 => $q[5]];
+        } elseif (preg_match($simplePattern, $line, $q)) {
+            $m = [1 => $q[1], 2 => $q[2], 3 => '', 4 => '', 5 => '', 6 => $q[3]];
+        }
+        if ($m !== null && preg_match($skipRow, trim($m[2]))) {   // balance / payment rows are not purchases
+            $skippedLast = true;
+            continue;
+        }
+        if ($m === null) {
+            if ($items && !$skippedLast && !preg_match('/\d+\.\d{2}/', $line)) {
                 $last = count($items) - 1;
                 $items[$last]['name'] .= ' ' . $line;
             }
             continue;
         }
+        $skippedLast = false;
         $name = trim($m[2]);
         $amount = (float)$m[6];
         $qty = 1.0;
