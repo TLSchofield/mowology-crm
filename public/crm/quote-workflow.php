@@ -1190,7 +1190,8 @@ Work to be completed weather permitting.</textarea>
                     shapeType: 'polygon',
                     color: isArrival ? '#FFD700' : '#2D8659',
                     strokeColor: isArrival ? '#FFD700' : '#2D8659',
-                    fillOpacity: isArrival ? 0.06 : 0.12
+                    fillOpacity: isArrival ? 0.06 : 0.12,
+                    clickable: false // context only: let clicks inside the border reach the map so drawing works there
                 });
             });
         });

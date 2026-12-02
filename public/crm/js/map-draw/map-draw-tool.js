@@ -403,7 +403,7 @@
     /**
      * Draw a previously-saved shape from coordinates.
      * @param coords  [{lat,lng}, ...] OR [[lat,lng], ...]
-     * @param style   {shapeType, color, strokeColor, fillOpacity, weight, dashArray, editable, label}
+     * @param style   {shapeType, color, strokeColor, fillOpacity, weight, dashArray, editable, clickable (false = clicks pass through to the map), label}
      * @return the Google Maps overlay (or null)
      */
     MapDrawTool.prototype.renderShape = function (coords, style) {
@@ -419,6 +419,7 @@
                 strokeColor: style.color || this._opts.polylineColor,
                 strokeWeight: style.weight || 3,
                 editable: !!style.editable,
+                clickable: style.clickable !== false,
                 map: this._map,
             });
         } else {
@@ -429,6 +430,7 @@
                 strokeColor: style.strokeColor || style.color || this._opts.polygonStroke,
                 strokeWeight: style.weight || 2,
                 editable: !!style.editable,
+                clickable: style.clickable !== false,
                 map: this._map,
             });
         }
