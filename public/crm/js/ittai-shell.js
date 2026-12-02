@@ -620,6 +620,15 @@
         var l = li.getBoundingClientRect();
         card.style.setProperty('--fw-l', Math.round(spine - 86) + 'px');
         card.style.top = Math.round(l.top + (parseFloat(getComputedStyle(li).paddingTop) || 0)) + 'px';   /* the one fixed place: the CSS padding, never a measure of the page */
+        // A different head than the last page showed: her card fades in (Tim, 2026-12-02: "fade"). The same head on the next page, or a
+        // reduced-motion setting, means no motion at all. Fade-in only: the old page's card is gone when this page loads.
+        if (!li.hasAttribute('data-placed')) {
+            try {
+                var headKey = li.getAttribute('aria-label') || '', lastKey = sessionStorage.getItem('it-card-head');
+                sessionStorage.setItem('it-card-head', headKey);
+                if (headKey && lastKey && lastKey !== headKey && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) card.classList.add('it-card-fade-in');
+            } catch (e) { /* storage blocked: no fade, nothing else changes */ }
+        }
         li.setAttribute('data-placed', '1');
         if (!li.hasAttribute('data-ready')) requestAnimationFrame(function () { requestAnimationFrame(function () { li.setAttribute('data-ready', '1'); }); });
         if (!pg) return;

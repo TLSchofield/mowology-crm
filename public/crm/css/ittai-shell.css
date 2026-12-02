@@ -872,3 +872,8 @@ body.it-shell.it-shell .it-kan-mark { display: none; }
   body.it-shell.it-shell .it-kan-line.is-top .it-kan-mark:focus-visible { outline: var(--it-stroke-focus) solid var(--it-focus); outline-offset: 3px; }
   body.it-kan-seated.it-shell .sidebar.it-sidebar:not(.collapsed) .it-logo { display: none; }
 }
+
+/* A different head's card fades in after a page change (ittai-shell.js measureFw); the same head's card never animates. */
+body.it-shell.it-shell .it-fw-card .it-fwc-box.it-card-fade-in { animation: it-card-in 180ms ease-out both; }
+@keyframes it-card-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { body.it-shell.it-shell .it-fw-card .it-fwc-box.it-card-fade-in { animation: none; } }
