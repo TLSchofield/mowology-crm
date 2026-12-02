@@ -53,7 +53,9 @@
 (function () {
   'use strict';
   var ua = navigator.userAgent || '';
-  var isAndroid = /Android/i.test(ua);
+  // Support can open the page with ?phone=samsung (or pixel, other) when a phone won't say what it is; that also counts as Android.
+  var forced = (/[?&]phone=(samsung|pixel|other)\b/.exec(location.search) || [])[1] || '';
+  var isAndroid = /Android/i.test(ua) || forced !== '';
 
   // Steps are plain data, so each phone maker gets only the steps that matter to it.
   var STEPS = {
@@ -113,8 +115,6 @@
 
   // Phone maker and model: Chrome and Samsung Internet on Android can report them (Client Hints).
   // Where the browser won't say, fall back to the user-agent text, then to the general steps.
-  // Support can open the page with ?phone=samsung (or pixel) to show those steps when a phone won't say what it is.
-  var forced = (/[?&]phone=(samsung|pixel|other)\b/.exec(location.search) || [])[1] || '';
   var initial = forced || kindOf('', '');
   show(initial, initial === 'samsung' ? 'Samsung phone' : (initial === 'pixel' ? 'Pixel phone' : ''));
   var uad = navigator.userAgentData;
