@@ -263,6 +263,14 @@ class ExpenseLineItemService
             throw $e;
         }
 
+        // A hand link or unlink is final: the catalogue never fills this line's own product again (LineProductLinkService).
+        try {
+            require_once __DIR__ . '/LineProductLinkService.php';
+            (new LineProductLinkService($this->db))->noteChoice($lineItemId, $newProductId);
+        } catch (Throwable $e) {
+            error_log('Own product choice note: ' . $e->getMessage());
+        }
+
         // Train as you link — vendor catalog alias + SKU memory
         if ($newProductId && !empty($li['vendor_id'])) {
             $vendorId = (int)$li['vendor_id'];

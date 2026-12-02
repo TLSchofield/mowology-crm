@@ -154,6 +154,11 @@ try {
             echo json_encode(['success' => true, 'product' => $history['product'], 'by_vendor' => $prices->byVendor($productId), 'history' => $history['history']]);
             break;
 
+        case 'own_product_confirm': // POST line_id, product_id — "yes, that is my product" (LineProductLinkService)
+            if (!$canEdit) throw new Exception('Permission denied: expenses.edit required');
+            echo json_encode(handleOwnProductConfirm($db, $input));
+            break;
+
         case 'catalog_confirm':   // POST line_id, product_id — "yes" / "it's this one"
         case 'catalog_dismiss':   // POST line_id — "not this"
         case 'catalog_add':       // POST line_id, family, name, brand? — "Add to catalogue"
@@ -911,6 +916,24 @@ function handleUpdate(PDO $db, ?array $input, array $user): void
 
 
 /** The expense gate for this request — the one door for every expense change. */
+/** "Yes, that is my product" on a receipt line: thin controller over LineProductLinkService. */
+function handleOwnProductConfirm(PDO $db, ?array $input): array
+{
+    if (!$input) throw new Exception('No data provided');
+    if (!verifyCSRFToken($input['csrf_token'] ?? '')) throw new Exception('Invalid security token');
+    $lineId = (int)($input['line_id'] ?? 0);
+    $s = $db->prepare("SELECT expense_id FROM expense_line_items WHERE id = ?");
+    $s->execute([$lineId]);
+    $expenseId = (int)$s->fetchColumn();
+    if (!$expenseId) throw new Exception('Line not found');
+    assertCanEditExpense($db, $expenseId);
+    require_once APP_ROOT . '/Modules/Expenses/Services/ExpenseLineItemService.php';   // loads updateProductInventory
+    require_once APP_ROOT . '/Modules/Expenses/Services/LineProductLinkService.php';
+    $actor = expenseActor();
+    $r = (new LineProductLinkService($db))->confirm($lineId, (int)($input['product_id'] ?? 0), (int)($actor['id'] ?? 0) ?: null);
+    return ['success' => !empty($r['ok'])] + $r + (empty($r['ok']) ? ['error' => $r['message'] ?? 'Not saved'] : []);
+}
+
 /** A person's catalogue decision on one receipt line: thin controller over ReceiptCatalogService. */
 function handleCatalogLine(PDO $db, ?array $input, string $action): array
 {

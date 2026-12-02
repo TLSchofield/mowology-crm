@@ -259,6 +259,7 @@ require_once __DIR__ . '/../app/Modules/Operations/Services/TripSegmentService.p
 require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptFactsService.php';   // printed receipt facts (1227); StopEvidence uses its parser
 require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptParserScoreService.php';
 require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptCatalogService.php';
+require_once __DIR__ . '/../app/Modules/Expenses/Services/LineProductLinkService.php';   // catalogue product -> own product (1472)
 require_once __DIR__ . '/../app/Modules/Operations/Services/StopEvidenceService.php';
 require_once __DIR__ . '/../app/Modules/Operations/Services/TripCostService.php';
 // Work with nothing scheduled + real visit lengths (migrations 1265 / 1266)

@@ -6275,7 +6275,7 @@ window.localDateYmd = function (date) {
         if (hasQty) header += '<th class="text-center">Qty</th>';
         if (hasUp)  header += '<th class="text-end">Unit $</th>';
         header += '<th class="text-end">Total</th>';
-        header += '<th class="text-center">CRM Product</th>';  // Always show
+        header += '<th class="text-center">Your product</th>';  // Always show: the business's own product, not the supplier catalogue
         header += '<th></th>';                                  // Edit/Delete col
         header += '</tr>';
 
@@ -6359,13 +6359,25 @@ window.localDateYmd = function (date) {
     function mwCatHow(m) { return m === 'alias' ? 'Penny knew it' : (m === 'exact' ? 'matched by name' : (m === 'added' ? 'added by you' : 'confirmed')); }
     function mwCatMoney(v) { return '$' + Number(v || 0).toFixed(2); }
     function mwCatUnit(v, label) { return v == null || !label ? '' : ' ($' + Number(v).toFixed(2) + esc(label.substring(1)) + ')'; }
+    // Which link is which: the supplier catalogue (shared, what the supplier sells) vs the business's own product (what is sold or stocked).
+    function mwCatOwn(id, o) {
+        var pre = '<div class="mw-li-own">Your product: ';
+        if (!o) return '';
+        if (o.state === 'linked') return pre + '<strong>' + esc(o.name) + '</strong> <span class="text-success" aria-label="linked">&#10003; linked</span></div>';
+        if (!mwCatCanDecide && o.state === 'suggested') return pre + '<span class="text-muted">' + esc(o.name) + '? (the office can confirm)</span></div>';
+        if (o.state === 'suggested') {
+            return pre + '<strong>' + esc(o.name) + '</strong>? <button type="button" class="btn btn-outline-success btn-sm py-0 px-2" data-cat-act="own-yes" data-cat-product="' + o.product_id + '">Link</button></div>';
+        }
+        return pre + '<span class="text-muted">not linked</span> <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="showProductSearch(' + id + ', this)">Link</button></div>';
+    }
     function mwCatCell(id, c) {
         if (!c || !c.eligible) return '';
         var h = '<div class="mw-li-cat small mt-1" data-cat-line="' + id + '">';
         if (c.product) {
-            h += 'Catalogue: <strong>' + esc(c.product.name) + '</strong> <span class="text-muted">(' + esc(mwCatHow(c.match)) + ')</span>'
+            h += 'Supplier catalogue: <strong>' + esc(c.product.name) + '</strong> <span class="text-success" aria-label="matched">&#10003;</span> <span class="text-muted">(' + esc(mwCatHow(c.match)) + ')</span>'
                + (mwCatCanDecide ? ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-cat-act="find">change</button>' : '')
                + ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-cat-act="history" data-cat-product="' + c.product.id + '">price history</button>';
+            h += mwCatOwn(id, c.own);
             if (c.hint) {
                 h += '<div class="mw-li-hint">Last paid ' + mwCatMoney(c.hint.last.price) + ' at ' + esc(c.hint.last.vendor) + ' (' + esc(c.hint.last.date) + ')'
                    + mwCatUnit(c.hint.last.per_unit_value, c.hint.last.per_unit_label) + ' · cheapest ' + mwCatMoney(c.hint.cheapest.price) + ' at ' + esc(c.hint.cheapest.vendor)
@@ -6478,7 +6490,8 @@ window.localDateYmd = function (date) {
             return;
         }
         var body = { line_id: line };
-        if (act === 'yes' || act === 'pick') { body.action = 'catalog_confirm'; body.product_id = parseInt(b.getAttribute('data-cat-product'), 10); }
+        if (act === 'own-yes') { body.action = 'own_product_confirm'; body.product_id = parseInt(b.getAttribute('data-cat-product'), 10); }
+        else if (act === 'yes' || act === 'pick') { body.action = 'catalog_confirm'; body.product_id = parseInt(b.getAttribute('data-cat-product'), 10); }
         else if (act === 'no') body.action = 'catalog_dismiss';
         else if (act === 'save') {
             body.action = 'catalog_add';
@@ -6494,6 +6507,12 @@ window.localDateYmd = function (date) {
         Array.prototype.forEach.call(all, function (x) { x.disabled = true; });
         try {
             var d = await mwCatPost(body);
+            if (act === 'own-yes') {                                   // the Your product column and this line both change: redraw the receipt
+                if (typeof mwToast === 'function' && d.product) mwToast('Linked to ' + d.product.name + ' — the next line like it will link itself');
+                var expId = parseInt((document.getElementById('expenseId') || {}).value || '0', 10);
+                if (expId) editExpense(expId);
+                return;
+            }
             mwCatPaint(d.lines);
             if (typeof mwToast === 'function' && d.product) mwToast('Catalogue: ' + d.product.name + ' — Penny will link it by herself next time');
         } catch (e) {
