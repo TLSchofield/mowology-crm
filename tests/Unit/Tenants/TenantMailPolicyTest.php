@@ -60,4 +60,18 @@ final class TenantMailPolicyTest extends TestCase
         $cron = (string)file_get_contents($sources['morning and month close'][0]);
         self::assertGreaterThanOrEqual(2, substr_count($cron, '->ownerAutomationMailAllowed()'));
     }
+
+    public function testDailyBriefEmailIsOffForEveryoneUntilSwitchedOn(): void
+    {
+        foreach ([true, false] as $default) {
+            $off = new TenantMailPolicy($default, static fn(string $key) => false);
+            self::assertFalse($off->dailyBriefEmailEnabled(), 'unset is off, even for the original business');
+            $other = new TenantMailPolicy($default, static fn(string $key) => '0');
+            self::assertFalse($other->dailyBriefEmailEnabled());
+            $broken = new TenantMailPolicy($default, static function (string $key) { throw new RuntimeException('db'); });
+            self::assertFalse($broken->dailyBriefEmailEnabled(), 'fails closed');
+            $on = new TenantMailPolicy($default, static fn(string $key) => $key === 'owner_daily_brief_email' ? '1' : false);
+            self::assertTrue($on->dailyBriefEmailEnabled());
+        }
+    }
 }

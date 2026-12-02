@@ -38,6 +38,20 @@ final class TenantMailPolicy
         return $this->allowed('tenant_owner_mail_enabled');
     }
 
+    /**
+     * The daily brief email is OFF for every business, the original one included, until its owner switches it on
+     * (ops_settings owner_daily_brief_email = '1'). Tim, 2026-12-02: a 17-line digest in the inbox is the opposite of a quiet
+     * app; the brief stays on the dashboard. Urgent alerts and the other owner mail follow ownerAutomationMailAllowed().
+     */
+    public function dailyBriefEmailEnabled(): bool
+    {
+        try {
+            return ($this->settingReader)('owner_daily_brief_email') === '1';
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
     private function allowed(string $key): bool
     {
         if ($this->defaultBusiness) return true;
