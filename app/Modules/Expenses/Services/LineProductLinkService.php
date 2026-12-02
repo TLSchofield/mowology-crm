@@ -19,6 +19,8 @@ class LineProductLinkService
 {
     public const SUGGEST_AT = 0.6;
     public const MARGIN = 0.2;
+    /** Lines looked at per receipt save. */
+    public const MAX_LINES = 60;
 
     private PDO $db;
     /** @var ?array<int, array{id: int, name: string, norm: string, tokens: string[]}> */
@@ -42,10 +44,10 @@ class LineProductLinkService
         }
     }
 
-    /** Lower case, letters and digits only, one space between words. PURE. */
+    /** Lower case (any alphabet), letters and digits only, one space between words. PURE. */
     public static function normalise(string $s): string
     {
-        return trim(preg_replace('/\s+/', ' ', preg_replace('/[^a-z0-9]+/', ' ', strtolower($s))));
+        return trim(preg_replace('/\s+/u', ' ', preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($s, 'UTF-8'))));
     }
 
     /**
@@ -67,41 +69,68 @@ class LineProductLinkService
      */
     public function resolve(int $catalogProductId, bool $store = true): array
     {
-        $none = ['state' => 'none'];
-        if (!$this->ready() || $catalogProductId <= 0) return $none;
-        $s = $this->db->prepare("SELECT l.product_id, l.source, p.name FROM catalog_own_product_links l
-                                 JOIN products p ON p.id = l.product_id WHERE l.catalog_product_id = ? AND p.is_archived = 0");
-        $s->execute([$catalogProductId]);
-        if ($r = $s->fetch(PDO::FETCH_ASSOC)) {
-            return ['state' => 'linked', 'product_id' => (int)$r['product_id'], 'name' => (string)$r['name'], 'source' => (string)$r['source']];
-        }
-        $c = $this->db->prepare("SELECT canonical_name, common_names FROM catalog_products WHERE id = ?");
-        $c->execute([$catalogProductId]);
-        $cat = $c->fetch(PDO::FETCH_ASSOC);
-        if (!$cat) return $none;
+        return $this->resolveMany([$catalogProductId], $store)[$catalogProductId] ?? ['state' => 'none'];
+    }
 
-        $names = array_filter(array_merge([(string)$cat['canonical_name']], explode('|', (string)$cat['common_names'])), 'strlen');
-        $norms = array_values(array_filter(array_map([self::class, 'normalise'], $names), 'strlen'));
+    /**
+     * resolve() for several catalogue products with one query for the stored links and one for the catalogue rows.
+     * Only the catalogue's canonical name auto-links; a common name or a close wording is a suggestion.
+     * @param int[] $ids
+     * @return array<int, array{state: string, product_id?: int, name?: string, source?: string}> keyed by catalogue product id
+     */
+    public function resolveMany(array $ids, bool $store = true): array
+    {
+        $out = [];
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn($i) => $i > 0)));
+        foreach ($ids as $i) $out[$i] = ['state' => 'none'];
+        if (!$ids || !$this->ready()) return $out;
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $s = $this->db->prepare("SELECT l.catalog_product_id, l.product_id, l.source, p.name FROM catalog_own_product_links l
+                                 JOIN products p ON p.id = l.product_id WHERE l.catalog_product_id IN ($in) AND p.is_archived = 0");
+        $s->execute($ids);
+        foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $out[(int)$r['catalog_product_id']] = ['state' => 'linked', 'product_id' => (int)$r['product_id'], 'name' => (string)$r['name'], 'source' => (string)$r['source']];
+        }
+        $todo = array_values(array_filter($ids, static fn($i) => $out[$i]['state'] === 'none'));
+        if (!$todo) return $out;
+        $in = implode(',', array_fill(0, count($todo), '?'));
+        $c = $this->db->prepare("SELECT id, canonical_name, common_names FROM catalog_products WHERE id IN ($in)");
+        $c->execute($todo);
         $own = $this->ownProducts();
-        $exact = [];
-        foreach ($own as $p) if ($p['norm'] !== '' && in_array($p['norm'], $norms, true)) $exact[] = $p;
-        if (count($exact) === 1) {
-            if ($store) $this->remember($catalogProductId, $exact[0]['id'], 'exact', null);
-            return ['state' => 'linked', 'product_id' => $exact[0]['id'], 'name' => $exact[0]['name'], 'source' => 'exact'];
+        foreach ($c->fetchAll(PDO::FETCH_ASSOC) as $cat) {
+            $id = (int)$cat['id'];
+            $canon = self::normalise((string)$cat['canonical_name']);
+            $commons = array_values(array_filter(array_map([self::class, 'normalise'], explode('|', (string)$cat['common_names'])), 'strlen'));
+            $exact = [];
+            $viaCommon = [];
+            foreach ($own as $p) {
+                if ($p['norm'] === '') continue;
+                if ($p['norm'] === $canon) $exact[] = $p;
+                elseif (in_array($p['norm'], $commons, true)) $viaCommon[] = $p;
+            }
+            if (count($exact) === 1) {
+                if ($store) $this->remember($id, $exact[0]['id'], 'exact', null);
+                $out[$id] = ['state' => 'linked', 'product_id' => $exact[0]['id'], 'name' => $exact[0]['name'], 'source' => 'exact'];
+                continue;
+            }
+            if (count($exact) > 1) continue;   // two products with the same name: a person picks
+            if (count($viaCommon) === 1) {      // a common name is only a likely match: one tap to confirm
+                $out[$id] = ['state' => 'suggested', 'product_id' => $viaCommon[0]['id'], 'name' => $viaCommon[0]['name']];
+                continue;
+            }
+            $want = ReceiptCatalogService::tokens((string)$cat['canonical_name']);
+            $scored = [];
+            foreach ($own as $p) {
+                $sc = self::overlap($want, $p['tokens']);
+                if ($sc >= self::SUGGEST_AT) $scored[] = ['p' => $p, 'score' => $sc];
+            }
+            usort($scored, static fn($x, $y) => $y['score'] <=> $x['score']);
+            if (!$scored) continue;
+            $next = $scored[1]['score'] ?? 0.0;
+            if ($scored[0]['score'] - $next < self::MARGIN) continue;
+            $out[$id] = ['state' => 'suggested', 'product_id' => $scored[0]['p']['id'], 'name' => $scored[0]['p']['name']];
         }
-        if (count($exact) > 1) return $none;   // two products with the same name: a person picks
-
-        $want = ReceiptCatalogService::tokens((string)$cat['canonical_name']);
-        $scored = [];
-        foreach ($own as $p) {
-            $sc = self::overlap($want, $p['tokens']);
-            if ($sc >= self::SUGGEST_AT) $scored[] = ['p' => $p, 'score' => $sc];
-        }
-        usort($scored, static fn($x, $y) => $y['score'] <=> $x['score']);
-        if (!$scored) return $none;
-        $next = $scored[1]['score'] ?? 0.0;
-        if ($scored[0]['score'] - $next < self::MARGIN) return $none;
-        return ['state' => 'suggested', 'product_id' => $scored[0]['p']['id'], 'name' => $scored[0]['p']['name']];
+        return $out;
     }
 
     /**
@@ -116,12 +145,17 @@ class LineProductLinkService
                                  LEFT JOIN expense_line_own_choices c ON c.line_item_id = l.id WHERE l.expense_id = ?");
         $s->execute([$expenseId]);
         $out = [];
-        foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            if (!empty($r['product_id'])) { $out[(int)$r['id']] = ['state' => 'linked', 'product_id' => (int)$r['product_id'], 'name' => (string)$r['own_name']]; continue; }
-            if (!empty($r['chosen']) || empty($r['catalog_product_id'])) { $out[(int)$r['id']] = ['state' => 'none', 'declined' => !empty($r['chosen'])]; continue; }
-            $x = $this->resolve((int)$r['catalog_product_id'], false);
-            // 'linked' with no own product yet = about to fill (a stored link the line has not taken): offer it as a one-tap too.
-            $out[(int)$r['id']] = $x['state'] === 'linked' ? ['state' => 'suggested'] + $x : $x;
+        $rows = $s->fetchAll(PDO::FETCH_ASSOC);
+        $ask = [];
+        foreach ($rows as $r) if (empty($r['product_id']) && empty($r['chosen']) && !empty($r['catalog_product_id'])) $ask[] = (int)$r['catalog_product_id'];
+        $res = $this->resolveMany($ask, false);
+        foreach ($rows as $r) {
+            $id = (int)$r['id'];
+            if (!empty($r['product_id'])) { $out[$id] = ['state' => 'linked', 'product_id' => (int)$r['product_id'], 'name' => (string)$r['own_name']]; continue; }
+            if (!empty($r['chosen']) || empty($r['catalog_product_id'])) { $out[$id] = ['state' => 'none', 'declined' => !empty($r['chosen'])]; continue; }
+            $x = $res[(int)$r['catalog_product_id']] ?? ['state' => 'none'];
+            // 'linked' with no own product yet = a stored link this line has not taken: offer it as a one-tap too.
+            $out[$id] = $x['state'] === 'linked' ? ['state' => 'suggested'] + $x : $x;
         }
         return $out;
     }
@@ -130,83 +164,96 @@ class LineProductLinkService
     public function fillLine(int $lineId): bool
     {
         if (!$this->ready()) return false;
-        $s = $this->db->prepare("SELECT l.id, l.product_id, l.catalog_product_id, l.quantity FROM expense_line_items l
-                                 LEFT JOIN expense_line_own_choices c ON c.line_item_id = l.id
-                                 WHERE l.id = ? AND c.line_item_id IS NULL");
+        $s = $this->db->prepare("SELECT id, product_id, catalog_product_id, quantity FROM expense_line_items WHERE id = ?");
         $s->execute([$lineId]);
         $l = $s->fetch(PDO::FETCH_ASSOC);
         if (!$l || !empty($l['product_id']) || empty($l['catalog_product_id'])) return false;
         $r = $this->resolve((int)$l['catalog_product_id']);
-        if ($r['state'] !== 'linked') return false;
-        $this->setLine((int)$l['id'], null, (int)$r['product_id'], (float)($l['quantity'] ?? 1));
-        return true;
+        return $r['state'] === 'linked' && $this->applyFill((int)$l['id'], (int)$r['product_id'], (float)($l['quantity'] ?? 1));
     }
 
-    /** Fill every eligible line of a receipt. Returns how many were linked. */
+    /** Fill the eligible lines of a receipt (the first MAX_LINES). Returns how many were linked. */
     public function fillExpense(int $expenseId): int
     {
         if (!$this->ready()) return 0;
-        $s = $this->db->prepare("SELECT id FROM expense_line_items WHERE expense_id = ? AND product_id IS NULL AND catalog_product_id IS NOT NULL");
+        $s = $this->db->prepare("SELECT l.id, l.catalog_product_id, l.quantity FROM expense_line_items l
+                                 WHERE l.expense_id = ? AND l.product_id IS NULL AND l.catalog_product_id IS NOT NULL
+                                   AND NOT EXISTS (SELECT 1 FROM expense_line_own_choices c WHERE c.line_item_id = l.id)
+                                 ORDER BY l.id LIMIT " . self::MAX_LINES);
         $s->execute([$expenseId]);
+        $lines = $s->fetchAll(PDO::FETCH_ASSOC);
+        if (!$lines) return 0;
+        $res = $this->resolveMany(array_column($lines, 'catalog_product_id'));
         $n = 0;
-        foreach ($s->fetchAll(PDO::FETCH_COLUMN) as $id) if ($this->fillLine((int)$id)) $n++;
+        foreach ($lines as $l) {
+            $r = $res[(int)$l['catalog_product_id']] ?? ['state' => 'none'];
+            if ($r['state'] === 'linked' && $this->applyFill((int)$l['id'], (int)$r['product_id'], (float)($l['quantity'] ?? 1))) $n++;
+        }
         return $n;
     }
 
-    /** A person's "yes, this is my product": sets the line, notes the choice, teaches the catalogue → product link. */
+    /** A person's "yes, this is my product": one locked step sets the line (stock follows), notes the choice, teaches the catalogue link. */
     public function confirm(int $lineId, int $productId, ?int $userId = null): array
     {
         if (!$this->ready()) return ['ok' => false, 'message' => 'Not set up yet.'];
         $p = $this->db->prepare("SELECT id, name FROM products WHERE id = ? AND is_archived = 0");
         $p->execute([$productId]);
         $prod = $p->fetch(PDO::FETCH_ASSOC);
-        $l = $this->db->prepare("SELECT id, product_id, catalog_product_id, quantity FROM expense_line_items WHERE id = ?");
+        $l = $this->db->prepare("SELECT catalog_product_id FROM expense_line_items WHERE id = ?");
         $l->execute([$lineId]);
         $line = $l->fetch(PDO::FETCH_ASSOC);
         if (!$prod || !$line) return ['ok' => false, 'message' => 'That line or product is gone.'];
-        $this->setLine($lineId, !empty($line['product_id']) ? (int)$line['product_id'] : null, $productId, (float)($line['quantity'] ?? 1));
-        $this->noteChoice($lineId, $productId, $userId);
-        if (!empty($line['catalog_product_id'])) $this->remember((int)$line['catalog_product_id'], $productId, 'confirmed', $userId);
+        require_once __DIR__ . '/ExpenseLineItemService.php';
+        $catalogId = (int)($line['catalog_product_id'] ?? 0);
+        (new ExpenseLineItemService($this->db))->moveOwnProduct($lineId, $productId, $userId, function () use ($catalogId, $productId, $userId): void {
+            if ($catalogId > 0) $this->remember($catalogId, $productId, 'confirmed', $userId);
+        });
         return ['ok' => true, 'product' => ['id' => (int)$prod['id'], 'name' => (string)$prod['name']]];
     }
 
-    /** A person set (or cleared, null) a line's own product: remember it so nothing fills it by itself later. */
+    /** A person set (or cleared, null) a line's own product: remember it so nothing fills it by itself later. Safe inside a transaction. */
     public function noteChoice(int $lineId, ?int $productId, ?int $userId = null): void
     {
         if (!$this->ready()) return;
-        $has = $this->db->prepare("SELECT 1 FROM expense_line_own_choices WHERE line_item_id = ?");
-        $has->execute([$lineId]);
-        if ($has->fetchColumn()) {
-            $this->db->prepare("UPDATE expense_line_own_choices SET product_id = ?, chosen_by = ? WHERE line_item_id = ?")->execute([$productId, $userId, $lineId]);
-        } else {
-            $this->db->prepare("INSERT INTO expense_line_own_choices (line_item_id, product_id, chosen_by) VALUES (?, ?, ?)")->execute([$lineId, $productId, $userId]);
-        }
+        $this->upsert('expense_line_own_choices', ['line_item_id' => $lineId, 'product_id' => $productId, 'chosen_by' => $userId], 'line_item_id', ['product_id', 'chosen_by']);
     }
 
     /** Store (or replace) the catalogue → own product link. */
     private function remember(int $catalogProductId, int $productId, string $source, ?int $by): void
     {
-        $has = $this->db->prepare("SELECT id FROM catalog_own_product_links WHERE catalog_product_id = ?");
-        $has->execute([$catalogProductId]);
-        if ($id = $has->fetchColumn()) {
-            $this->db->prepare("UPDATE catalog_own_product_links SET product_id = ?, source = ?, created_by = ? WHERE id = ?")->execute([$productId, $source, $by, $id]);
-        } else {
-            $this->db->prepare("INSERT INTO catalog_own_product_links (catalog_product_id, product_id, source, created_by) VALUES (?, ?, ?, ?)")
-                     ->execute([$catalogProductId, $productId, $source, $by]);
-        }
+        $this->upsert('catalog_own_product_links', ['catalog_product_id' => $catalogProductId, 'product_id' => $productId, 'source' => $source, 'created_by' => $by],
+                      'catalog_product_id', ['product_id', 'source', 'created_by']);
     }
 
-    /** Move a line's own product; stock follows the link like ExpenseLineItemService::link. */
-    private function setLine(int $lineId, ?int $oldProductId, int $newProductId, float $qty): void
+    /** One-statement insert-or-update on a unique key: two people at once cannot trip it. Table and column names are fixed in this file. */
+    private function upsert(string $table, array $row, string $key, array $update): void
+    {
+        $cols = array_keys($row);
+        $sql = "INSERT INTO $table (" . implode(', ', $cols) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ') ';
+        $set = [];
+        if ($this->db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            foreach ($update as $c) $set[] = "$c = VALUES($c)";
+            $sql .= 'ON DUPLICATE KEY UPDATE ' . implode(', ', $set);
+        } else {
+            foreach ($update as $c) $set[] = "$c = excluded.$c";
+            $sql .= "ON CONFLICT($key) DO UPDATE SET " . implode(', ', $set);
+        }
+        $this->db->prepare($sql)->execute(array_values($row));
+    }
+
+    /** The automatic fill: only a line that still has no own product and no hand choice, decided in the UPDATE itself. */
+    private function applyFill(int $lineId, int $productId, float $qty): bool
     {
         $own = !$this->db->inTransaction();
         if ($own) $this->db->beginTransaction();
         try {
-            $stock = function_exists('updateProductInventory');
-            if ($oldProductId && $stock) updateProductInventory($this->db, $oldProductId, -$qty);
-            $this->db->prepare("UPDATE expense_line_items SET product_id = ? WHERE id = ?")->execute([$newProductId, $lineId]);
-            if ($stock) updateProductInventory($this->db, $newProductId, $qty);
+            $u = $this->db->prepare("UPDATE expense_line_items SET product_id = ? WHERE id = ? AND product_id IS NULL
+                                     AND NOT EXISTS (SELECT 1 FROM expense_line_own_choices WHERE line_item_id = ?)");
+            $u->execute([$productId, $lineId, $lineId]);
+            $did = $u->rowCount() === 1;
+            if ($did && function_exists('updateProductInventory')) updateProductInventory($this->db, $productId, $qty);
             if ($own) $this->db->commit();
+            return $did;
         } catch (Throwable $e) {
             if ($own && $this->db->inTransaction()) $this->db->rollBack();
             throw $e;

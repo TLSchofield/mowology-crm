@@ -138,4 +138,72 @@ class LineProductLinkTest extends TestCase
         $this->assertSame('none', $svc->resolve(1)['state']);
         $this->assertFalse($svc->fillLine(1));
     }
+
+    private static function stock(PDO $db, int $id): float
+    {
+        return (float)$db->query("SELECT current_stock FROM products WHERE id = $id")->fetchColumn();
+    }
+
+    public function testRepeatedConfirmCountsStockOnce(): void
+    {
+        $db = self::db([5 => 'Compost Bark Mulch', 6 => 'Other']);
+        $db->exec("UPDATE products SET track_inventory = 1");
+        $cat = self::cat($db, 'Compost Bark Mulch');
+        self::line($db, 1, $cat);
+        $db->exec("UPDATE expense_line_items SET quantity = 2 WHERE id = 1");
+        $svc = new LineProductLinkService($db);
+        $svc->confirm(1, 5, 1);
+        $svc->confirm(1, 5, 2);                 // the second tap of a double confirm
+        $this->assertSame(2.0, self::stock($db, 5));
+        $svc->confirm(1, 6, 2);                 // changed her mind: stock moves, not doubles
+        $this->assertSame([0.0, 2.0], [self::stock($db, 5), self::stock($db, 6)]);
+        $this->assertSame(1, (int)$db->query("SELECT COUNT(*) FROM catalog_own_product_links")->fetchColumn());
+        $this->assertSame(1, (int)$db->query("SELECT COUNT(*) FROM expense_line_own_choices")->fetchColumn());
+    }
+
+    public function testFillCannotOverwriteAChoiceMadeAfterItRead(): void
+    {
+        $db = self::db([5 => 'Compost Bark Mulch']);
+        $db->exec("UPDATE products SET track_inventory = 1");
+        $cat = self::cat($db, 'Compost Bark Mulch');
+        self::line($db, 1, $cat);
+        $svc = new LineProductLinkService($db);
+        $m = new ReflectionMethod($svc, 'applyFill');
+        $m->setAccessible(true);
+        $svc->noteChoice(1, null);               // a person cleared it between the read and the write
+        $this->assertFalse($m->invoke($svc, 1, 5, 1.0));
+        $this->assertNull($db->query("SELECT product_id FROM expense_line_items WHERE id = 1")->fetchColumn());
+        $this->assertSame(0.0, self::stock($db, 5));
+        self::line($db, 2, $cat, 9);              // already linked by someone else
+        $this->assertFalse($m->invoke($svc, 2, 5, 1.0));
+        $this->assertSame(0.0, self::stock($db, 5));
+    }
+
+    public function testUnicodeNamesAreNotCollapsed(): void
+    {
+        $this->assertNotSame(LineProductLinkService::normalise('Café'), LineProductLinkService::normalise('Cafè'));
+        $this->assertSame('café bar', LineProductLinkService::normalise('  CAFÉ,  Bar '));
+        $db = self::db([5 => 'Cafè Mix']);
+        $this->assertNotSame('linked', (new LineProductLinkService($db))->resolve(self::cat($db, 'Café Mix'))['state']);
+    }
+
+    public function testCommonNameOnlyIsASuggestion(): void
+    {
+        $db = self::db([5 => 'CBM']);
+        $cat = self::cat($db, 'Compost Bark Mulch');
+        $db->exec("UPDATE catalog_products SET common_names = 'CBM|Bark' WHERE id = $cat");
+        $svc = new LineProductLinkService($db);
+        $r = $svc->resolve($cat);
+        $this->assertSame(['suggested', 5], [$r['state'], $r['product_id']]);
+        self::line($db, 1, $cat);
+        $this->assertSame(0, $svc->fillExpense(1));
+    }
+
+    public function testFillExpenseReadsLinesInBulkAndCapsThem(): void
+    {
+        $db = self::db([5 => 'Compost Bark Mulch']);
+        $cat = self::cat($db, 'Compost Bark Mulch');
+        for ($i = 1; $i <= LineProductLinkService::MAX_LINES + 5; $i++) self::line($db, $i, $cat);
+        $this->assertSame(LineProductLinkService::MAX_LINES, (new LineProductLinkService($db))->fillExpense(1));
+    }
 }
