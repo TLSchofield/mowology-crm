@@ -907,3 +907,8 @@ body.it-shell.it-shell .mw-ri-actions .btn { height: 34px; white-space: nowrap; 
    (Tim, 2026-12-02: "the bright green plan attachment runs off the page and looks noisy"). */
 body.it-shell.it-shell .mw-job-chip { display: inline-block; max-width: calc(100% - 22px); padding: 2px 8px; border: var(--it-stroke-hairline) solid var(--it-line); border-radius: 6px;
     background: var(--it-surface); color: var(--it-text); font-size: .8rem; font-weight: 500; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
+
+/* Help "?" tooltips: the pointer under the bubble showed all the time as a stray triangle above field labels
+   (Settings, 2026-12-02 design pass). It belongs to the bubble, so it appears only when the bubble does. */
+body.it-shell.it-shell .mw-help-tooltip::before { display: none; }
+body.it-shell.it-shell .mw-help-tooltip:hover::before, body.it-shell.it-shell .mw-help-tooltip.show::before { display: block; left: 4px; }
