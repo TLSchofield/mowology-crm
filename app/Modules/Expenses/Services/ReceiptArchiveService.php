@@ -527,7 +527,7 @@ class ReceiptArchiveService
         if (!$settings['receipt_archive_enabled']) {
             return ['status' => 'disabled', 'archived' => 0];
         }
-        // Only the AUTOMATIC run is held for a tenant: an owner who taps Export/Archive asked for that mail (review 2026-12-01).
+        // Only the AUTOMATIC run is held for a tenant: an owner who taps Export/Archive asked for it; review 2026-12-01.
         if ($triggerType === 'cron' && !TenantMailPolicy::forCurrentBusiness($this->db)->ownerAutomationMailAllowed()) {
             return ['status' => 'owner email off for this business', 'archived' => 0];
         }
