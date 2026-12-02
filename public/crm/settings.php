@@ -1291,6 +1291,16 @@ function csrf() { return window.MW_CSRF_TOKEN || ''; }
                         <div class="col-md-4 mb-3">
                             <div class="card h-100 border">
                                 <div class="card-body text-center py-4">
+                                    <i data-feather="camera" style="width:32px;height:32px;color:var(--mw-green);margin-bottom:12px;"></i>
+                                    <h6 class="mb-1">Snap recorder</h6>
+                                    <p class="text-muted small mb-3">How well the receipt camera finds the slip, by condition (numbers only).</p>
+                                    <a href="/crm/snap-cases_appstack.php" class="btn btn-sm btn-outline-primary">Open</a>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <div class="card h-100 border">
+                                <div class="card-body text-center py-4">
                                     <i data-feather="database" style="width:32px;height:32px;color:var(--mw-green);margin-bottom:12px;"></i>
                                     <h6 class="mb-1">Database Manager</h6>
                                     <p class="text-muted small mb-3">Schema browser, migrations, and drift detection.</p>
