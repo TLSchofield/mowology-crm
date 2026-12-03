@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ittai readiness board</title>
+<style>
+  :root {
+    --ink: #131D17; --muted: #5a645e; --paper: #f4f3ef; --card: #ffffff; --line: #dedbd2;
+    --indigo: #233A5E; --pass: #2f7d57; --partial: #c58a1a; --fail: #b3402f; --todo: #b9bdb6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 -apple-system, "Inter", "Segoe UI", sans-serif; }
+  header { background: var(--indigo); color: #fff; padding: 28px 40px 24px; display: flex; gap: 40px; align-items: center; flex-wrap: wrap; }
+  header h1 { margin: 0 0 4px; font-size: 26px; font-weight: 650; letter-spacing: -0.01em; }
+  header p { margin: 0; opacity: .8; }
+  .verdict { margin-left: auto; text-align: right; }
+  .verdict b { display: block; font-size: 20px; }
+  main { padding: 28px 40px 60px; display: grid; gap: 28px; max-width: 1280px; margin: 0 auto; }
+  h2 { font-size: 16px; margin: 0 0 14px; font-weight: 650; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; }
+  .top { display: grid; grid-template-columns: 260px 1fr; gap: 28px; align-items: center; }
+  .ring { width: 220px; height: 220px; position: relative; justify-self: center; }
+  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring .c { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+  .ring .c b { font-size: 40px; display: block; line-height: 1; }
+  .ring .c span { color: var(--muted); font-size: 13px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; color: var(--muted); font-size: 13px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px 14px; }
+  .row { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); }
+  .row small { color: var(--muted); display: block; }
+  .badge { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 700; }
+  .pass { background: var(--pass); } .partial { background: var(--partial); } .fail { background: var(--fail); } .todo { background: var(--todo); }
+  .lanes { display: grid; grid-template-columns: repeat(5, minmax(190px, 1fr)); gap: 12px; overflow-x: auto; }
+  .lane { background: #ece9e1; border-radius: 10px; padding: 12px; min-height: 160px; }
+  .lane h3 { margin: 0 0 10px; font-size: 13px; text-transform: none; color: var(--indigo); }
+  .lane .count { float: right; background: var(--indigo); color: #fff; border-radius: 10px; padding: 0 8px; font-size: 12px; }
+  .ticket { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--indigo); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; font-size: 13px; }
+  .ticket .n { color: var(--muted); font-size: 12px; }
+  .ticket small { color: var(--muted); display: block; margin-top: 3px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .find { display: grid; grid-template-columns: 14px 1fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: center; }
+  .find:last-child { border-bottom: 0; }
+  .sev { width: 12px; height: 12px; border-radius: 50%; }
+  .sev.high { background: var(--fail); } .sev.medium { background: var(--partial); } .sev.low { background: var(--todo); }
+  .tag { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
+  ul.plain { list-style: none; margin: 0; padding: 0; }
+  ul.plain li { padding: 8px 0 8px 22px; border-bottom: 1px solid var(--line); position: relative; }
+  ul.plain li:last-child { border-bottom: 0; }
+  ul.plain li::before { content: ""; position: absolute; left: 4px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--indigo); }
+  ul.plain li.handled span { opacity: .45; text-decoration: line-through; }
+  ul.plain li input { margin-right: 4px; }
+  ul.plain.done li::before { background: var(--pass); }
+  .strip { display: flex; gap: 8px; flex-wrap: wrap; } .pill { border: 1px solid var(--line); border-radius: 14px; padding: 3px 11px; font-size: 12.5px; color: var(--muted); background: #fff; } .pill.on { border-color: var(--pass); color: var(--pass); }
+  .sess { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 8px 12px; } .srow { border: 1px solid var(--line); border-left: 4px solid var(--todo); border-radius: 8px; padding: 7px 10px; font-size: 13px; background: #fff; } .srow.working { border-left-color: var(--pass); } .srow b { display: block; } .srow small { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pill.bad { border-color: var(--fail); color: var(--fail); }
+  footer { color: var(--muted); font-size: 12px; padding: 0 40px 30px; max-width: 1280px; margin: 0 auto; }
+  @media (max-width: 860px) { .top, .cols { grid-template-columns: 1fr; } header, main { padding-left: 18px; padding-right: 18px; } .verdict { margin-left: 0; text-align: left; } }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Ittai readiness board</h1><p id="updated">loading…</p></div>
+  <div class="verdict"><span style="opacity:.7">Where we stand</span><b id="headline"></b></div>
+</header>
+<main>
+  <section class="card"><h2>Right now</h2><div id="liveStrip" class="strip"></div></section>
+  <section class="card">
+    <h2 id="gateTitle">Gate</h2>
+    <div class="top">
+      <div class="ring"><svg viewBox="0 0 120 120" id="ringSvg"></svg><div class="c"><div><b id="pct">0%</b><span id="pctNote"></span></div></div></div>
+      <div>
+        <div class="legend">
+          <span><i class="dot pass"></i>Passed</span><span><i class="dot partial"></i>Partly</span>
+          <span><i class="dot fail"></i>Failing</span><span><i class="dot todo"></i>Not yet run</span>
+        </div>
+        <div class="rows" id="rows"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card"><h2>Sessions, live</h2><div id="sess" class="sess"></div></section>
+  <section class="card"><h2>Production health, live</h2><div id="prodrows" class="strip"></div></section>
+  <section class="card"><h2>Build queue, in order</h2><div class="lanes" id="lanes"></div></section>
+
+  <div class="cols">
+    <section class="card"><h2>Findings still open</h2><div id="finds"></div></section>
+    <section class="card"><h2>Waiting on Tim</h2><ul class="plain" id="tim"></ul>
+      <h2 style="margin-top:22px">Done</h2><ul class="plain done" id="done"></ul></section>
+  </div>
+</main>
+<footer>Live: gate and queue are read from the plan files, the strip from git, the builds and the devices. Update the markdown, the board follows.</footer>
+<script>
+const SYMBOL = {pass: "✓", partial: "~", fail: "!", todo: ""};
+const COLOR = {pass: "#2f7d57", partial: "#c58a1a", fail: "#b3402f", todo: "#b9bdb6"};
+function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+// [text](target) becomes a link: http(s) opens as it is, a docs/... path opens through this page's read-only /doc/ route. `code` stays code.
+function linkify(h) {
+  return h.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, url) => /^https?:\/\//.test(url) ? `<a href="${url}" target="_blank" rel="noopener">${text}</a>` : /^docs\/[\w./-]+$/.test(url) ? `<a href="/doc/${url}" target="_blank">${text}</a>` : text)
+          .replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function render(d) {
+  for (const id of ["rows","lanes","finds","tim","done","sess","prodrows"]) document.getElementById(id).innerHTML = "";
+  document.getElementById("updated").textContent = "Live: refreshed " + d.updated + " (every 8 s)";
+  const rows = d.gate, n = rows.length || 1;
+  const bad = rows.filter(r => r.state === "fail").length;
+  document.getElementById("headline").textContent = bad ? "Not ready for a tenant: " + bad + " check" + (bad > 1 ? "s" : "") + " failing" : (rows.every(r => r.state === "pass") ? "Ready for a tenant" : "Not ready: checks still to run");
+  document.getElementById("gateTitle").textContent = "Pre-claim gate on the test business";
+  const count = s => rows.filter(r => r.state === s).length;
+  const passed = count("pass"), partial = count("partial"), fail = count("fail"), todo = count("todo");
+  // ring: one arc per state, in the same order as the legend
+  const svg = document.getElementById("ringSvg"); const R = 48, C = 2 * Math.PI * R; let off = 0;
+  svg.innerHTML = `<circle cx="60" cy="60" r="${R}" fill="none" stroke="#ece9e1" stroke-width="14"/>`;
+  [["pass", passed], ["partial", partial], ["fail", fail], ["todo", todo]].forEach(([s, v]) => {
+    if (!v) return; const len = C * v / n;
+    svg.insertAdjacentHTML("beforeend", `<circle cx="60" cy="60" r="${R}" fill="none" stroke="${COLOR[s]}" stroke-width="14" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}"/>`);
+    off += len;
+  });
+  document.getElementById("pct").textContent = Math.round(100 * passed / n) + "%";
+  const checked = passed + partial + fail;
+  document.getElementById("pctNote").innerHTML = passed + " of " + n + " passed<br><span style='font-size:12px'>" + checked + " of " + n + " checked (" + Math.round(100 * checked / n) + "%) · " + partial + " partly · " + fail + " failing · " + todo + " not run</span>";
+  const box = document.getElementById("rows");
+  rows.forEach(r => { const row = el("div", "row"); row.append(el("div", "badge " + r.state, SYMBOL[r.state]));
+    row.append(el("div", "", `<b>${esc(r.area)}</b>` + (r.note ? `<small>${esc(r.note)}</small>` : ""))); box.append(row); });
+  const lanes = document.getElementById("lanes");
+  d.lanes.forEach((name, i) => { const items = d.queue.filter(q => q.lane === i); const lane = el("div", "lane");
+    lane.append(el("h3", "", `${esc(name)} <span class="count">${items.length}</span>`));
+    items.forEach(q => lane.append(el("div", "ticket", `<span class="n">#${q.n} · ${esc(q.who)}</span><br>${esc(q.title)}<small>${esc(q.note)}</small>`)));
+    lanes.append(lane); });
+  const finds = document.getElementById("finds");
+  d.findings.forEach(f => finds.append(el("div", "find", `<i class="sev ${f.sev}"></i><span>${esc(f.text)}</span><span class="tag">${esc(f.state)}</span>`)));
+  const handled = JSON.parse(localStorage.getItem("handled") || "[]");
+  d.tim.forEach(t => {
+    const li = el("li", handled.includes(t) ? "handled" : "", `<input type="checkbox" ${handled.includes(t) ? "checked" : ""} aria-label="Handled"> <span>${linkify(esc(t))}</span>`);
+    li.querySelector("input").onchange = e => { const h = JSON.parse(localStorage.getItem("handled") || "[]").filter(x => x !== t); if (e.target.checked) h.push(t); localStorage.setItem("handled", JSON.stringify(h)); li.className = e.target.checked ? "handled" : ""; };
+    document.getElementById("tim").append(li); });
+  d.done.forEach(t => document.getElementById("done").append(el("li", "", linkify(esc(t)))));
+  const sb = document.getElementById("sess");
+  d.sessions.forEach(x => sb.append(el("div", "srow " + x.state, `<b>${esc(x.name)} · ${x.state === "working" ? "working now" : "idle " + esc(x.last)}</b><small>${esc(x.commit)}</small>`)));
+  const pr = document.getElementById("prodrows");
+  d.prod.forEach(x => pr.append(el("span", "pill " + (x.ok ? "on" : "bad"), esc(x.label) + " · " + esc(x.code) + " · " + x.ms + " ms")));
+  const lv = document.getElementById("liveStrip"); lv.innerHTML = "";
+  lv.append(el("span", "pill " + (d.live.build_running ? "on" : ""), d.live.build_running ? "build running" : "no build running"));
+  d.live.devices.forEach(x => lv.append(el("span", "pill on", esc(x.serial) + " · " + esc(x.foreground))));
+  d.live.queue.forEach(q => lv.append(el("span", "pill " + (q.holder === "free" ? "" : "on"), esc(q.device) + ": " + esc(q.holder) + (q.waiting.length ? " · waiting: " + esc(q.waiting.join(", ")) : ""))));
+  d.live.branches.forEach(b => lv.append(el("span", "pill", esc(b.branch) + " " + esc(b.commit) + " · " + esc(b.when) + " · " + esc(b.subject))));
+}
+function load() { fetch("/api/status").then(r => r.json()).then(render).catch(e => { document.getElementById("updated").textContent = "Server not reachable: " + e; }); }
+load(); setInterval(load, 8000);
+</script>
+</body>
+</html>

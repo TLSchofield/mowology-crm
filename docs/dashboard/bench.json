@@ -1,0 +1,9 @@
+{
+  "_comment": "Test bench. Sessions that install a build or find a device change state update their entry and the date. 'unknown' is honest: nobody has checked since 'checked'. Read by docs/dashboard/server.py on every request.",
+  "devices": [
+    {"name": "Samsung A32", "id": "RFCT703BPCK", "platform": "android", "app": "Ittai", "build": "2.2.38-ittai (70)", "business": "qatest (QA driver)", "state": "on adb", "checked": "2026-12-03", "note": "Walked stages 3, 4 and 11 on this phone."},
+    {"name": "Tablet", "id": "R9PT10Q650H", "platform": "android", "app": "Ittai", "build": "unknown", "business": "unknown", "state": "not on adb", "checked": "2026-12-02", "note": "Not on adb on the evening of 2026-12-02; was signed out of the app earlier that day. Needs the cable, awake, USB debugging allowed, and a sign-in by Tim."},
+    {"name": "Emulator", "id": "emulator-5554", "platform": "android", "app": "Ittai", "build": "unknown", "business": "unknown", "state": "fine", "checked": "2026-12-02", "note": "Reported fine 2026-12-02; build not recorded."},
+    {"name": "iPhone 13", "id": "00008110-001E5D3A3A89401E", "platform": "ios", "app": "Ittai (TestFlight)", "build": "unknown", "business": "unknown", "state": "unknown", "checked": "", "note": "Test device. Walker is ios/UITests/walk.sh."}
+  ]
+}

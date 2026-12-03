@@ -1,0 +1,26 @@
+# Ittai dashboard (version 1, local only)
+
+For Tim: where the product and its clients stand, on one page. Runs on this Mac only (127.0.0.1:8765), reads files,
+writes nothing, calls nothing outside the machine (no production, no logins). Python standard library plus static HTML.
+
+```bash
+scripts/dashboard.sh start      # then open http://127.0.0.1:8765/   (stop | status | restart)
+python3 docs/dashboard/server.py --selftest   # smoke check, exit 0 = fine
+```
+
+Every request re-reads its sources, so updating a file changes the page within 30 seconds.
+
+| # | Section | Fed by | Who updates it |
+|---|---|---|---|
+| 1 | Needs Tim | `docs/dashboard/tim.md` (everything above "## Running now"); lines naming Sam, Claudia, Heritage or Fern Tree are flagged **client** and sorted first | whichever session needs something from Tim, at the end of its chat |
+| 2 | Clients and releases | version/build/min_build from `public/crm/downloads/app-version.<key>.json` (Mowology: `app-version.json`; no file = `app-version.ittai.json`); sign-in and paying flags from `docs/dashboard/tenants.json` (static notes) | the release session edits the feed as always; tenants.json changes when a note says an account signed in |
+| 3 | Test bench | `docs/dashboard/bench.json` | the session that installs a build or finds a device changes its entry and `checked` date |
+| 4 | Walk status | stages from `docs/plans/android-walk-order.md`; result per stage from `docs/reviews/*walk*2026-12-0*.md` (title line names the stages; a "Failed or open" list with items = fail, a "Passed" section or PASS table = pass, newest review wins; no review = not run) | the walker, by writing the review in that shape |
+| 5 | Screens | `docs/dashboard/screens.json` + `docs/dashboard/screens/<area>/<screen>-{ios,android}.png` (see `screens/README.md`) | the walks, saving screenshots |
+| 6 | Findings | "Failed or open" and "Findings" numbered lists in `docs/reviews/*2026-12-0*.md`, newest first, linked to the file (`TRAPPED` items marked) | the reviews themselves |
+
+Notes
+- `legacy-board/` is the earlier readiness board (live git/adb/production probes). Not served by v1; kept for reference. `gate-left.md` and `done.md` belong to it.
+- Findings stay "open" as long as they sit in a review's list; mark one fixed by editing that review.
+- Review file names are matched by `*2026-12-0*`; when December passes, change `REVIEW_GLOB` in `server.py`.
+- Never put secrets, passwords or client emails in any of these files.

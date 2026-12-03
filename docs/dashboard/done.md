@@ -1,0 +1,62 @@
+- Sign-up, claim and onboarding run hands-off with one script (rehearsal)
+- Real push delivered on the Sam channel, private on the lock screen
+- Codex reviews screenshots and code through Tim's account
+- Test business cleaned of leftover Mowology data
+- Welcome wording decided (true for owner and crew)
+- Stuck schema updater fixed and deployed (1434 adopted; rehearsal and testcompany caught up)
+- Token revocation and the older login changes deployed; migration 1468 applied on mowology and rehearsal
+- Money-action server files deployed (chase, record payment, approvals) and answering clean 401s
+- Snap an invoice: server live, reads fake invoices, Kaname row added on the server
+- Penny step button fixed at normal and large text
+- Device queue for the emulator and tablet; four walker sessions started
+- Live readiness board with sessions, production health and device queue
+- GPS-off start rule A deployed (server, 8 files); consent withdrawal on the server is live with it
+- Tablet signed in to rehearsal; walkers use both devices through the queue
+- Walks written up: heads (emulator and tablet), invoices and quotes (emulator and tablet), accessibility and receipts partial
+- Push to two devices: tokens for the emulator and the tablet both active on the server; Google accepted three test sends
+- One integration branch merged: claude/android-integration-final (push, account, receipts, snap, onboarding, location withdraw, time clock); build and tests running
+- First visit works on a new business: Start Job, Complete and an offline clock-out proven on the tablet as a tracking-off user (GPS-off rule A live)
+- Forgot-password fixed and live (missing include), reset and code emails reach the inbox
+- Accessibility fixes pushed (6b87a55) after a Codex review found one real defect, fixed
+- Account and sign-out reachable from the person icon on every main screen (account session), Codex found five sign-out defects being fixed
+- Four test surfaces, tablet data and GPS, local production copy, Codex-first and skill order written into the test-environment guide and playbook
+- One integration build 3ae7fc3 built, tests green, installed on tablet and emulator (onboarding, time clock, a11y, account/sign-out, receipts, new invoice, push)
+- Push on the tablet: token registered, FCM 200, shown, Sam channel, private lock screen
+- Emailed code: two codes in the Inbox, none in Junk, 13 s on the timed run
+- Receipts rerun: owner one-step filing, same-slip warning, offline send pass; three high failures sent back to the builder
+- Accessibility rerun on the tablet: Add menu in landscape fixed, report written
+- Local production copy rebuilt (scripts/local-refresh.sh)
+- Real cause of 'no head rows after a fresh claim' found and fixed (office switch not fetched after sign-up), 06f7ef3, in the integration branch
+- Sam seeded on rehearsal; Sam server changes confirmed live on production
+- Problem reporting started: server plan approved (table, endpoint, digest), Android plan approved, no screenshots in phase 1
+- Decision-line design round started (iPhone Penny findings P1-P12 written, decision line stops at Kaname icon by design)
+- Emulator signed in to its own business rehearsal2; tablet on rehearsal; both devices live
+- Receipts fixes N1-N6 merged into the integration branch; sign-up script fixed (cold start, keyboard, business option)
+- Android problem reporting built: crash upload on next launch and a Report a problem row, 013815a, tests green, not installed
+- Heavy-job queue (one Gradle build or full test run at a time) after the Mac hit load average 79
+- Gate rows brought up to date from today's walks; failing rows now show open high defects honestly
+- Codex review of the reset-page password generator: one real finding sent back
+- Integration build: tests passed except one load-related speed test; APK build running
+- Problem reports server LIVE on Mowology: table 1470, service, submit endpoint (401 without a token), admin page; one include-path bug caught on production and fixed
+- New build 06f7ef3 installed on the tablet; five walkers rerunning on it
+- Password generator Codex finding fixed (884c0bdff)
+- Receipts decision-line carousel idea (swipe, peek of the next) in design round 4
+- Email hardening LIVE (EmailLog.php, MessagingService.php): no resend after the mail server has accepted a message, capped SMTP hand-off, codes masked in the log; 7,496 tests; live files matched the repo before
+- Codex found 5 real defects in the email code; all handled; SMS URL stripping now general
+- Sign-up walk script made robust (cold start, keyboard, retrying fills, business option); three more timed runs in progress
+- Emulator rebooted and on the same build as the tablet (2.2.23, code 55)
+- Vault updated: three failure patterns and three decisions from today
+- Password-reset email fix DEPLOYED 2026-12-01 11:10 with Tim's typed yes ("4 yes deploy"): one tap sends one reset email (PasswordResetRequest.php, ResetForwarder.php, forgot-password.php, one file per gate call, live copies matched feature/language first, OPcache reset); pages render (mowology.ca 200, rehearsal host checked). To watch: a real reset on a phone sends exactly one mail.
+- Field pass done by Tim on the real tablet outdoors (sun, one hand, wet thumb, rotate, lock, leave and return, no signal): all pass; 15 findings logged
+- Real test quote sent to Tim's own address and arrived in the Inbox with its PDF
+- Build 24 on both devices: nearby-address list, add new client, forms keep typing, typed product form, faster Review, pinned recent receipts
+- Found and handed off: picker crash (search that finds nobody), reader date misread on a torn slip, forms losing typing
+- Gate: 18 of 25 rows green; Large text and Snap are green; Receipts, Invoice and quote, Kaname/Penny/Otto/Sam, Offline notice, Account, Android updates itself, Field pass still amber or open
+- Plans written: Claude triage and quieter owner email, Sam's self-updating install, statements by email (CSV/Excel first), tenants billed through Mowology
+- Picker crash fix (a client search that finds nobody) pushed and merged; auto-shoot stability fix, form-draft saving, Sam's desk fixes and the three receipts changes merged; build 25 (version 57) is queued behind the builder's own test run
+- SELF-UPDATE PROVEN on the emulator (Android 14): build 55 updated itself to 57 (2.2.25-ittai) from the rehearsal2 feed, sign-in and data kept; finding: first-time users must allow updates once (card to add)
+- Self-update proof files deployed with Tim's yes (rehearsal2 only): ittai-crew-2.2.25.apk + feed; served checksum equals the feed
+- Build 25 (version 57) built and installed on the tablet; walkers re-walking the picker crash, drafts and receipts changes
+- Self-update RETEST passed: emulator went 57 -> 58 by itself (download, install on next start), signed in, data kept, no crashes
+- Sam's and Claudia's businesses created (heritage.ittai.ca, ferntree.ittai.ca) with update files; auto-shoot off for them until the camera fix is walked
+- Otto's Kaname row built and merged; Start Job passes on a brand-new business; install directions and first-week plan drafted
