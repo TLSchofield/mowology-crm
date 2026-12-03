@@ -864,7 +864,7 @@ Work to be completed weather permitting.</textarea>
                                         </button>
                                         <?php if ($ottoBorderNote !== ''): ?>
                                         <p class="mb-0 mt-1" id="wfOttoBorderNote" style="font-size:0.78rem;">
-                                            <strong>Otto:</strong> <?php echo h($ottoBorderNote); ?>
+                                            <?php echo h($ottoBorderNote); ?>
                                         </p>
                                         <?php endif; ?>
                                         <p class="text-muted mb-0 mt-1" style="font-size:0.72rem;">
