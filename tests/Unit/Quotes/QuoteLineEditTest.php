@@ -132,6 +132,23 @@ class QuoteLineEditTest extends TestCase
         $this->assertNotContains(true, $v, 'booleans from the form are stored as integers');
     }
 
+    public function test_editor_accepts_a_negative_bundle_discount_line(): void
+    {
+        // Bundles add a "Bundle Discount" line with a negative price (QuoteCalculator); editing such a quote must work.
+        $this->assertNull(QuoteService::checkLines([
+            self::line(),
+            self::line(['service_type' => 'Bundle Discount (Spring)', 'quantity' => 1, 'unit_price' => -50, 'line_total' => -50]),
+        ]));
+    }
+
+    public function test_editor_ids_must_be_whole_numbers_and_appear_once(): void
+    {
+        $this->assertNull(QuoteService::checkLines([self::line(['id' => 5]), self::line(['id' => '6']), self::line(['id' => 0]), self::line()]));
+        $this->assertSame('Service 1 is not valid. Reload the page and try again.', QuoteService::checkLines([self::line(['id' => '12abc'])]));
+        $this->assertSame('Service 1 is not valid. Reload the page and try again.', QuoteService::checkLines([self::line(['id' => 1.5])]));
+        $this->assertSame('A service appears twice. Reload the page and try again.', QuoteService::checkLines([self::line(['id' => 5]), self::line(['id' => '5'])]));
+    }
+
     public function test_editor_refuses_a_too_long_name_or_description(): void
     {
         $this->assertStringContainsString('too long', (string)QuoteService::checkLines([self::line(['service_type' => str_repeat('a', 256)])]));

@@ -537,6 +537,12 @@ class QuoteService
         ")->execute([$totals['total'], $totals['subtotal'], $totals['tax_rate'], $totals['tax_amount'], $quoteId]);
     }
 
+    /** A posted line id must be a plain whole number ("12abc" is not 12). */
+    private static function validLineId($v): bool
+    {
+        return is_int($v) || (is_string($v) && ctype_digit($v));
+    }
+
     /**
      * Check the lines posted by the quote editor before anything is saved. Pure (no DB).
      * Unlike lineEditFields this does not recompute line_total: lines priced by a rule
@@ -549,10 +555,21 @@ class QuoteService
         if (!$lines) {
             return 'Please add at least one service.';
         }
+        $seenIds = [];
         foreach (array_values($lines) as $i => $line) {
             $n = $i + 1;
             if (!is_array($line)) {
                 return "Service $n is not valid. Reload the page and try again.";
+            }
+            // A line id says which saved line this is. It must be a plain whole number and appear once.
+            if (isset($line['id']) && $line['id'] !== '' && $line['id'] !== 0 && $line['id'] !== '0') {
+                if (!self::validLineId($line['id'])) {
+                    return "Service $n is not valid. Reload the page and try again.";
+                }
+                if (isset($seenIds[(int)$line['id']])) {
+                    return 'A service appears twice. Reload the page and try again.';
+                }
+                $seenIds[(int)$line['id']] = true;
             }
             $name = trim((string)($line['service_type'] ?? ''));
             if ($name === '') {
@@ -708,7 +725,7 @@ class QuoteService
         $kept = [];
         foreach ($lineItems as $i => $item) {
             $values = self::lineRowValues($item, (int)$i);
-            $id = (int)($item['id'] ?? 0);
+            $id = (isset($item['id']) && self::validLineId($item['id'])) ? (int)$item['id'] : 0;
             if ($id > 0 && isset($stored[$id]) && !isset($kept[$id])) {
                 $update->execute(array_merge($values, [$id, $quoteId]));
                 $kept[$id] = true;
