@@ -233,15 +233,26 @@ function calcPricePerVisit(float $billingAmount, string $billingCycle, array $pl
 function recalcContractPlanPrices(int $contractId, float $billingAmount, string $billingCycle): void {
     $db   = getDB();
     $stmt = $db->prepare("
-        SELECT id, pricing_model, plan_start_date, plan_end_date, recurrence_day_of_week
+        SELECT id, quote_id, pricing_model, plan_start_date, plan_end_date, recurrence_day_of_week
         FROM job_plans
         WHERE contract_id = ? AND status != 'cancelled'
     ");
     $stmt->execute([$contractId]);
     $plans = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+    // A multi-property contract (contract_quotes rows): each plan is priced from ITS property's share, not
+    // the whole contract amount. A plan with no share (made outside the contract's quotes) is left alone.
+    require_once dirname(__DIR__) . '/Modules/Contracts/Services/ContractBundleService.php';
+    $shares = (new ContractBundleService($db))->shareByQuote($contractId);
+
     foreach ($plans as $plan) {
-        $ppv = calcPricePerVisit($billingAmount, $billingCycle, $plan);
+        $amount = $billingAmount;
+        if ($shares) {
+            $qid = (int)($plan['quote_id'] ?? 0);
+            if (!isset($shares[$qid])) continue;
+            $amount = $shares[$qid];
+        }
+        $ppv = calcPricePerVisit($amount, $billingCycle, $plan);
         if ($ppv !== null) {
             $db->prepare("UPDATE job_plans SET price_per_visit = ?, estimated_amount = ?, updated_at = NOW() WHERE id = ?")
                ->execute([$ppv, $ppv, (int)$plan['id']]);
@@ -364,6 +375,9 @@ function updateContract(int $contractId, array $data, int $userId): array {
 
         // Recalculate plan prices when billing_amount is set
         if ($billingAmount !== null) {
+            // A multi-property contract: the properties' shares follow the new total before plans are priced.
+            require_once dirname(__DIR__) . '/Modules/Contracts/Services/ContractBundleService.php';
+            (new ContractBundleService($db))->rescaleToTotal($contractId, $billingAmount);
             recalcContractPlanPrices($contractId, $billingAmount, $data['billing_cycle']);
         }
 

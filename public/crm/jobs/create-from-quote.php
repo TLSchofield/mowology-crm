@@ -18,6 +18,17 @@ $db = getDB();
 
 $quoteId    = intval($_GET['quote_id'] ?? 0);
 $contractId = intval($_GET['contract_id'] ?? $_POST['contract_id'] ?? 0);
+// Multi-property contract: the other quotes still to get their plans, in order (set by contracts/create.php).
+// Only quotes that are really on this contract are followed.
+$planQueue = [];
+if ($contractId && !empty($_GET['queue'])) {
+    require_once APP_ROOT . '/Modules/Contracts/Services/ContractBundleService.php';
+    $onContract = array_keys((new ContractBundleService($db))->shareByQuote($contractId));
+    foreach (explode(',', (string)$_GET['queue']) as $qid) {
+        $qid = (int)$qid;
+        if ($qid > 0 && $qid !== $quoteId && in_array($qid, $onContract, true)) $planQueue[] = $qid;
+    }
+}
 if (!$quoteId) {
     header('Location: ../quotes/index.php');
     exit;
@@ -82,6 +93,12 @@ foreach ($lineItems as $li) {
 
 // If all items are already converted, redirect to quote view
 if ($unconvertedCount === 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    if ($contractId && $planQueue) {   // multi-property contract: this quote is done, on to the next one
+        $nextQuote = array_shift($planQueue);
+        $rest = $planQueue ? '&queue=' . implode(',', $planQueue) : '';
+        header("Location: create-from-quote.php?quote_id={$nextQuote}&contract_id={$contractId}{$rest}");
+        exit;
+    }
     $_SESSION['alert'] = ['type' => 'success', 'message' => 'All quote items have been converted to plans.'];
     header("Location: ../quotes/view.php?id={$quoteId}");
     exit;
@@ -366,7 +383,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verifyCSRFToken($_POST['csrf_token'
             } else {
                 // All done — go to contract view if we have one, otherwise quote view
                 $_SESSION['alert'] = ['type' => 'success', 'message' => "All quote items converted. Last plan: {$result['plan_number']}"];
-                if ($contractId) {
+                if ($contractId && $planQueue) {
+                    $nextQuote = array_shift($planQueue);
+                    $rest = $planQueue ? '&queue=' . implode(',', $planQueue) : '';
+                    header("Location: create-from-quote.php?quote_id={$nextQuote}&contract_id={$contractId}{$rest}");
+                } elseif ($contractId) {
                     header("Location: ../contracts/view.php?id={$contractId}");
                 } else {
                     header("Location: ../quotes/view.php?id={$quoteId}");
