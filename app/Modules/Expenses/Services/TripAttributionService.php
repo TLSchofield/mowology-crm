@@ -295,13 +295,13 @@ class TripAttributionService
         }
     }
 
-    /** Receipts by id, each with its line items. Rejected receipts are skipped. */
+    /** Receipts by id, each with its line items. Rejected and cancelled receipts are skipped (Codex nightly 2026-12-01). */
     public function receipts(array $ids): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
         if (!$ids) return [];
         $in = implode(',', array_fill(0, count($ids), '?'));
-        $s = $this->db->prepare("SELECT id, total, job_id FROM expenses WHERE id IN ({$in}) AND status <> 'rejected' ORDER BY id");
+        $s = $this->db->prepare("SELECT id, total, job_id FROM expenses WHERE id IN ({$in}) AND status NOT IN ('rejected', 'cancelled') ORDER BY id");
         $s->execute($ids);
         $out = [];
         foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $r) $out[(int)$r['id']] = $r + ['lines' => []];

@@ -222,6 +222,15 @@ class InvoiceService
                     ")->execute([$pi->client_secret, $invoiceId]);
                     return $pi->client_secret;
                 }
+                // Being replaced (amount changed, or not card-only): cancel the old one first so the customer cannot pay both.
+                // If Stripe will not cancel it (just paid, or a timeout), stop rather than risk a second charge (Codex nightly 2026-12-01).
+                if (PaymentIntentGuard::mustCancelBeforeReplace((string)$pi->status)) {
+                    try {
+                        $stripe->paymentIntents->cancel($existingPi);
+                    } catch (\Stripe\Exception\ApiErrorException $ce) {
+                        throw new RuntimeException('Could not retire the earlier card payment right now — try again in a moment.');
+                    }
+                }
             } catch (\Stripe\Exception\ApiErrorException $e) {
                 // Only a PaymentIntent Stripe says does not exist may be replaced. A timeout or rate limit leaves us unable to
                 // tell whether the old one was paid, so stop rather than risk a second charge (Codex review 2026-11-04).
