@@ -61,7 +61,7 @@ final class CrewServerFixesTest extends TestCase
         $source = $this->source('app/Modules/Jobs/Services/VisitCompletionService.php');
         self::assertLessThan(
             strpos($source, '// ── 4. Compute labor cost'),
-            strpos($source, 'SET actual_duration_minutes = (')
+            strpos($source, 'self::fillActualFromTimers($db, $visitId);')
         );
     }
 
