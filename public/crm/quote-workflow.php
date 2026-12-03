@@ -293,6 +293,21 @@ if ($request['property_id']) {
     } catch (Exception $e) { /* table may not exist yet */ }
 }
 
+// No border yet: say next to the Draw button why Otto did not draw one himself.
+$ottoBorderNote = '';
+if ($request['property_id'] && !$hasArrivalBorder) {
+    try {
+        require_once APP_ROOT . '/Modules/Operations/Services/OttoAutoPlaceService.php';
+        $swStmt = $db->prepare("SELECT setting_value FROM ops_settings WHERE setting_key = 'otto_auto_place'");
+        $swStmt->execute();
+        $ottoBorderNote = OttoAutoPlaceService::borderNote(
+            (new OttoAutoPlaceService($db))->status((int)$request['property_id']),
+            floatval($request['latitude'] ?? 0) != 0 && floatval($request['longitude'] ?? 0) != 0,
+            OttoAutoPlaceService::switchOn($swStmt->fetchColumn())
+        );
+    } catch (Throwable $e) { /* Otto's state must never break the quote page */ }
+}
+
 // Load products from catalog for "From Template" dropdown
 $products = [];
 try {
@@ -847,6 +862,11 @@ Work to be completed weather permitting.</textarea>
                                             <i class="align-middle" data-feather="navigation" style="width:14px;height:14px;"></i>
                                             <span id="wfBorderBtnLabel">Draw Arrival Border</span>
                                         </button>
+                                        <?php if ($ottoBorderNote !== ''): ?>
+                                        <p class="mb-0 mt-1" id="wfOttoBorderNote" style="font-size:0.78rem;">
+                                            <strong>Otto:</strong> <?php echo h($ottoBorderNote); ?>
+                                        </p>
+                                        <?php endif; ?>
                                         <p class="text-muted mb-0 mt-1" style="font-size:0.72rem;">
                                             One boundary around the whole property. Crew entering it auto-clocks in.
                                         </p>
@@ -1163,7 +1183,7 @@ Work to be completed weather permitting.</textarea>
             var coords = MapDrawTool.parsePolygonCoords(m.polygon_coords);
             var color = colorForArea(areaCounter);
             var overlay = coords.length
-                ? measureTool.renderShape(coords, { shapeType: m.measurement_shape || 'polygon', color: color })
+                ? measureTool.renderShape(coords, { shapeType: m.measurement_shape || 'polygon', color: color, clickable: false })
                 : null;
             savedAreas.push({
                 id: ++areaCounter,
@@ -1242,7 +1262,7 @@ Work to be completed weather permitting.</textarea>
         var areaName = document.getElementById('areaName').value || ('Area ' + (areaCounter + 1));
         var areaType = document.getElementById('areaType').value;
         var color = colorForArea(areaCounter);
-        var adopted = measureTool.adoptCurrent({ color: color });
+        var adopted = measureTool.adoptCurrent({ color: color, clickable: false }); // later areas can be drawn over/inside this one
 
         savedAreas.push({
             id: ++areaCounter,
@@ -1359,7 +1379,8 @@ Work to be completed weather permitting.</textarea>
     function wfFinishArrivalBorder(m) {
         wfDrawIntent = 'measure';
         if (!m || !m.coords || m.coords.length < 3) { if (measureTool) measureTool.clearCurrent(); return; }
-        var adopted = measureTool.adoptCurrent({ color: '#FFD700', strokeColor: '#FFD700', fillOpacity: 0.08 });
+        // clickable:false — a border you have just drawn must not swallow the clicks for the areas drawn inside it.
+        var adopted = measureTool.adoptCurrent({ color: '#FFD700', strokeColor: '#FFD700', fillOpacity: 0.08, clickable: false });
         MapDrawTool.saveZone(GEOFENCE_API, {
             csrfToken: WF_CSRF,
             propertyId: propertyId,
@@ -1371,6 +1392,8 @@ Work to be completed weather permitting.</textarea>
                 wfHasArrivalBorder = true;
                 var alertEl = document.getElementById('borderAlert');
                 if (alertEl) alertEl.style.display = 'none';
+                var ottoNote = document.getElementById('wfOttoBorderNote');
+                if (ottoNote) ottoNote.style.display = 'none';
                 var lbl = document.getElementById('wfBorderBtnLabel');
                 if (lbl) lbl.textContent = 'Redraw Arrival Border';
                 var newId = Number(data.geofence_id);
