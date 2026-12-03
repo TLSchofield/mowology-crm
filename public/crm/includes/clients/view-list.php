@@ -105,7 +105,7 @@
                 <div class="input-group-prepend">
                   <span class="input-group-text"><i data-feather="search" style="width: 16px; height: 16px;"></i></span>
                 </div>
-                <input type="text" class="form-control" id="mw-client-search" placeholder="Search clients by name, company, email, phone..." autocomplete="off">
+                <input type="text" class="form-control" id="mw-client-search" placeholder="Search every client by name, company, email, phone, property..." autocomplete="off">
                 <div class="input-group-append" id="mw-search-clear" style="display: none;">
                   <button class="btn btn-outline-secondary" type="button" onclick="clearClientSearch()">
                     <i data-feather="x" style="width: 16px; height: 16px;"></i>
@@ -113,6 +113,7 @@
                 </div>
               </div>
               <small class="text-muted mt-1 d-none" id="mw-search-count"></small>
+              <div id="mw-search-results" class="card mt-2 d-none" style="max-width: 720px;" role="region" aria-live="polite"></div>
             </div>
 
             <!-- Stats Banner -->
@@ -163,7 +164,8 @@
             <!-- Kanban View -->
             <div id="kanban-view" class="mw-kanban-container">
               <?php
-                $stagesData = getCompaniesByLifecycleStage();
+                // Pipeline stages only: finished stages (client, won, inactive, lost) show their count and are searched, not loaded.
+                $stagesData = getCompaniesByLifecycleStage($mwDoneStages);
                 $allStages = getLifecycleStages();
 
                 // Map standalone contacts into stagesData by kanban_stage (lifecycle_stage with
@@ -219,6 +221,10 @@
                   $companyCount = count($stagesData[$stage['stage_key']]['companies'] ?? []);
                   $contactCount = count($stagesData[$stage['stage_key']]['contacts'] ?? []);
                   $totalCount = $companyCount + $contactCount;
+                  $isDoneStage = in_array($stage['stage_key'], $mwDoneStages, true);
+                  if ($isDoneStage) {
+                      $totalCount = (int)($mwStageTotals[$stage['stage_key']] ?? 0);
+                  }
                 ?>
                 <div class="mw-kanban-column" data-stage="<?php echo h($stage['stage_key']); ?>" style="border-top: 4px solid <?php echo h($stage['stage_color']); ?>;">
                   <div class="mw-kanban-header" style="background: <?php echo h($stage['stage_color']); ?>;">
@@ -229,7 +235,7 @@
                   </div>
                   <div class="mw-kanban-cards" data-stage="<?php echo h($stage['stage_key']); ?>">
                     <?php foreach ($stagesData[$stage['stage_key']]['companies'] ?? [] as $company): ?>
-                      <div class="mw-kanban-card" draggable="true" data-company-id="<?php echo (int)$company['id']; ?>" data-company-name="<?php echo h($company['company_name']); ?>" data-props="<?php echo $mwPropAttr('company', (int)$company['id']); ?>">
+                      <div class="mw-kanban-card" draggable="true" data-company-id="<?php echo (int)$company['id']; ?>" data-company-name="<?php echo h($company['company_name']); ?>">
                         <a href="?action=view_company&id=<?php echo (int)$company['id']; ?>" class="mw-card-link">
                           <div class="mw-card-header">
                             <?php if (!empty($company['primary_contact_name'])): ?>
@@ -263,7 +269,7 @@
                     <?php endforeach; ?>
 
                     <?php foreach ($stagesData[$stage['stage_key']]['contacts'] ?? [] as $contact): ?>
-                      <div class="mw-kanban-card" draggable="true" data-contact-id="<?php echo (int)$contact['id']; ?>" data-company-name="<?php echo h(trim($contact['first_name'] . ' ' . $contact['last_name'])); ?>" data-props="<?php echo $mwPropAttr('contact', (int)$contact['id']); ?>" style="border-left: 3px solid var(--mw-orange);">
+                      <div class="mw-kanban-card" draggable="true" data-contact-id="<?php echo (int)$contact['id']; ?>" data-company-name="<?php echo h(trim($contact['first_name'] . ' ' . $contact['last_name'])); ?>" style="border-left: 3px solid var(--mw-orange);">
                         <a href="?action=view_contact&id=<?php echo (int)$contact['id']; ?>" class="mw-card-link">
                           <div class="mw-card-header">
                             <strong><?php echo h(trim($contact['first_name'] . ' ' . ($contact['last_name'] ?? ''))); ?></strong>
@@ -296,6 +302,12 @@
                         <?php endif; ?>
                       </div>
                     <?php endforeach; ?>
+                    <?php if ($isDoneStage): ?>
+                      <div class="text-muted small text-center p-3">
+                        <?php echo number_format($totalCount); ?> not shown here.<br>
+                        Search above to find one. Drag a card here to move it.
+                      </div>
+                    <?php endif; ?>
                   </div>
                 </div>
               <?php endforeach; ?>
@@ -306,9 +318,10 @@
             <div class="card">
               <div class="card-header">
                 <h5 class="card-title mb-0">
-                  All clients and contacts
+                  Pipeline
                   <span class="badge badge-primary ml-2"><?php echo count($clients) + count($standaloneContacts); ?></span>
                 </h5>
+                <small class="text-muted">Prospects and leads still in progress. Search above to find any client, including finished ones.</small>
               </div>
               <div class="card-body">
                 <?php if (!empty($duplicateGroups) && ($_GET['view'] ?? '') !== 'duplicates'): ?>
@@ -346,7 +359,7 @@
                         </thead>
                         <tbody>
                           <?php foreach ($clients as $c): ?>
-                          <tr class="mw-client-row<?php echo $c['source_type'] === 'prospect' ? ' mw-row-prospect' : ''; ?>" data-search="<?php echo h(strtolower(trim(($c['primary_contact_name'] ?? '') . ' ' . $c['company_name'] . ' ' . ($c['billing_email'] ?? '') . ' ' . ($c['primary_contact_phone'] ?? '')))); ?>" data-props="<?php echo $mwPropAttr('company', (int)$c['id']); ?>" data-href="?action=view_company&id=<?php echo (int)$c['id']; ?>">
+                          <tr class="mw-client-row<?php echo $c['source_type'] === 'prospect' ? ' mw-row-prospect' : ''; ?>" data-search="<?php echo h(strtolower(trim(($c['primary_contact_name'] ?? '') . ' ' . $c['company_name'] . ' ' . ($c['billing_email'] ?? '') . ' ' . ($c['primary_contact_phone'] ?? '')))); ?>" data-href="?action=view_company&id=<?php echo (int)$c['id']; ?>">
                             <td class="mw-bulk-checkbox-cell">
                               <input type="checkbox" class="mw-bulk-checkbox mw-bulk-row-select" data-id="<?php echo (int)$c['id']; ?>">
                             </td>
@@ -358,7 +371,6 @@
                                 <?php elseif ($c['source_type'] === 'prospect'): ?>
                                   <span class="mw-cell-secondary">Prospect</span>
                                 <?php endif; ?>
-                                <span class="mw-cell-secondary mw-prop-match d-none"></span>
                               </a>
                             </td>
                             <td>
@@ -424,11 +436,10 @@
                         </thead>
                         <tbody>
                           <?php foreach ($standaloneContacts as $ct): ?>
-                          <tr class="mw-client-row" data-search="<?php echo h(strtolower(trim(($ct['first_name'] ?? '') . ' ' . ($ct['last_name'] ?? '') . ' ' . ($ct['email'] ?? '') . ' ' . ($ct['phone'] ?? '')))); ?>" data-props="<?php echo $mwPropAttr('contact', (int)$ct['id']); ?>" data-href="?action=view_contact&id=<?php echo (int)$ct['id']; ?>">
+                          <tr class="mw-client-row" data-search="<?php echo h(strtolower(trim(($ct['first_name'] ?? '') . ' ' . ($ct['last_name'] ?? '') . ' ' . ($ct['email'] ?? '') . ' ' . ($ct['phone'] ?? '')))); ?>" data-href="?action=view_contact&id=<?php echo (int)$ct['id']; ?>">
                             <td>
                               <a href="?action=view_contact&id=<?php echo (int)$ct['id']; ?>" class="mw-client-name-link">
                                 <strong><?php echo h(trim($ct['first_name'] . ' ' . ($ct['last_name'] ?? ''))); ?></strong>
-                                <span class="mw-cell-secondary mw-prop-match d-none"></span>
                               </a>
                               <?php if (!empty($ct['stripe_card_last4'])): ?>
                                 <span class="mw-card-on-file-badge" title="Card on file: <?php echo h(ucfirst($ct['stripe_card_brand'] ?? 'Card')); ?> ••••<?php echo h($ct['stripe_card_last4']); ?>">
