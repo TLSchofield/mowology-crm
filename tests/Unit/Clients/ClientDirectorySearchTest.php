@@ -112,6 +112,24 @@ class ClientDirectorySearchTest extends TestCase
         $this->assertSame([10], array_column($svc->search('quay pacific')['companies'], 'id'));
     }
 
+    public function testSearchStillWorksWithoutTheLifecycleStageColumn(): void
+    {
+        $db = new PDO('sqlite::memory:');
+        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $db->exec("CREATE TABLE contacts (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT,
+            email TEXT, phone TEXT, mobile TEXT, is_active INTEGER DEFAULT 1)");
+        $db->exec("CREATE TABLE companies (id INTEGER PRIMARY KEY, company_name TEXT, billing_email TEXT,
+            account_status TEXT, primary_contact_id INTEGER)");
+        $db->exec("INSERT INTO companies (id, company_name) VALUES (10, 'Quay Pacific')");
+
+        $r = (new ClientDirectorySearch($db, static function () {
+            return ['company' => [], 'contact' => []];
+        }))->search('quay');
+
+        $this->assertSame([10], array_column($r['companies'], 'id'));
+        $this->assertSame('', $r['companies'][0]['stage']);
+    }
+
     public function testWordsAndLikeHelpers(): void
     {
         $this->assertSame(['a1', 'b2'], ClientDirectorySearch::words("  A1   B2 "));

@@ -162,16 +162,26 @@ class ClientDirectorySearch
             $where = '(' . $where . ' OR c.id IN (' . implode(',', array_fill(0, count($propertyIds), '?')) . '))';
             $params = array_merge($params, array_map('intval', $propertyIds));
         }
-        $stmt = $this->db->prepare("
-            SELECT c.id, c.company_name, c.billing_email, c.account_status, c.lifecycle_stage,
-                   pc.first_name AS pc_first, pc.last_name AS pc_last, pc.phone AS pc_phone
-            FROM companies c
-            LEFT JOIN contacts pc ON c.primary_contact_id = pc.id
-            WHERE $where
-            ORDER BY c.company_name
-            LIMIT " . (int)$limit);
-        $stmt->execute($params);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        // The Clients page tolerates a database without companies.lifecycle_stage, so this does too.
+        foreach (['c.lifecycle_stage', 'NULL AS lifecycle_stage'] as $stageCol) {
+            try {
+                $stmt = $this->db->prepare("
+                    SELECT c.id, c.company_name, c.billing_email, c.account_status, $stageCol,
+                           pc.first_name AS pc_first, pc.last_name AS pc_last, pc.phone AS pc_phone
+                    FROM companies c
+                    LEFT JOIN contacts pc ON c.primary_contact_id = pc.id
+                    WHERE $where
+                    ORDER BY c.company_name
+                    LIMIT " . (int)$limit);
+                $stmt->execute($params);
+                return $stmt->fetchAll(PDO::FETCH_ASSOC);
+            } catch (PDOException $e) {
+                if ($stageCol !== 'c.lifecycle_stage') {
+                    throw $e;
+                }
+            }
+        }
+        return [];
     }
 
     /** @param string[] $words @param int[] $propertyIds @return array<int,array> */
