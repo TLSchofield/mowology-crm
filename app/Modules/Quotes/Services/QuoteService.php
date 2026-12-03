@@ -396,6 +396,63 @@ class QuoteService
     }
 
     /**
+     * Normalise the client notes text (what the customer reads on their quote page).
+     * Pure (no DB). Line endings are unified; blank text clears the notes.
+     *
+     * @return array{error:?string,value:?string}
+     */
+    public static function clientNotesValue($raw): array
+    {
+        $t = trim(str_replace(["\r\n", "\r"], "\n", (string)$raw));
+        if (mb_strlen($t) > 5000) {
+            return ['error' => 'Client notes are too long (5000 characters at most).', 'value' => null];
+        }
+        return ['error' => null, 'value' => $t];
+    }
+
+    /**
+     * Save the client notes on an open quote. The saved PDF is dropped so the next
+     * send or download carries the new text. Locks the quote row so a concurrent
+     * accept/decline cannot slip in between the status check and the save.
+     */
+    public function updateClientNotes(int $quoteId, $notes, int $userId = 0): array
+    {
+        $parsed = self::clientNotesValue($notes);
+        if ($parsed['error'] !== null) {
+            return ['ok' => false, 'message' => $parsed['error']];
+        }
+        $this->db->beginTransaction();
+        try {
+            $st = $this->db->prepare("SELECT status, is_contract FROM quotes WHERE id = ? FOR UPDATE");
+            $st->execute([$quoteId]);
+            $quote = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$quote) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'Quote not found.'];
+            }
+            if (!self::canEditLines((string)$quote['status'], !empty($quote['is_contract']))) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'This quote can no longer be edited.'];
+            }
+            $this->db->prepare("
+                UPDATE quotes SET notes_customer = ?, pdf_path = NULL, pdf_version = 0,
+                    pdf_generated_at = NULL, updated_at = NOW()
+                WHERE id = ?
+            ")->execute([$parsed['value'], $quoteId]);
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
+            throw $e;
+        }
+        if (function_exists('logActivityExtended')) {
+            try {
+                logActivityExtended($userId, 'quote_client_notes_edited', 'Client notes edited on quote #' . $quoteId, null, null, $quoteId);
+            } catch (\Throwable $e) { /* logging must never fail the save */ }
+        }
+        return ['ok' => true, 'message' => 'Client notes saved.'];
+    }
+
+    /**
      * Validate and normalise the fields of one edited service line.
      * Pure (no DB) so the rules can be unit-tested.
      *

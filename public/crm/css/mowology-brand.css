@@ -42322,3 +42322,9 @@ body.mw-books {
 .mw-status-badge.mw-rpt-problem { background: var(--mw-light); color: var(--mw-dark); }
 .mw-rpt-current { border-color: var(--mw-green); }
 .mw-rpt-tabs { margin-bottom: 1rem; }
+
+/* Quote view: client notes edited in place */
+.mw-client-notes-text { white-space:pre-line; }
+.mw-client-notes-form[hidden], #clientNotesText[hidden], .mw-client-notes-edit[hidden] { display:none; }
+.mw-client-notes-form textarea { margin-top:6px; }
+.mw-client-notes-actions { display:flex; gap:8px; margin-top:10px; }

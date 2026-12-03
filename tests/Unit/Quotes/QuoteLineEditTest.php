@@ -179,4 +179,26 @@ class QuoteLineEditTest extends TestCase
         $this->assertStringContainsString('too long', (string)QuoteService::checkLines([self::line(['service_type' => str_repeat('a', 256)])]));
         $this->assertStringContainsString('too long', (string)QuoteService::checkLines([self::line(['description' => str_repeat('a', 5001)])]));
     }
+
+    public function test_client_notes_are_trimmed_and_line_endings_unified(): void
+    {
+        $r = QuoteService::clientNotesValue("  Gate code 1234\r\nDogs in yard  ");
+        $this->assertNull($r['error']);
+        $this->assertSame("Gate code 1234\nDogs in yard", $r['value']);
+    }
+
+    public function test_blank_client_notes_clear_the_field(): void
+    {
+        $r = QuoteService::clientNotesValue("   \n ");
+        $this->assertNull($r['error']);
+        $this->assertSame('', $r['value']);
+    }
+
+    public function test_client_notes_over_5000_characters_are_refused(): void
+    {
+        $r = QuoteService::clientNotesValue(str_repeat('a', 5001));
+        $this->assertNotNull($r['error']);
+        $this->assertNull($r['value']);
+        $this->assertNull(QuoteService::clientNotesValue(str_repeat('a', 5000))['error']);
+    }
 }

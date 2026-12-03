@@ -279,6 +279,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
+    if ($action === 'client_notes') {
+        // Edit the notes the customer reads on their quote page, in place.
+        if (!function_exists('userHasPermission') || !userHasPermission('billing.edit')) {
+            $message = 'You do not have permission to edit quotes.';
+            $messageType = 'error';
+        } else {
+            $res = $svc->updateClientNotes($quoteId, $_POST['notes_customer'] ?? '', (int)$user['id']);
+            if ($res['ok']) {
+                header("Location: view.php?id={$quoteId}&notes_saved=1#clientNotesCard");
+                exit;
+            }
+            $message = $res['message'];
+            $messageType = 'error';
+            $quote['notes_customer'] = (string)($_POST['notes_customer'] ?? '');
+            $clientNotesOpen = true;
+        }
+    }
+
     if ($action === 'building_manager') {
         // Yui asked "Is X the property manager for this building?" — the owner's Yes / No.
         if (!empty($quote['property_id']) && function_exists('userHasAnyPermission') && userHasAnyPermission(['clients.edit'])) {
@@ -477,6 +495,11 @@ if (isset($_GET['saved'])) {
 if (isset($_GET['quote_edited'])) {
     $message = 'Quote updated. Totals recalculated.'
         . (in_array((string)$quote['status'], ['sent', 'viewed'], true) ? ' It was already sent, so resend it for the client to see the changes.' : '');
+    $messageType = 'success';
+}
+if (isset($_GET['notes_saved'])) {
+    $message = 'Client notes saved.'
+        . (in_array((string)$quote['status'], ['sent', 'viewed'], true) ? ' It was already sent, so resend it for the client to see the change.' : '');
     $messageType = 'success';
 }
 if (isset($_GET['pdf_generated'])) {
@@ -1258,15 +1281,63 @@ $activePage = 'quotes';
                   <?php endif; ?>
 
                   <!-- Client Notes (shown to the customer on their quote page) -->
-                  <?php if (!empty($quote['notes_customer'])): ?>
-                      <div class="card">
-                          <div class="card-header">
+                  <?php
+                  $clientNotesOpen = !empty($clientNotesOpen);
+                  $clientNotesCanEdit = QuoteService::canEditLines((string)$quote['status'], !empty($quote['is_contract']))
+                      && function_exists('userHasPermission') && userHasPermission('billing.edit');
+                  ?>
+                  <?php if (!empty($quote['notes_customer']) || $clientNotesCanEdit): ?>
+                      <div class="card" id="clientNotesCard">
+                          <div class="card-header d-flex justify-content-between align-items-center">
                               <h5 class="card-title mb-0">Client Notes</h5>
+                              <?php if ($clientNotesCanEdit): ?>
+                                  <button type="button" class="btn btn-sm btn-outline-secondary mw-client-notes-edit" aria-expanded="<?php echo $clientNotesOpen ? 'true' : 'false'; ?>" aria-controls="clientNotesForm"<?php echo $clientNotesOpen ? ' hidden' : ''; ?>>
+                                      <i data-feather="edit-2" style="width: 14px; height: 14px;"></i> Edit
+                                  </button>
+                              <?php endif; ?>
                           </div>
                           <div class="card-body">
-                              <p class="mb-0 mw-note-content" style="white-space: pre-line;"><?php echo htmlspecialchars($quote['notes_customer']); ?></p>
+                              <div id="clientNotesText"<?php echo $clientNotesOpen ? ' hidden' : ''; ?>>
+                                  <?php if (!empty($quote['notes_customer'])): ?>
+                                      <p class="mb-0 mw-note-content mw-client-notes-text"><?php echo htmlspecialchars($quote['notes_customer']); ?></p>
+                                  <?php else: ?>
+                                      <p class="mb-0 text-muted">No client notes yet. The customer sees these on their quote page.</p>
+                                  <?php endif; ?>
+                              </div>
+                              <?php if ($clientNotesCanEdit): ?>
+                              <form method="POST" id="clientNotesForm" class="mw-client-notes-form"<?php echo $clientNotesOpen ? '' : ' hidden'; ?>>
+                                  <input type="hidden" name="csrf_token" value="<?php echo $csrfToken; ?>">
+                                  <input type="hidden" name="action" value="client_notes">
+                                  <label class="mw-detail-label" for="clientNotesInput">Shown to the customer on their quote page</label>
+                                  <textarea id="clientNotesInput" name="notes_customer" class="form-control" rows="4" maxlength="5000"><?php echo htmlspecialchars((string)($quote['notes_customer'] ?? '')); ?></textarea>
+                                  <div class="mw-client-notes-actions">
+                                      <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                                      <button type="button" class="btn btn-sm btn-outline-secondary mw-client-notes-cancel">Cancel</button>
+                                  </div>
+                              </form>
+                              <?php endif; ?>
                           </div>
                       </div>
+                      <script>
+                      (function () {
+                          var card = document.getElementById('clientNotesCard');
+                          if (!card) return;
+                          var btn = card.querySelector('.mw-client-notes-edit');
+                          var form = document.getElementById('clientNotesForm');
+                          var text = document.getElementById('clientNotesText');
+                          if (!btn || !form) return;
+                          var original = form.elements['notes_customer'].value;
+                          function show(open) {
+                              form.hidden = !open; text.hidden = open; btn.hidden = open;
+                              btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                              if (open) { form.elements['notes_customer'].focus(); }
+                          }
+                          btn.addEventListener('click', function () { show(true); });
+                          card.querySelector('.mw-client-notes-cancel').addEventListener('click', function () {
+                              form.elements['notes_customer'].value = original; show(false);
+                          });
+                      })();
+                      </script>
                   <?php endif; ?>
 
                   <!-- Internal Notes -->
