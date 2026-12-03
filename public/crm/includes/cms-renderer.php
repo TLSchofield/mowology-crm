@@ -91,7 +91,8 @@ function cms_renderPage(array $page): void
     require $publicRoot . '/includes/header.php';
 
     // Load layout template
-    $layoutPath = CMS_LAYOUTS_DIR . '/' . ($page['layout_template'] ?? 'default') . '.php';
+    require_once APP_ROOT . '/Modules/CMS/Services/CmsHtmlSanitizer.php';
+    $layoutPath = CMS_LAYOUTS_DIR . '/' . CmsHtmlSanitizer::safeTemplateName($page['layout_template'] ?? 'default') . '.php';
     if (!file_exists($layoutPath)) {
         $layoutPath = CMS_LAYOUTS_DIR . '/default.php';
     }
@@ -112,9 +113,11 @@ function cms_renderPage(array $page): void
  */
 function cms_renderBlock(array $block): string
 {
-    $blockType = $block['block_type'] ?? '';
+    require_once APP_ROOT . '/Modules/CMS/Services/CmsHtmlSanitizer.php';
+    $blockType = CmsHtmlSanitizer::safeTemplateName($block['block_type'] ?? '', '');
     $variant   = !empty($block['variant']) ? $block['variant']
                : (!empty($block['config']['variant']) ? $block['config']['variant'] : 'default');
+    $variant   = CmsHtmlSanitizer::safeTemplateName($variant);
 
     // Variant renderer: blocks/{type}--{variant}.php (P1-C)
     // Falls back to the standard renderer if the variant file doesn't exist.
@@ -379,7 +382,7 @@ function cms_renderStructuredData(array $page, array $blocks = []): string
         $schemas[] = array_merge(['@context' => 'https://schema.org'], $localBusiness);
         $out = '';
         foreach ($schemas as $schema) {
-            $out .= '<script type="application/ld+json">' . json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . '</script>' . "\n";
+            $out .= '<script type="application/ld+json">' . CmsHtmlSanitizer::jsonLd($schema) . '</script>' . "\n";
         }
         return $out;
     }
@@ -463,7 +466,7 @@ function cms_renderStructuredData(array $page, array $blocks = []): string
     $output = '';
     foreach ($schemas as $schema) {
         try {
-            $json    = json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+            $json    = CmsHtmlSanitizer::jsonLd($schema, JSON_PRETTY_PRINT);
             $output .= '<script type="application/ld+json">' . "\n" . $json . "\n" . '</script>' . "\n";
         } catch (\Throwable $e) {
             // Skip broken schema rather than breaking the page
