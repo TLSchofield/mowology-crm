@@ -218,13 +218,15 @@
               ?>
               <?php foreach ($kanbanColumns as $stage): ?>
                 <?php
-                  $companyCount = count($stagesData[$stage['stage_key']]['companies'] ?? []);
-                  $contactCount = count($stagesData[$stage['stage_key']]['contacts'] ?? []);
-                  $totalCount = $companyCount + $contactCount;
                   $isDoneStage = in_array($stage['stage_key'], $mwDoneStages, true);
-                  if ($isDoneStage) {
-                      $totalCount = (int)($mwStageTotals[$stage['stage_key']] ?? 0);
-                  }
+                  // Newest $mwColumnCap cards per column; the badge keeps the true total and the rest are found by search.
+                  $col = ClientPipelineLoader::capColumn(
+                      $stagesData[$stage['stage_key']]['companies'] ?? [],
+                      $stagesData[$stage['stage_key']]['contacts'] ?? [],
+                      isset($mwStageTotals[$stage['stage_key']]) ? (int)$mwStageTotals[$stage['stage_key']] : null,
+                      $mwColumnCap
+                  );
+                  $totalCount = $isDoneStage ? (int)($mwStageTotals[$stage['stage_key']] ?? 0) : $col['total'];
                 ?>
                 <div class="mw-kanban-column" data-stage="<?php echo h($stage['stage_key']); ?>" style="border-top: 4px solid <?php echo h($stage['stage_color']); ?>;">
                   <div class="mw-kanban-header" style="background: <?php echo h($stage['stage_color']); ?>;">
@@ -234,7 +236,7 @@
                     </h5>
                   </div>
                   <div class="mw-kanban-cards" data-stage="<?php echo h($stage['stage_key']); ?>">
-                    <?php foreach ($stagesData[$stage['stage_key']]['companies'] ?? [] as $company): ?>
+                    <?php foreach ($col['companies'] as $company): ?>
                       <div class="mw-kanban-card" draggable="true" data-company-id="<?php echo (int)$company['id']; ?>" data-company-name="<?php echo h($company['company_name']); ?>">
                         <a href="?action=view_company&id=<?php echo (int)$company['id']; ?>" class="mw-card-link">
                           <div class="mw-card-header">
@@ -268,7 +270,7 @@
                       </div>
                     <?php endforeach; ?>
 
-                    <?php foreach ($stagesData[$stage['stage_key']]['contacts'] ?? [] as $contact): ?>
+                    <?php foreach ($col['contacts'] as $contact): ?>
                       <div class="mw-kanban-card" draggable="true" data-contact-id="<?php echo (int)$contact['id']; ?>" data-company-name="<?php echo h(trim($contact['first_name'] . ' ' . $contact['last_name'])); ?>" style="border-left: 3px solid var(--mw-orange);">
                         <a href="?action=view_contact&id=<?php echo (int)$contact['id']; ?>" class="mw-card-link">
                           <div class="mw-card-header">
@@ -307,6 +309,11 @@
                         <?php echo number_format($totalCount); ?> not shown here.<br>
                         Search above to find one. Drag a card here to move it.
                       </div>
+                    <?php elseif ($col['more'] > 0): ?>
+                      <div class="text-muted small text-center p-3">
+                        <?php echo number_format($col['more']); ?> more not shown (newest <?php echo (int)$mwColumnCap; ?> here).<br>
+                        Search above to find them.
+                      </div>
                     <?php endif; ?>
                   </div>
                 </div>
@@ -319,9 +326,9 @@
               <div class="card-header">
                 <h5 class="card-title mb-0">
                   Pipeline
-                  <span class="badge badge-primary ml-2"><?php echo count($clients) + count($standaloneContacts); ?></span>
+                  <span class="badge badge-primary ml-2"><?php echo number_format(array_sum(array_diff_key($mwStageTotals, array_flip($mwDoneStages)))); ?></span>
                 </h5>
-                <small class="text-muted">Prospects and leads still in progress. Search above to find any client, including finished ones.</small>
+                <small class="text-muted">Prospects and leads still in progress, the newest <?php echo (int)$mwColumnCap; ?> per stage. Search above to find anyone else, including finished clients.</small>
               </div>
               <div class="card-body">
                 <?php if (!empty($duplicateGroups) && ($_GET['view'] ?? '') !== 'duplicates'): ?>

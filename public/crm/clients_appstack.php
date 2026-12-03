@@ -9,6 +9,7 @@ require_once APP_ROOT . '/Modules/Contacts/Services/ContactService.php';
 require_once APP_ROOT . '/Modules/Contacts/Services/ContactInvoiceService.php';
 require_once APP_ROOT . '/Modules/Contacts/Services/ClientActionsService.php';
 require_once APP_ROOT . '/Modules/Clients/Services/ClientPropertySearchIndex.php';
+require_once APP_ROOT . '/Modules/Clients/Services/ClientPipelineLoader.php';
 require_once APP_ROOT . '/Core/Uploads.php';
 
 requireLogin();
@@ -1591,6 +1592,7 @@ $mwRendersList = !(
 // The list shows the sales PIPELINE only. Finished stages are shown as counts, and anyone in them
 // is found with the search box, which asks the server (api/client-search.php?action=directory).
 $mwDoneStages = ['client', 'won', 'inactive', 'lost'];
+$mwColumnCap  = ClientPipelineLoader::COLUMN_CAP;   // newest cards shown per pipeline column (Tim 2026-12-03: 25)
 $mwDoneIn     = "'" . implode("','", $mwDoneStages) . "'"; // fixed literals, never user input
 
 $statsTotalActive = $statsNewThisMonth = $statsContactsTotal = $statsOverdueCount = 0;
@@ -1678,6 +1680,7 @@ try {
     $stageExpr = $hasLifecycleStage
         ? "COALESCE(ct.lifecycle_stage, ct.prospect_status)"
         : ($hasProspectStatus ? "ct.prospect_status" : "'prospect'");
+    $contactStageKeys = [];   // pipeline stages that have standalone contacts ('' = no stage)
     foreach ($db->query("
         SELECT {$stageExpr} AS s, COUNT(*) AS n
         FROM contacts ct
@@ -1686,27 +1689,22 @@ try {
     ")->fetchAll(PDO::FETCH_ASSOC) as $stageRow) {
         $key = (string)($stageRow['s'] ?? '');
         $mwStageTotals[$key] = ($mwStageTotals[$key] ?? 0) + (int)$stageRow['n'];
+        if (!in_array($key, $mwDoneStages, true)) {
+            $contactStageKeys[] = $key;
+        }
     }
+    // Contacts with no stage sit in the Prospect column; fold their count in so the badge is true.
+    $mwStageTotals = ClientPipelineLoader::foldNullStage($mwStageTotals);
 
-    $standaloneContacts = $db->query("
-        SELECT
-            ct.id,
-            ct.first_name,
-            ct.last_name,
-            ct.email,
-            ct.phone,
-            ct.is_active,
-            {$prospectCol},
-            {$lifecycleStageCol},
-            ct.created_at,
-            ct.notes,
-            {$stripeCardCol}
-        FROM contacts ct
-        WHERE ct.id NOT IN ({$excludeSubquery})
-        AND ct.is_active = 1
-        AND ({$stageExpr} IS NULL OR {$stageExpr} NOT IN ({$mwDoneIn}))
-        ORDER BY ct.last_name, ct.first_name
-    ")->fetchAll(PDO::FETCH_ASSOC);
+    // Newest $mwColumnCap contacts per pipeline stage; the rest are counted and found by search.
+    $standaloneContacts = ClientPipelineLoader::newestContactsPerStage(
+        $db,
+        "ct.id, ct.first_name, ct.last_name, ct.email, ct.phone, ct.is_active, {$prospectCol}, {$lifecycleStageCol}, ct.created_at, ct.notes, {$stripeCardCol}",
+        $stageExpr,
+        $excludeSubquery,
+        $contactStageKeys,
+        $mwColumnCap
+    );
 } catch (Exception $e) {
     $standaloneContacts = [];
 }
