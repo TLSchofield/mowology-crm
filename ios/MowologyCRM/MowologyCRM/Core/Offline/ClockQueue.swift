@@ -118,7 +118,9 @@ final class ClockQueue: ObservableObject {
     func enqueue(action: String, lat: Double?, lng: Double?, at tappedAt: Date = Date(), userId: Int?,
                  id: String = UUID().uuidString) {
         var current = items
-        if current.last?.action == action, current.last?.userId == userId { current.removeLast() }
+        // A repeated trailing tap keeps the FIRST item and its Idempotency-Key: that key may already
+        // be known to the server (response lost), so swapping in a new one could punch twice.
+        if current.last?.action == action, current.last?.userId == userId { return }
         current.append(PendingAction(
             id:       id,
             action:   action,
