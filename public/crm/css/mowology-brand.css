@@ -8691,8 +8691,8 @@ a.mw-clock-timer-nav:hover {
 /* Edit a service in place on the quote view (QuoteService::updateLineItem) */
 .mw-line-edit-btn {
   border:1px solid var(--mw-green);
-  background:var(--mw-green);
-  color:var(--mw-paper);
+  background:transparent;
+  color:var(--mw-green);
   border-radius:10px;
   font-size:.7rem;
   padding:0 8px;
@@ -8701,7 +8701,7 @@ a.mw-clock-timer-nav:hover {
   cursor:pointer;
 }
 .mw-line-edit-btn:hover,
-.mw-line-edit-btn:focus { background:var(--mw-dark); border-color:var(--mw-dark); }
+.mw-line-edit-btn:focus { background:var(--mw-light); color:var(--mw-dark); border-color:var(--mw-dark); }
 .mw-line-items-table tr.mw-line-edit-row > td {
   background:var(--mw-light);
   border-top:none;
