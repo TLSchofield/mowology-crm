@@ -106,4 +106,54 @@ final class AppVersionFeedTest extends TestCase
             $this->assertFalse($a['native_quiz']);
         });
     }
+
+    public function testNewBusinessStartsWithTheQuizAndTheDriverFunctionsOff(): void
+    {
+        $this->withDir(function (string $dir) {
+            $a = AppVersionFeed::forTenant($this->feed(), $dir, 'newco', false)['android'];
+            $this->assertFalse($a['native_quiz']);
+            $this->assertFalse($a['native_trip_report']);
+            $this->assertTrue($a['native_receipts']);   // the rest of the app stays on
+        });
+    }
+
+    public function testNewBusinessIsToldIttaisReleaseNotMowologysWhenTheIttaiFileExists(): void
+    {
+        $this->withDir(function (string $dir) {
+            file_put_contents($dir . '/app-version.ittai.json', json_encode(['android' => [
+                'version' => '2.2.37', 'build' => 69, 'min_version' => '2.2.37', 'min_build' => 69,
+                'apk_url' => '/crm/downloads/ittai-crew-2.2.37.apk', 'apk_sha256' => 'abc', 'released' => '2026-12-03',
+                'release_notes' => 'n', 'force_update' => false, 'native_quiz' => true]]));
+            $base = $this->feed();
+            $a = AppVersionFeed::forTenant($base, $dir, 'newco', false)['android'];
+            $this->assertSame('2.2.37', $a['version']);
+            $this->assertSame(69, $a['build']);
+            $this->assertSame('/crm/downloads/ittai-crew-2.2.37.apk', $a['apk_url']);
+            $this->assertNotSame($base['android']['apk_url'], $a['apk_url']);
+            $this->assertFalse($a['native_quiz'], 'a switch in the Ittai release file must not turn the quiz on for a new business');
+            $this->assertTrue($a['native_receipts']);
+        });
+    }
+
+    public function testATenantWithItsOwnFileIsNotTouchedByTheIttaiFile(): void
+    {
+        $this->withDir(function (string $dir) {
+            file_put_contents($dir . '/app-version.ittai.json', json_encode(['android' => ['version' => '9.9.9', 'build' => 999]]));
+            file_put_contents($dir . '/app-version.heritage.json', json_encode(['android' => ['version' => '2.2.35', 'build' => 67]]));
+            $a = AppVersionFeed::forTenant($this->feed(), $dir, 'heritage', false)['android'];
+            $this->assertSame('2.2.35', $a['version']);
+            $this->assertSame(67, $a['build']);
+        });
+    }
+
+    public function testAnUnreadableIttaiFileFallsBackToTheSharedRelease(): void
+    {
+        $this->withDir(function (string $dir) {
+            file_put_contents($dir . '/app-version.ittai.json', '{nope');
+            $base = $this->feed();
+            $a = AppVersionFeed::forTenant($base, $dir, 'newco', false)['android'];
+            $this->assertSame($base['android']['version'], $a['version']);
+            $this->assertFalse($a['native_quiz']);
+        });
+    }
 }

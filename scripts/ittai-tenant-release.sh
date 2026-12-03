@@ -31,16 +31,17 @@ feed_of() { echo "$DL/app-version.$1.json"; }
 cmd_status() {
   local newest; newest="$(ls "$DL"/ittai-crew-*.apk 2>/dev/null | sort -V | tail -1 || true)"
   say "newest Ittai APK on disk: ${newest:-none}"
-  for t in "${TENANTS[@]}" "${TEST_TENANTS[@]}"; do
+  for t in ittai "${TENANTS[@]}" "${TEST_TENANTS[@]}"; do
     python3 - "$t" "$(feed_of "$t")" "${newest:-}" <<'PY'
 import json, sys, urllib.request, os
 t, path, newest = sys.argv[1:4]
-git = json.load(open(path))["android"]
+git = json.load(open(path))["android"] if os.path.exists(path) else {}
 try:
+    if t == "ittai": raise RuntimeError("git only")   # the shared Ittai release file: what a NEW business is told; no address of its own
     live = json.load(urllib.request.urlopen("https://%s.ittai.ca/crm/api/app-version.php" % t, timeout=20))["android"]
     liveTxt = "live %s (%s) min %s" % (live.get("version"), live.get("build"), live.get("min_build"))
 except Exception as e:
-    live, liveTxt = None, "live: unreachable (%s)" % type(e).__name__
+    live, liveTxt = None, ("new businesses are told this release" if t == "ittai" else "live: unreachable (%s)" % type(e).__name__)
 newestVer = os.path.basename(newest)[len("ittai-crew-"):-len(".apk")] if newest else ""
 flag = ""
 if live and (live.get("build") != git.get("build")): flag += "  <-- LIVE DIFFERS FROM GIT"
@@ -59,11 +60,12 @@ cmd_prepare() {
   [ "$pkg" = "ca.ittai.crew" ] || die "the APK is package '$pkg', not ca.ittai.crew"
   version="${version%-ittai}"            # the flavour adds "-ittai" to the name; the feeds and file names never carried it (2.2.35)
   "$BT/apksigner" verify --print-certs "$apk" | grep -q "$DEBUG_CERT" || die "the APK does not carry the debug key installed copies expect (an update would be refused)"
-  local list=("${TENANTS[@]}"); [ "$withtests" = 1 ] && list+=("${TEST_TENANTS[@]}")
+  local list=(ittai "${TENANTS[@]}"); [ "$withtests" = 1 ] && list+=("${TEST_TENANTS[@]}")
   for t in "${list[@]}"; do
     python3 - "$(feed_of "$t")" "$build" "$t" <<'PY' || die "build $build is not higher than $t's feed (an app only ever updates upwards)"
 import json, sys
-cur = json.load(open(sys.argv[1]))["android"].get("build", 0)
+import os
+cur = json.load(open(sys.argv[1]))["android"].get("build", 0) if os.path.exists(sys.argv[1]) else 0
 sys.exit(0 if int(sys.argv[2]) > int(cur) else 1)
 PY
   done
@@ -73,7 +75,8 @@ PY
     python3 - "$(feed_of "$t")" "$version" "$build" "$sha" "/crm/downloads/$name" "$notes" "$optional" <<'PY'
 import json, sys, datetime
 path, version, build, sha, url, notes, optional = sys.argv[1:8]
-feed = json.load(open(path))
+import os
+feed = json.load(open(path)) if os.path.exists(path) else {"_comment": "What a NEW business is told (AppVersionFeed::newBusiness): Ittai's release only; the switches come from the code's new-business defaults (quiz and driver functions off).", "android": {}}
 a = feed["android"]
 a.update({"version": version, "build": int(build), "apk_url": url, "apk_sha256": sha,
           "released": datetime.date.today().isoformat(), "release_notes": notes, "force_update": False})
@@ -92,7 +95,7 @@ cmd_publish() {
   [ -z "$(git status --porcelain -- "$APK" $(for t in $TENANTS; do feed_of "$t"; done))" ] || die "commit the APK and the feeds first"
   scripts/prod-pull.sh "$APK" >/dev/null 2>&1 || true          # records that the APK is new on the server
   scripts/deploy-safe.sh "$APK"                                # the file first ...
-  local first="${TENANTS%% *}"
+  local first=""; for t in $TENANTS; do [ "$t" != ittai ] && { first="$t"; break; }; done   # the APK is checked on a real tenant's address
   [ "$(curl -s -m 900 "https://$first.ittai.ca/crm/downloads/$(basename "$APK")" | shasum -a 256 | cut -c1-64)" = "$SHA" ] || die "the served APK's checksum is not $SHA — feeds NOT deployed"
   for t in $TENANTS; do scripts/prod-pull.sh "$(feed_of "$t")" >/dev/null 2>&1 || true; scripts/deploy-safe.sh "$(feed_of "$t")"; done   # ... the feeds last: they are what tells installed apps to update
   cmd_status

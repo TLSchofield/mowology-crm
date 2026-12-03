@@ -1,0 +1,14 @@
+{
+  "_comment": "What a NEW business is told (AppVersionFeed::newBusiness): Ittai's release only; the switches come from the code's new-business defaults (quiz and driver functions off). Updated by scripts/ittai-tenant-release.sh.",
+  "android": {
+    "version": "2.2.35",
+    "build": 67,
+    "min_version": "2.2.35",
+    "min_build": 67,
+    "apk_url": "/crm/downloads/ittai-crew-2.2.35.apk",
+    "apk_sha256": "97c9b70787ca1778b230549aa74bb2723d03935588bc26f08d72fbb4049fc41b",
+    "released": "2026-12-02",
+    "release_notes": "Welcome to Ittai. Updates arrive on their own.",
+    "force_update": false
+  }
+}
