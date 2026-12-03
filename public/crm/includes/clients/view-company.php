@@ -372,6 +372,9 @@
                       <a href="quote-workflow.php?contact_id=<?php echo (int)($viewCompany['primary_contact_id'] ?? $companyContacts[0]['id'] ?? 0); ?>&property_id=<?php echo (int)$companyProperties[0]['id']; ?>" class="btn btn-sm btn-success">
                         <i data-feather="plus"></i> New Quote
                       </a>
+                      <a href="quotes/cover.php?company_id=<?php echo (int)($viewCompany['id'] ?? 0); ?>" class="btn btn-sm btn-outline-secondary ml-1" title="A cover page with your logo and each property's notes, to put in front of the quotes">
+                        <i data-feather="file"></i> Cover PDF
+                      </a>
                     <?php endif; ?>
                   </div>
                   <div class="card-body p-0">

@@ -53,6 +53,7 @@ require_once __DIR__ . '/../app/Services/Messaging/EmailDeliveryHealth.php';
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteService.php';
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteLineChoiceService.php';
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteRecipientService.php';
+require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteCoverService.php';
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteIntakeDetails.php';
 
 // Department heads — shared brain

@@ -42332,3 +42332,14 @@ body.mw-books {
 /* Quote view: banner when Quote & Measure opened the existing draft */
 .mw-existing-draft { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; }
 .mw-existing-draft-new { font-weight:600; color:var(--mw-green); }
+
+/* Quote cover page: edit on the left, the real PDF on the right */
+.mw-cover-split { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:start; }
+.mw-cover-edit { margin:0; }
+.mw-cover-preview { margin:0; position:sticky; top:12px; }
+.mw-cover-preview iframe { width:100%; height:calc(100vh - 140px); min-height:560px; border:0; background:var(--mw-light); }
+.mw-cover-prop { border-top:1px solid var(--mw-light); padding:10px 0; }
+.mw-cover-prop-head { display:flex; gap:8px; align-items:center; font-weight:600; margin:0; }
+.mw-cover-prop-sub { font-size:12px; margin:2px 0 6px 24px; }
+.mw-cover-actions { display:flex; gap:12px; align-items:center; margin-top:16px; }
+@media (max-width: 991px) { .mw-cover-split { grid-template-columns:1fr; } .mw-cover-preview { position:static; } }
