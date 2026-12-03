@@ -537,6 +537,80 @@ class QuoteService
         ")->execute([$totals['total'], $totals['subtotal'], $totals['tax_rate'], $totals['tax_amount'], $quoteId]);
     }
 
+    /**
+     * The quote_requests row that links a quote made another way (the create screen, a phone quote) to
+     * the quote workflow screen, which is keyed on a request. Pure (no DB). The request is created as
+     * already "quoted" with its own source, so it never shows up as a new lead.
+     *
+     * @param array    $quote         the quotes row (id, property_id, contact_id, company_id, created_at)
+     * @param int|null $siteContactId the property's site contact, used when the quote has no contact of its own
+     * @return array<string,mixed> column => value
+     */
+    public static function requestRowForQuote(array $quote, ?int $siteContactId): array
+    {
+        $contactId = !empty($quote['contact_id']) ? (int)$quote['contact_id'] : ($siteContactId ?: null);
+        return [
+            'contact_id'          => $contactId,
+            'property_id'         => !empty($quote['property_id']) ? (int)$quote['property_id'] : null,
+            'company_id'          => !empty($quote['company_id']) ? (int)$quote['company_id'] : null,
+            'service_types'       => '',
+            'urgency'             => 'inquiring',
+            'project_description' => '',
+            'status'              => 'quoted',
+            'quote_id'            => (int)$quote['id'],
+            'source'              => 'crm-edit',
+            'converted_at'        => $quote['created_at'] ?? null,
+        ];
+    }
+
+    /**
+     * The request behind a quote, for opening the quote workflow screen on it. A quote with none
+     * (made another way) gets one, once; a quote that can no longer be edited gets nothing.
+     *
+     * @return int|null the request id, or null when the quote is missing or locked
+     */
+    public function requestForQuote(int $quoteId): ?int
+    {
+        if ($quoteId <= 0) {
+            return null;
+        }
+        $this->db->beginTransaction();
+        try {
+            $st = $this->db->prepare("SELECT id, status, is_contract, property_id, contact_id, company_id, created_at FROM quotes WHERE id = ? FOR UPDATE");
+            $st->execute([$quoteId]);
+            $quote = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$quote || !self::canEditLines((string)$quote['status'], !empty($quote['is_contract']))) {
+                $this->db->rollBack();
+                return null;
+            }
+
+            $ex = $this->db->prepare("SELECT id FROM quote_requests WHERE quote_id = ? ORDER BY id DESC LIMIT 1");
+            $ex->execute([$quoteId]);
+            $existing = (int)$ex->fetchColumn();
+            if ($existing > 0) {
+                $this->db->rollBack();   // nothing to write
+                return $existing;
+            }
+
+            $site = $this->db->prepare("SELECT site_contact_id FROM properties WHERE id = ?");
+            $site->execute([(int)$quote['property_id']]);
+            $row = self::requestRowForQuote($quote, ($sc = $site->fetchColumn()) ? (int)$sc : null);
+
+            $cols = array_keys($row);
+            $this->db->prepare(
+                "INSERT INTO quote_requests (" . implode(', ', $cols) . ") VALUES (" . implode(', ', array_fill(0, count($cols), '?')) . ")"
+            )->execute(array_values($row));
+            $newId = (int)$this->db->lastInsertId();
+            $this->db->commit();
+            return $newId;
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
     /** A posted line id must be a plain whole number ("12abc" is not 12). */
     private static function validLineId($v): bool
     {

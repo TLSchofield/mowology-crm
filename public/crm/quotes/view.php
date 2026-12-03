@@ -584,15 +584,15 @@ $activePage = 'quotes';
               $canFollowUp = $qOpen && $daysSent >= 2;
               $canEditStatus = !function_exists('userHasPermission') || userHasPermission('billing.edit');
               $lostLabel   = QuoteService::LOST_REASONS[(string)($quote['lost_reason'] ?? '')] ?? '';
-              // Edit opens the quote workflow screen on this quote (the same screen it was made on), while the
-              // quote is open and the user may change it. A quote with no request behind it, or one that is
-              // already answered, keeps the older create screen in the More menu.
+              // Edit opens the quote workflow screen on this quote while it is open and the user may change it.
+              // A quote made another way has no request behind it yet; the screen links one on first use.
+              // An answered quote (accepted, declined, contract) keeps the older create screen in the More menu.
               $reqSt = $db->prepare("SELECT id FROM quote_requests WHERE quote_id = ? ORDER BY id DESC LIMIT 1");
               $reqSt->execute([$quoteId]);
               $editRequestId = (int)$reqSt->fetchColumn();
-              $canEditServices = QuoteService::canEditLines($qStatus, !empty($quote['is_contract'])) && $canEditStatus && $editRequestId > 0;
+              $canEditServices = QuoteService::canEditLines($qStatus, !empty($quote['is_contract'])) && $canEditStatus;
               $editUrl = $canEditServices
-                  ? '../quote-workflow.php?request_id=' . $editRequestId . '&edit_quote=' . $quoteId
+                  ? '../quote-workflow.php?' . ($editRequestId ? 'request_id=' . $editRequestId . '&' : '') . 'edit_quote=' . $quoteId
                   : 'create.php?id=' . $quoteId;
               // One primary action by where the quote is; everything else sits in More.
               $primary = $qStatus === 'draft' ? 'send' : ($canFollowUp ? 'followup' : ($qOpen ? 'resend' : ($qStatus === 'declined' && $canEditStatus ? 'reopen' : ($qStatus === 'expired' ? 'resend' : ($qStatus === 'accepted' ? 'accepted' : 'none')))));

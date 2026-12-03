@@ -149,6 +149,31 @@ class QuoteLineEditTest extends TestCase
         $this->assertSame('A service appears twice. Reload the page and try again.', QuoteService::checkLines([self::line(['id' => 5]), self::line(['id' => '5'])]));
     }
 
+    public function test_a_quote_made_another_way_gets_a_quoted_request_that_is_not_a_new_lead(): void
+    {
+        $row = QuoteService::requestRowForQuote(
+            ['id' => 131, 'property_id' => 77, 'contact_id' => 5, 'company_id' => 9, 'created_at' => '2026-12-03 12:03:38'],
+            42
+        );
+        $this->assertSame(131, $row['quote_id']);
+        $this->assertSame('quoted', $row['status'], 'must not appear as a new or reviewing request');
+        $this->assertSame('crm-edit', $row['source'], 'distinguishable from website and direct requests');
+        $this->assertSame(5, $row['contact_id'], "the quote's own contact wins");
+        $this->assertSame(77, $row['property_id']);
+        $this->assertSame(9, $row['company_id']);
+        $this->assertSame('2026-12-03 12:03:38', $row['converted_at']);
+    }
+
+    public function test_request_for_a_quote_without_a_contact_uses_the_properties_site_contact(): void
+    {
+        $row = QuoteService::requestRowForQuote(['id' => 1, 'property_id' => 2, 'contact_id' => null, 'company_id' => null], 42);
+        $this->assertSame(42, $row['contact_id']);
+        $this->assertNull($row['company_id']);
+
+        $none = QuoteService::requestRowForQuote(['id' => 1, 'property_id' => 2], null);
+        $this->assertNull($none['contact_id']);
+    }
+
     public function test_editor_refuses_a_too_long_name_or_description(): void
     {
         $this->assertStringContainsString('too long', (string)QuoteService::checkLines([self::line(['service_type' => str_repeat('a', 256)])]));

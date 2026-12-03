@@ -72,6 +72,21 @@ if (!$requestId && !empty($_GET['contact_id']) && !empty($_GET['property_id'])) 
     }
 }
 
+require_once APP_ROOT . '/Modules/Quotes/Services/QuoteService.php';
+
+// Edit from a quote with no request behind it (made on the create screen or by phone): give it one, once,
+// then reopen on it. This screen is keyed on a request. A locked quote or a user who may not edit goes back to the quote.
+if (!$requestId && (int)($_GET['edit_quote'] ?? 0) > 0) {
+    $linkQuoteId = (int)$_GET['edit_quote'];
+    $linkedRequest = (function_exists('userHasPermission') && userHasPermission('billing.edit'))
+        ? (new QuoteService($db))->requestForQuote($linkQuoteId)
+        : null;
+    header('Location: ' . ($linkedRequest
+        ? "quote-workflow.php?request_id={$linkedRequest}&edit_quote={$linkQuoteId}"
+        : 'quotes/view.php?id=' . $linkQuoteId));
+    exit;
+}
+
 if (!$requestId) {
     header('Location: dashboard_appstack.php');
     exit;
@@ -80,7 +95,6 @@ if (!$requestId) {
 // Edit mode: ?edit_quote=ID opens this same screen on an existing quote (the Edit button on the quote page).
 // The quote must be the one made from this request, still open (draft / sent / viewed, not a contract),
 // and the user must be allowed to change quotes; otherwise go back to the quote.
-require_once APP_ROOT . '/Modules/Quotes/Services/QuoteService.php';
 $editQuoteId = (int)($_GET['edit_quote'] ?? $_POST['edit_quote_id'] ?? 0);
 $editQuote = null;
 if ($editQuoteId) {
