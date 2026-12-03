@@ -686,7 +686,7 @@ $activePage = 'quotes';
               <div>
                   <?php // Otto sits to the left of the customer card when the property is missing a pin, border or measurement
                   $ottoPropertyId = (int)($quote['property_id'] ?? 0);
-                  $ottoOnlyGaps = true;   // on a quote Otto shows up only when the property still lacks a pin, border or measurement
+                  $ottoOnlyGaps = false;  // the property map always shows on a quote (Tim, 2026-12-03); gap rows still appear when something is missing
                   ob_start();
                   if (is_file(dirname(__DIR__) . '/includes/otto-property-card.php')) include dirname(__DIR__) . '/includes/otto-property-card.php';
                   $ottoHtml = trim((string)ob_get_clean()); ?>
