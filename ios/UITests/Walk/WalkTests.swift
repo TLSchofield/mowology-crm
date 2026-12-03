@@ -47,9 +47,18 @@ final class WalkTests: XCTestCase {
     }
 
     private func find(_ app: XCUIApplication, _ label: String) -> XCUIElement? {
-        let p = NSPredicate(format: "label == %@ OR identifier == %@ OR placeholderValue == %@ OR label CONTAINS[c] %@", label, label, label, label)
-        let el = app.descendants(matching: .any).matching(p).firstMatch
-        return el.waitForExistence(timeout: 8) ? el : nil
+        let candidates: [XCUIElement] = [
+            app.buttons[label], app.staticTexts[label], app.textFields[label], app.secureTextFields[label],
+            app.switches[label], app.links[label], app.tabBars.buttons[label], app.otherElements[label],
+            app.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", label)).firstMatch,
+            app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", label)).firstMatch,
+        ]
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            for c in candidates where c.exists { return c }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return nil
     }
 
     private func summary(_ app: XCUIApplication) -> String {
