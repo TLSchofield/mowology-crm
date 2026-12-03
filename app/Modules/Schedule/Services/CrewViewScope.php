@@ -118,4 +118,80 @@ class CrewViewScope
             return self::OWN;
         }
     }
+
+    // ── Truck login shows its driver's jobs (Tim, 2026-12-03) ────────────────────────────
+    // A truck tablet signs in as a truck user (users.device_type = 'truck'). Jobs are assigned to people,
+    // so the truck saw none. Employees carry assigned_truck_user_id (Employees page): the people assigned to
+    // this truck are its drivers, and the truck login sees their stops plus any assigned to the truck itself.
+    // No assigned driver = unchanged (the truck's own stops only).
+
+    /**
+     * The crew filter for a truck login. Pure.
+     * @param mixed[] $driverIds people assigned to this truck
+     * @return int|int[] one id (the truck alone) or a list: drivers first, then the truck
+     */
+    public static function truckFilter(int $truckId, array $driverIds)
+    {
+        $keep = [];
+        foreach ($driverIds as $id) {
+            $id = is_int($id) || ctype_digit((string)$id) ? (int)$id : 0;
+            if ($id > 0 && $id !== $truckId && !in_array($id, $keep, true)) $keep[] = $id;
+        }
+        if (!$keep) return $truckId;
+        $keep[] = $truckId;
+        return $keep;
+    }
+
+    /** "Showing Nigel's jobs" / "Showing Nigel and Sam's jobs"; empty when there is nobody to name. Pure. */
+    public static function truckLabel(array $firstNames): string
+    {
+        $names = [];
+        foreach ($firstNames as $n) {
+            $n = trim((string)$n);
+            if ($n !== '') $names[] = $n;
+        }
+        if (!$names) return '';
+        $last = array_pop($names);
+        $who = $names ? implode(', ', $names) . ' and ' . $last : $last;
+        return "Showing {$who}'s jobs";
+    }
+
+    /**
+     * The active people assigned to this user IF this user is a truck login; otherwise empty.
+     * @return list<array{id: int, name: string}>
+     */
+    public static function truckDrivers(PDO $db, int $userId): array
+    {
+        try {
+            $t = $db->prepare("SELECT 1 FROM users WHERE id = ? AND device_type = 'truck' LIMIT 1");
+            $t->execute([$userId]);
+            if (!$t->fetchColumn()) return [];
+            $s = $db->prepare("SELECT id, first_name, full_name FROM users WHERE assigned_truck_user_id = ? AND is_active = 1 ORDER BY id");
+            $s->execute([$userId]);
+            $out = [];
+            foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $name = trim((string)$r['first_name']) ?: trim((string)strtok((string)$r['full_name'], ' '));
+                $out[] = ['id' => (int)$r['id'], 'name' => $name];
+            }
+            return $out;
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * One call for the day and week APIs: the truck's crew filter and its label, or null crew when this
+     * is not a truck login with assigned drivers (the normal rules then stand).
+     * @return array{crew: int|int[]|null, label: string}
+     */
+    public static function truckScope(PDO $db, string $role, int $userId): array
+    {
+        if ($role !== self::CREW_ROLE) return ['crew' => null, 'label' => ''];
+        $drivers = self::truckDrivers($db, $userId);
+        if (!$drivers) return ['crew' => null, 'label' => ''];
+        return [
+            'crew'  => self::truckFilter($userId, array_column($drivers, 'id')),
+            'label' => self::truckLabel(array_column($drivers, 'name')),
+        ];
+    }
 }

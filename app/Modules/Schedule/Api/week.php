@@ -99,6 +99,9 @@ if ($viewScope['can_switch']) {
         if ($pickedCrews) $crewFilter = $pickedCrews;
     }
 }
+// Same truck rule as the day (Tim, 2026-12-03); applied after the crew picker so the picker cannot widen it: the strip's dots must match the list.
+$truckScope = CrewViewScope::truckScope(getDB(), (string)$jwtUser['role'], (int)$jwtUser['id']);
+if ($truckScope['crew'] !== null) $crewFilter = $truckScope['crew'];
 $weekService = null;
 try {
     $want = (string)($_GET['service'] ?? '');

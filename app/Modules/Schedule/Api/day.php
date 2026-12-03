@@ -81,6 +81,10 @@ if ($viewScope['can_switch']) {
         if ($pickedCrews) $crewFilter = $pickedCrews;
     }
 }
+// A truck tablet sees the stops of the people assigned to that truck (Tim, 2026-12-03); applied after the crew picker so the picker cannot widen it.
+$truckScope = CrewViewScope::truckScope(getDB(), (string)$jwtUser['role'], (int)$jwtUser['id']);
+$truckLabel = $truckScope['label'];
+if ($truckScope['crew'] !== null) $crewFilter = $truckScope['crew'];
 $serviceFilter = null;
 $serviceTypes  = [];
 try {
@@ -322,6 +326,7 @@ echo json_encode([
     'role'                 => $jwtUser['role'],
     'scope'                => $viewScope['scope'],
     'can_switch_scope'     => $viewScope['can_switch'],
+    'viewing_for'          => $truckLabel,
     'crews'                => $crewOptions,
     'crew_filter'          => is_array($crewFilter) ? implode(',', $crewFilter) : null,
     'service'              => $serviceFilter,
