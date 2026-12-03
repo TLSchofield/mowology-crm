@@ -279,25 +279,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    if ($action === 'line_edit') {
-        // Edit one service in place (QuoteService::updateLineItem). Same permission as the status buttons.
-        if (!function_exists('userHasPermission') || !userHasPermission('billing.edit')) {
-            $message     = 'You do not have permission to change services on this quote.';
-            $messageType = 'error';
-        } else {
-            $lineRes = $svc->updateLineItem($quoteId, (int)($_POST['line_item_id'] ?? 0), $_POST, (int)$user['id']);
-            if ($lineRes['ok']) {
-                header("Location: view.php?id={$quoteId}&line_saved=1#lineItemsTable");
-                exit;
-            }
-            $message     = $lineRes['message'];
-            $messageType = 'error';
-            // Keep that line's editor open with what was typed, so the owner can fix it.
-            $lineEditOpenId = (int)($_POST['line_item_id'] ?? 0);
-            $lineEditValues = $_POST;
-        }
-    }
-
     if ($action === 'building_manager') {
         // Yui asked "Is X the property manager for this building?" — the owner's Yes / No.
         if (!empty($quote['property_id']) && function_exists('userHasAnyPermission') && userHasAnyPermission(['clients.edit'])) {
@@ -493,8 +474,9 @@ if (isset($_GET['saved'])) {
     $message = 'Quote saved successfully!';
     $messageType = 'success';
 }
-if (isset($_GET['line_saved'])) {
-    $message = 'Service saved. Totals updated.';
+if (isset($_GET['quote_edited'])) {
+    $message = 'Quote updated. Totals recalculated.'
+        . (in_array((string)$quote['status'], ['sent', 'viewed'], true) ? ' It was already sent, so resend it for the client to see the changes.' : '');
     $messageType = 'success';
 }
 if (isset($_GET['pdf_generated'])) {
@@ -602,6 +584,16 @@ $activePage = 'quotes';
               $canFollowUp = $qOpen && $daysSent >= 2;
               $canEditStatus = !function_exists('userHasPermission') || userHasPermission('billing.edit');
               $lostLabel   = QuoteService::LOST_REASONS[(string)($quote['lost_reason'] ?? '')] ?? '';
+              // Edit opens the quote workflow screen on this quote while it is open and the user may change it.
+              // A quote made another way has no request behind it yet; the screen links one on first use.
+              // An answered quote (accepted, declined, contract) keeps the older create screen in the More menu.
+              $reqSt = $db->prepare("SELECT id FROM quote_requests WHERE quote_id = ? ORDER BY id DESC LIMIT 1");
+              $reqSt->execute([$quoteId]);
+              $editRequestId = (int)$reqSt->fetchColumn();
+              $canEditServices = QuoteService::canEditLines($qStatus, !empty($quote['is_contract'])) && $canEditStatus;
+              $editUrl = $canEditServices
+                  ? '../quote-workflow.php?' . ($editRequestId ? 'request_id=' . $editRequestId . '&' : '') . 'edit_quote=' . $quoteId
+                  : 'create.php?id=' . $quoteId;
               // One primary action by where the quote is; everything else sits in More.
               $primary = $qStatus === 'draft' ? 'send' : ($canFollowUp ? 'followup' : ($qOpen ? 'resend' : ($qStatus === 'declined' && $canEditStatus ? 'reopen' : ($qStatus === 'expired' ? 'resend' : ($qStatus === 'accepted' ? 'accepted' : 'none')))));
               $postBtn = static function (string $action, string $label, string $icon, string $cls, string $csrf, string $confirm = '') {
@@ -662,7 +654,7 @@ $activePage = 'quotes';
                   <div class="dropdown mw-qv-more">
                       <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">More</button>
                       <div class="dropdown-menu dropdown-menu-right">
-                          <a class="dropdown-item" href="create.php?id=<?php echo $quoteId; ?>">Edit</a>
+                          <a class="dropdown-item" href="<?php echo htmlspecialchars($editUrl); ?>">Edit</a>
                           <button type="button" class="dropdown-item" onclick="openPreviewDrawer()" title="See the quote the way the client sees it">Preview as Client</button>
                           <a class="dropdown-item" href="../documents/generate_pdf.php?type=quote&amp;id=<?php echo $quoteId; ?>&amp;action=download">Download PDF</a>
                           <form method="POST" action="../documents/generate_pdf.php?type=quote&amp;id=<?php echo $quoteId; ?>&amp;action=generate">
@@ -899,17 +891,12 @@ $activePage = 'quotes';
                               <span class="text-muted mw-drag-hint">
                                   <i data-feather="move" style="width: 12px; height: 12px; vertical-align: middle;"></i> Drag to reorder
                               </span>
+                              <?php if ($canEditServices): ?>
+                              <a href="<?php echo htmlspecialchars($editUrl); ?>" class="btn btn-sm btn-outline-secondary mw-services-edit-btn" title="Change the services, prices, terms and notes on the quote screen">Edit</a>
+                              <?php endif; ?>
                           </div>
                       </div>
                       <div class="card-body" style="padding: 0;">
-                          <?php
-                          // Edit a service in place (QuoteService::updateLineItem): open quotes only, and only for users who can change status.
-                          $lineEditAllowed = QuoteService::canEditLines((string)$quote['status'], !empty($quote['is_contract']))
-                              && function_exists('userHasPermission') && userHasPermission('billing.edit');
-                          $lineEditOpenId  = (int)($lineEditOpenId ?? 0);
-                          $lineEditValues  = $lineEditValues ?? [];
-                          $sentOrViewed    = in_array((string)$quote['status'], ['sent', 'viewed'], true);
-                          ?>
                           <table class="mw-line-items-table mw-sortable-table" id="lineItemsTable">
                               <thead>
                                   <tr>
@@ -948,12 +935,6 @@ $activePage = 'quotes';
                                           <?php if (!empty($item['client_declined'])): ?>
                                           <span class="badge mw-badge-declined-line">Declined by client</span>
                                           <?php endif; ?>
-                                          <?php if ($lineEditAllowed): ?>
-                                          <button type="button" class="mw-line-edit-btn"
-                                                  data-edit-target="<?php echo (int)$item['id']; ?>"
-                                                  aria-expanded="<?php echo $lineEditOpenId === (int)$item['id'] ? 'true' : 'false'; ?>"
-                                                  aria-controls="mw-line-edit-<?php echo (int)$item['id']; ?>">Edit</button>
-                                          <?php endif; ?>
                                           <?php if ($lcOn && QuoteLineChoiceService::canDecline(['line_total' => $item['line_total'], 'is_upsell' => $item['is_upsell'] ?? 0, 'is_optional' => $item['is_optional'] ?? 0]) ): ?>
                                           <form method="post" class="mw-line-lock-form">
                                               <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
@@ -972,45 +953,6 @@ $activePage = 'quotes';
                                       <td class="text-right mw-amount"><?php echo formatCurrency($item['unit_price']); ?></td>
                                       <td class="text-right mw-amount"><?php echo formatCurrency($item['line_total']); ?></td>
                                   </tr>
-                                  <?php if ($lineEditAllowed):
-                                      $isOpenEdit = $lineEditOpenId === (int)$item['id'];
-                                      $ev = $isOpenEdit ? $lineEditValues : [];
-                                      $evService = $isOpenEdit ? (string)($ev['service_type'] ?? '') : (string)$item['service_type'];
-                                      $evDesc    = $isOpenEdit ? (string)($ev['description'] ?? '') : (string)($item['description'] ?? '');
-                                      $evQty     = $isOpenEdit ? (string)($ev['quantity'] ?? '') : rtrim(rtrim(number_format((float)$item['quantity'], 2, '.', ''), '0'), '.');
-                                      $evPrice   = $isOpenEdit ? (string)($ev['unit_price'] ?? '') : number_format((float)$item['unit_price'], 2, '.', '');
-                                  ?>
-                                  <tr class="mw-line-edit-row" id="mw-line-edit-<?php echo (int)$item['id']; ?>" data-edit-for="<?php echo (int)$item['id']; ?>"<?php echo $isOpenEdit ? '' : ' hidden'; ?>>
-                                      <td colspan="6">
-                                          <form method="post" class="mw-line-edit-form">
-                                              <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
-                                              <input type="hidden" name="action" value="line_edit">
-                                              <input type="hidden" name="line_item_id" value="<?php echo (int)$item['id']; ?>">
-                                              <div class="mw-line-edit-grid">
-                                                  <label class="mw-line-edit-service">Service
-                                                      <input type="text" name="service_type" class="form-control form-control-sm" maxlength="255" required value="<?php echo htmlspecialchars($evService); ?>">
-                                                  </label>
-                                                  <label class="mw-line-edit-desc">Description
-                                                      <textarea name="description" class="form-control form-control-sm" rows="2" maxlength="5000"><?php echo htmlspecialchars($evDesc); ?></textarea>
-                                                  </label>
-                                                  <label class="mw-line-edit-qty">Qty
-                                                      <input type="number" name="quantity" class="form-control form-control-sm" step="any" min="0.01" required value="<?php echo htmlspecialchars($evQty); ?>">
-                                                  </label>
-                                                  <label class="mw-line-edit-price">Unit price
-                                                      <input type="number" name="unit_price" class="form-control form-control-sm" step="0.01" min="0" required value="<?php echo htmlspecialchars($evPrice); ?>">
-                                                  </label>
-                                              </div>
-                                              <p class="mw-line-edit-note">
-                                                  <?php if ($sentOrViewed): ?>This quote was already sent. Resend it so the client sees the new price.<?php else: ?>The total is quantity × unit price. Totals update when you save.<?php endif; ?>
-                                              </p>
-                                              <div class="mw-line-edit-actions">
-                                                  <button type="submit" class="btn btn-sm btn-primary">Save service</button>
-                                                  <button type="button" class="btn btn-sm btn-outline-secondary mw-line-edit-cancel">Cancel</button>
-                                              </div>
-                                          </form>
-                                      </td>
-                                  </tr>
-                                  <?php endif; ?>
                                   <?php endforeach; ?>
                               </tbody>
                           </table>
@@ -1693,43 +1635,12 @@ $activePage = 'quotes';
               }
             }
 
-            // ── Edit a service in place (opens the editor row under that line) ──
-            document.addEventListener('click', function (e) {
-              const editBtn = e.target.closest('.mw-line-edit-btn');
-              if (editBtn) {
-                const row = document.querySelector('tr.mw-line-edit-row[data-edit-for="' + editBtn.dataset.editTarget + '"]');
-                if (!row) return;
-                const open = row.hasAttribute('hidden');
-                if (open) row.removeAttribute('hidden'); else row.setAttribute('hidden', '');
-                editBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-                if (open) row.querySelector('input[name="service_type"]').focus();
-                return;
-              }
-              const cancelBtn = e.target.closest('.mw-line-edit-cancel');
-              if (cancelBtn) {
-                const row = cancelBtn.closest('tr.mw-line-edit-row');
-                if (!row) return;
-                row.setAttribute('hidden', '');
-                const btn = document.querySelector('.mw-line-edit-btn[data-edit-target="' + row.dataset.editFor + '"]');
-                if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
-              }
-            });
-
             // ── Drag-and-drop line item reordering ─────────────────────────────
             (function () {
               const tbody = document.getElementById('sortableLineItems');
               if (!tbody) return;
 
               let dragSrc = null;
-
-              // A line's editor row (if any) must stay directly under that line when it is dragged.
-              function editRowOf(row) {
-                return tbody.querySelector('tr.mw-line-edit-row[data-edit-for="' + row.dataset.itemId + '"]');
-              }
-              function keepEditRowWith(row) {
-                const er = editRowOf(row);
-                if (er) row.after(er);
-              }
 
               // Walk backwards to find the section this row belongs to
               function getRowSection(row) {
@@ -1774,10 +1685,8 @@ $activePage = 'quotes';
                   if (e.clientY < rect.top + rect.height / 2) {
                     tbody.insertBefore(dragSrc, row);
                   } else {
-                    // Below the target means below its editor row too.
-                    (editRowOf(row) || row).after(dragSrc);
+                    row.after(dragSrc);
                   }
-                  keepEditRowWith(dragSrc);
                   dragSrc.dataset.section = getRowSection(dragSrc);
                   saveOrder();
                 });
@@ -1800,7 +1709,6 @@ $activePage = 'quotes';
                   sectionRow.classList.remove('mw-drag-over-section');
                   if (!dragSrc) return;
                   sectionRow.after(dragSrc);
-                  keepEditRowWith(dragSrc);
                   dragSrc.dataset.section = sectionRow.dataset.section;
                   saveOrder();
                 });

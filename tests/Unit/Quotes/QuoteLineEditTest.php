@@ -80,4 +80,103 @@ class QuoteLineEditTest extends TestCase
         $neg = QuoteService::lineEditFields(['service_type' => 'X', 'quantity' => '1', 'unit_price' => '-1']);
         $this->assertNotNull($neg['error']);
     }
+
+    // ── The quote editor (quote workflow screen in edit mode): lines posted as JSON ──
+
+    private static function line(array $over = []): array
+    {
+        return $over + ['service_type' => 'Lawn Cut', 'description' => '', 'quantity' => 26, 'unit_price' => 80, 'line_total' => 2080];
+    }
+
+    public function test_editor_lines_pass_when_each_has_a_name_and_numbers(): void
+    {
+        $this->assertNull(QuoteService::checkLines([self::line(), self::line(['service_type' => 'Aeration', 'quantity' => 1, 'unit_price' => 265, 'line_total' => 265])]));
+    }
+
+    public function test_editor_needs_at_least_one_line(): void
+    {
+        $this->assertSame('Please add at least one service.', QuoteService::checkLines([]));
+    }
+
+    public function test_editor_names_the_line_that_is_wrong(): void
+    {
+        $this->assertSame('Give service 2 a name.', QuoteService::checkLines([self::line(), self::line(['service_type' => '  '])]));
+        $this->assertStringContainsString('Quantity for "Lawn Cut"', (string)QuoteService::checkLines([self::line(['quantity' => 0])]));
+        $this->assertStringContainsString('Price for "Lawn Cut" must be a number', (string)QuoteService::checkLines([self::line(['unit_price' => 'abc'])]));
+        $this->assertStringContainsString('Total for "Lawn Cut"', (string)QuoteService::checkLines([self::line(['line_total' => null])]));
+        $this->assertStringContainsString('not valid', (string)QuoteService::checkLines(['nonsense']));
+    }
+
+    public function test_editor_keeps_a_rule_priced_total_that_is_not_quantity_times_price(): void
+    {
+        // A line priced by a rule (minimum visit, included units) is accepted as posted.
+        $this->assertNull(QuoteService::checkLines([self::line(['quantity' => 1, 'unit_price' => 40, 'line_total' => 95])]));
+    }
+
+    public function test_saved_row_values_cover_the_pricing_columns_but_never_the_clients_choices(): void
+    {
+        $v = QuoteService::lineRowValues([
+            'service_type' => '  Lawn Cut ', 'quantity' => '26', 'unit_price' => '80', 'line_total' => '2080',
+            'client_locked' => 1, 'client_declined' => 1,         // posted by a browser: must be ignored
+            'is_optional' => true, 'section_name' => '  ', 'pricing_snapshot' => '{"rule":1}',
+        ], 4);
+        $this->assertCount(19, $v, 'the pricing columns only: no client_locked / client_declined');
+        $this->assertSame('Lawn Cut', $v[3]);
+        $this->assertSame(26.0, $v[5]);
+        $this->assertSame('each', $v[6], 'unit type defaults');
+        $this->assertSame(2080.0, $v[8], 'the posted total is kept (rule-priced lines differ from qty x price)');
+        $this->assertSame(4, $v[9], 'sort order is the position');
+        $this->assertSame(1, $v[10]);
+        $this->assertNull($v[18], 'a blank section is stored as NULL');
+        $this->assertSame('{"rule":1}', $v[15]);
+        $this->assertNotContains(true, $v, 'booleans from the form are stored as integers');
+    }
+
+    public function test_editor_accepts_a_negative_bundle_discount_line(): void
+    {
+        // Bundles add a "Bundle Discount" line with a negative price (QuoteCalculator); editing such a quote must work.
+        $this->assertNull(QuoteService::checkLines([
+            self::line(),
+            self::line(['service_type' => 'Bundle Discount (Spring)', 'quantity' => 1, 'unit_price' => -50, 'line_total' => -50]),
+        ]));
+    }
+
+    public function test_editor_ids_must_be_whole_numbers_and_appear_once(): void
+    {
+        $this->assertNull(QuoteService::checkLines([self::line(['id' => 5]), self::line(['id' => '6']), self::line(['id' => 0]), self::line()]));
+        $this->assertSame('Service 1 is not valid. Reload the page and try again.', QuoteService::checkLines([self::line(['id' => '12abc'])]));
+        $this->assertSame('Service 1 is not valid. Reload the page and try again.', QuoteService::checkLines([self::line(['id' => 1.5])]));
+        $this->assertSame('A service appears twice. Reload the page and try again.', QuoteService::checkLines([self::line(['id' => 5]), self::line(['id' => '5'])]));
+    }
+
+    public function test_a_quote_made_another_way_gets_a_quoted_request_that_is_not_a_new_lead(): void
+    {
+        $row = QuoteService::requestRowForQuote(
+            ['id' => 131, 'property_id' => 77, 'contact_id' => 5, 'company_id' => 9, 'created_at' => '2026-12-03 12:03:38'],
+            42
+        );
+        $this->assertSame(131, $row['quote_id']);
+        $this->assertSame('quoted', $row['status'], 'must not appear as a new or reviewing request');
+        $this->assertSame('crm-edit', $row['source'], 'distinguishable from website and direct requests');
+        $this->assertSame(5, $row['contact_id'], "the quote's own contact wins");
+        $this->assertSame(77, $row['property_id']);
+        $this->assertSame(9, $row['company_id']);
+        $this->assertSame('2026-12-03 12:03:38', $row['converted_at']);
+    }
+
+    public function test_request_for_a_quote_without_a_contact_uses_the_properties_site_contact(): void
+    {
+        $row = QuoteService::requestRowForQuote(['id' => 1, 'property_id' => 2, 'contact_id' => null, 'company_id' => null], 42);
+        $this->assertSame(42, $row['contact_id']);
+        $this->assertNull($row['company_id']);
+
+        $none = QuoteService::requestRowForQuote(['id' => 1, 'property_id' => 2], null);
+        $this->assertNull($none['contact_id']);
+    }
+
+    public function test_editor_refuses_a_too_long_name_or_description(): void
+    {
+        $this->assertStringContainsString('too long', (string)QuoteService::checkLines([self::line(['service_type' => str_repeat('a', 256)])]));
+        $this->assertStringContainsString('too long', (string)QuoteService::checkLines([self::line(['description' => str_repeat('a', 5001)])]));
+    }
 }

@@ -1286,10 +1286,19 @@ function getLifecycleStages($entityType = null) {
 
 /**
  * Get companies grouped by lifecycle stage
+ * @param string[] $excludeStages stage keys to leave out (the Clients page skips the finished stages and shows their counts instead)
  * @return array Associative array with stage_key as key and company arrays as values
  */
-function getCompaniesByLifecycleStage() {
+function getCompaniesByLifecycleStage(array $excludeStages = []) {
     $db = getDB();
+
+    $exclSql = '';
+    $exclParams = [];
+    if ($excludeStages) {
+        $exclSql = " WHERE (c.lifecycle_stage IS NULL OR c.lifecycle_stage NOT IN ("
+                 . implode(',', array_fill(0, count($excludeStages), '?')) . "))";
+        $exclParams = array_values($excludeStages);
+    }
 
     // Check if lifecycle_stage column exists on companies
     $hasLifecycleCol = false;
@@ -1321,7 +1330,7 @@ function getCompaniesByLifecycleStage() {
     }
 
     try {
-        $stmt = $db->query("
+        $stmt = $db->prepare("
             SELECT c.*,
                    COALESCE(ls.stage_label, CONCAT(UPPER(LEFT(c.lifecycle_stage, 1)), SUBSTRING(c.lifecycle_stage, 2))) as stage_label,
                    COALESCE(ls.stage_color, '#6B7280') as stage_color,
@@ -1330,12 +1339,14 @@ function getCompaniesByLifecycleStage() {
             FROM companies c
             LEFT JOIN lifecycle_stages ls ON c.lifecycle_stage = ls.stage_key AND ls.is_active = 1
             LEFT JOIN contacts pc ON c.primary_contact_id = pc.id
+            {$exclSql}
             ORDER BY stage_order ASC, c.company_name ASC
         ");
+        $stmt->execute($exclParams);
     } catch (Exception $e) {
         // lifecycle_stages table may not exist yet — fall back to companies only
         error_log("getCompaniesByLifecycleStage: " . $e->getMessage());
-        $stmt = $db->query("
+        $stmt = $db->prepare("
             SELECT c.*,
                    CONCAT(UPPER(LEFT(c.lifecycle_stage, 1)), SUBSTRING(c.lifecycle_stage, 2)) as stage_label,
                    '#6B7280' as stage_color,
@@ -1343,8 +1354,10 @@ function getCompaniesByLifecycleStage() {
                    TRIM(CONCAT(COALESCE(pc.first_name, ''), ' ', COALESCE(pc.last_name, ''))) AS primary_contact_name
             FROM companies c
             LEFT JOIN contacts pc ON c.primary_contact_id = pc.id
+            {$exclSql}
             ORDER BY c.company_name ASC
         ");
+        $stmt->execute($exclParams);
     }
 
     $companies = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -1363,6 +1376,23 @@ function getCompaniesByLifecycleStage() {
     }
 
     return $grouped;
+}
+
+/**
+ * How many companies sit in each lifecycle stage (one cheap GROUP BY, no rows loaded).
+ * @return array<string,int> stage_key => count (empty if the column is missing)
+ */
+function countCompaniesByLifecycleStage() {
+    $db = getDB();
+    $counts = [];
+    try {
+        foreach ($db->query("SELECT lifecycle_stage AS s, COUNT(*) AS n FROM companies GROUP BY lifecycle_stage")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $counts[(string)($r['s'] ?? '')] = (int)$r['n'];
+        }
+    } catch (Exception $e) {
+        error_log("countCompaniesByLifecycleStage: " . $e->getMessage());
+    }
+    return $counts;
 }
 
 /**

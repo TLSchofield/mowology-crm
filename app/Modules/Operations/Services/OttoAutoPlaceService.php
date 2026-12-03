@@ -460,6 +460,31 @@ class OttoAutoPlaceService
         ][$reason] ?? '';
     }
 
+    /**
+     * One line for the "Draw Arrival Border" button on the quote workflow: why Otto did not draw
+     * the border himself. Only called when the property has no arrival border yet.
+     *
+     * @param array{pin_text?: ?string, border_text?: ?string, tried?: ?string} $status from status()
+     */
+    public static function borderNote(array $status, bool $hasPin, bool $switchOn): string
+    {
+        if (!$switchOn) {
+            return "Otto's automatic borders are switched off, so he didn't draw one. Draw it yourself.";
+        }
+        if (!$hasPin) {
+            $why = trim((string)($status['pin_text'] ?? ''));
+            return "Otto couldn't draw a border: this property has no map pin yet. "
+                . ($why !== '' ? $why : 'Pin it first, or draw the border yourself.');
+        }
+        $why = trim((string)($status['border_text'] ?? ''));
+        if ($why !== '') {
+            return "Otto couldn't draw this one. " . $why;
+        }
+        return empty($status['tried'])
+            ? "Otto hasn't looked at this property yet. He checks new requests regularly, or you can draw it now."
+            : "Otto looked at this property but didn't place a border. Draw it yourself.";
+    }
+
     /** The lot under the pin; for a street pin, under the address's building (if near), the pin staying put. */
     private function findLot(array $p, array $pin): array
     {

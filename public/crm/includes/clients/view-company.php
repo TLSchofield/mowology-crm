@@ -144,6 +144,9 @@
                           <div style="flex: 1; min-width: 0;">
                             <div class="mw-contact-property-addr">
                               <i data-feather="home" style="width: 14px; height: 14px;"></i>
+                              <?php if (!empty($prop['property_name'])): ?>
+                                <strong><?php echo h($prop['property_name']); ?></strong> &middot;
+                              <?php endif; ?>
                               <?php echo h($prop['address']); ?>
                             </div>
                             <div class="mw-contact-property-meta">
@@ -213,6 +216,9 @@
                             <?php else: ?>
                               <span class="text-success mr-1" title="Geocoded"><i data-feather="check-circle" style="width: 14px; height: 14px;"></i></span>
                             <?php endif; ?>
+                            <button type="button" class="btn btn-sm btn-outline-secondary mr-1" onclick="showEditCompanyProperty(<?php echo (int)$prop['id']; ?>)" title="Edit address / building name">
+                              <i data-feather="edit-2" style="width: 12px; height: 12px;"></i>
+                            </button>
                             <button type="button" class="mw-property-unlink-btn" onclick="showUnlinkCompanyProperty(<?php echo (int)$prop['id']; ?>, '<?php echo addslashes(h($prop['address'])); ?>', <?php echo (int)($prop['site_contact_id'] ?? 0); ?>)" title="Remove or reassign this property">
                               <i data-feather="x-circle" style="width: 14px; height: 14px;"></i>
                             </button>
@@ -512,6 +518,48 @@
               </div>
             </div>
 
+            <!-- Edit Property Modal (Company View) -->
+            <div class="modal fade" id="editCompanyPropertyModal" tabindex="-1" role="dialog">
+              <div class="modal-dialog" role="document">
+                <div class="modal-content">
+                  <div class="modal-header">
+                    <h5 class="modal-title"><i data-feather="edit-2" style="width:16px;height:16px;"></i> Edit Property</h5>
+                    <button type="button" class="close" data-dismiss="modal"><span>&times;</span></button>
+                  </div>
+                  <div class="modal-body">
+                    <input type="hidden" id="compEditPropId" value="">
+                    <div class="form-group">
+                      <label class="form-label font-weight-600">Building / Property Name <small class="text-muted">(optional)</small></label>
+                      <input type="text" id="compEditPropName" class="form-control" placeholder="e.g. Laburnum Court">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label font-weight-600">Street Address <span class="text-danger">*</span></label>
+                      <input type="text" id="compEditPropAddress" class="form-control" autocomplete="off" required>
+                    </div>
+                    <div class="form-row">
+                      <div class="form-group col-7">
+                        <label class="form-label font-weight-600">City</label>
+                        <input type="text" id="compEditPropCity" class="form-control" placeholder="Vancouver">
+                      </div>
+                      <div class="form-group col-2">
+                        <label class="form-label font-weight-600">Prov.</label>
+                        <input type="text" id="compEditPropProvince" class="form-control" placeholder="BC" maxlength="3">
+                      </div>
+                      <div class="form-group col-3">
+                        <label class="form-label font-weight-600">Postal</label>
+                        <input type="text" id="compEditPropPostal" class="form-control" placeholder="V6P 5X5" maxlength="10">
+                      </div>
+                    </div>
+                    <p class="text-muted small mb-0"><i data-feather="info" style="width:12px;height:12px;"></i> Changing the street, city, province or postal code clears the map pin — geocode again after saving. Changing only the name keeps it.</p>
+                  </div>
+                  <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="compEditPropSaveBtn" onclick="saveEditCompanyProperty()">Save Changes</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <!-- Unlink/Reassign Property Modal (Company View) -->
             <div class="modal fade" id="unlinkCompanyPropertyModal" tabindex="-1" role="dialog">
               <div class="modal-dialog" role="document">
@@ -556,6 +604,6 @@
               </div>
             </div>
 
-            <script>(window.mwClients = window.mwClients || {}).clients_company = { c0: <?php echo json_encode(csrf_token()); ?>, c1: <?php echo json_encode((int)$viewCompany['id']); ?>, c2: <?php echo json_encode($companyProperties); ?>, c3: <?php echo json_encode($companyAvailableTags); ?> };</script>
+            <script>(window.mwClients = window.mwClients || {}).clients_company = { c0: <?php echo json_encode(csrf_token()); ?>, c1: <?php echo json_encode((int)$viewCompany['id']); ?>, c2: <?php echo json_encode($companyProperties, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>, c3: <?php echo json_encode($companyAvailableTags, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?> };</script>
             <script src="<?= _av('/crm/js/clients-company.js') ?>"></script>
 
