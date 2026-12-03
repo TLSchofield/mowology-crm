@@ -93,10 +93,19 @@ class CrewViewScopeTest extends TestCase
         $this->assertSame('', CrewViewScope::truckLabel(['', '  ']));
     }
 
-    public function test_truck_scope_is_skipped_for_the_office_roles_without_touching_the_database(): void
+    public function test_truck_scope_follows_the_device_type_not_the_role(): void
+    {
+        $none = $this->createMock(PDOStatement::class);
+        $none->method('fetchColumn')->willReturn(false);
+        $db = $this->createMock(PDO::class);
+        $db->expects($this->once())->method('prepare')->willReturn($none);
+        $this->assertSame(['crew' => null, 'label' => ''], CrewViewScope::truckScope($db, 6));
+    }
+
+    public function test_a_database_error_leaves_the_normal_rules_in_place(): void
     {
         $db = $this->createMock(PDO::class);
-        $db->expects($this->never())->method('prepare');
-        $this->assertSame(['crew' => null, 'label' => ''], CrewViewScope::truckScope($db, 'admin', 7));
+        $db->method('prepare')->willThrowException(new PDOException('no such column'));
+        $this->assertSame(['crew' => null, 'label' => ''], CrewViewScope::truckScope($db, 7));
     }
 }

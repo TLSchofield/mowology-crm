@@ -82,7 +82,7 @@ if ($viewScope['can_switch']) {
     }
 }
 // A truck tablet sees the stops of the people assigned to that truck (Tim, 2026-12-03); applied after the crew picker so the picker cannot widen it.
-$truckScope = CrewViewScope::truckScope(getDB(), (string)$jwtUser['role'], (int)$jwtUser['id']);
+$truckScope = CrewViewScope::truckScope(getDB(), (int)$jwtUser['id']);
 $truckLabel = $truckScope['label'];
 if ($truckScope['crew'] !== null) $crewFilter = $truckScope['crew'];
 $serviceFilter = null;

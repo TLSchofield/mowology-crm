@@ -181,12 +181,11 @@ class CrewViewScope
 
     /**
      * One call for the day and week APIs: the truck's crew filter and its label, or null crew when this
-     * is not a truck login with assigned drivers (the normal rules then stand).
+     * is not a truck login with assigned drivers (the normal rules then stand). A truck login is decided by users.device_type = 'truck', never by role: production's truck logins carry the manager role (2026-12-03).
      * @return array{crew: int|int[]|null, label: string}
      */
-    public static function truckScope(PDO $db, string $role, int $userId): array
+    public static function truckScope(PDO $db, int $userId): array
     {
-        if ($role !== self::CREW_ROLE) return ['crew' => null, 'label' => ''];
         $drivers = self::truckDrivers($db, $userId);
         if (!$drivers) return ['crew' => null, 'label' => ''];
         return [
