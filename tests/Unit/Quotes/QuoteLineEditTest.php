@@ -80,4 +80,42 @@ class QuoteLineEditTest extends TestCase
         $neg = QuoteService::lineEditFields(['service_type' => 'X', 'quantity' => '1', 'unit_price' => '-1']);
         $this->assertNotNull($neg['error']);
     }
+
+    // ── The quote editor (quote workflow screen in edit mode): lines posted as JSON ──
+
+    private static function line(array $over = []): array
+    {
+        return $over + ['service_type' => 'Lawn Cut', 'description' => '', 'quantity' => 26, 'unit_price' => 80, 'line_total' => 2080];
+    }
+
+    public function test_editor_lines_pass_when_each_has_a_name_and_numbers(): void
+    {
+        $this->assertNull(QuoteService::checkLines([self::line(), self::line(['service_type' => 'Aeration', 'quantity' => 1, 'unit_price' => 265, 'line_total' => 265])]));
+    }
+
+    public function test_editor_needs_at_least_one_line(): void
+    {
+        $this->assertSame('Please add at least one service.', QuoteService::checkLines([]));
+    }
+
+    public function test_editor_names_the_line_that_is_wrong(): void
+    {
+        $this->assertSame('Give service 2 a name.', QuoteService::checkLines([self::line(), self::line(['service_type' => '  '])]));
+        $this->assertStringContainsString('Quantity for "Lawn Cut"', (string)QuoteService::checkLines([self::line(['quantity' => 0])]));
+        $this->assertStringContainsString('Price for "Lawn Cut" must be a number', (string)QuoteService::checkLines([self::line(['unit_price' => 'abc'])]));
+        $this->assertStringContainsString('Total for "Lawn Cut"', (string)QuoteService::checkLines([self::line(['line_total' => null])]));
+        $this->assertStringContainsString('not valid', (string)QuoteService::checkLines(['nonsense']));
+    }
+
+    public function test_editor_keeps_a_rule_priced_total_that_is_not_quantity_times_price(): void
+    {
+        // A line priced by a rule (minimum visit, included units) is accepted as posted.
+        $this->assertNull(QuoteService::checkLines([self::line(['quantity' => 1, 'unit_price' => 40, 'line_total' => 95])]));
+    }
+
+    public function test_editor_refuses_a_too_long_name_or_description(): void
+    {
+        $this->assertStringContainsString('too long', (string)QuoteService::checkLines([self::line(['service_type' => str_repeat('a', 256)])]));
+        $this->assertStringContainsString('too long', (string)QuoteService::checkLines([self::line(['description' => str_repeat('a', 5001)])]));
+    }
 }

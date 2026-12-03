@@ -8694,39 +8694,6 @@ a.mw-clock-timer-nav:hover {
 .mw-line-lock-btn.is-locked { background:var(--mw-light); border-color:var(--mw-green); }
 .mw-line-choice-form label { font-size:12px; color:var(--mw-dark); }
 
-/* Edit a service in place on the quote view (QuoteService::updateLineItem) */
-.mw-line-edit-btn {
-  border:1px solid var(--mw-green);
-  background:transparent;
-  color:var(--mw-green);
-  border-radius:10px;
-  font-size:.7rem;
-  padding:0 8px;
-  line-height:1.5;
-  margin-left:6px;
-  cursor:pointer;
-}
-.mw-line-edit-btn:hover,
-.mw-line-edit-btn:focus { background:var(--mw-light); color:var(--mw-dark); border-color:var(--mw-dark); }
-.mw-line-items-table tr.mw-line-edit-row > td {
-  background:var(--mw-light);
-  border-top:none;
-  padding:12px 16px 14px;
-}
-.mw-line-items-table tr.mw-line-edit-row[hidden] { display:none; }
-.mw-line-edit-grid {
-  display:grid;
-  grid-template-columns: minmax(160px, 2fr) minmax(220px, 3fr) minmax(90px, 1fr) minmax(110px, 1fr);
-  gap:10px 12px;
-  align-items:start;
-}
-.mw-line-edit-grid label { font-size:12px; color:var(--mw-dark); margin:0; font-weight:600; }
-.mw-line-edit-grid .form-control { margin-top:4px; }
-.mw-line-edit-note { font-size:12px; color:var(--mw-dark); margin:8px 0 0; }
-.mw-line-edit-actions { margin-top:10px; display:flex; gap:8px; }
-@media (max-width: 720px) {
-  .mw-line-edit-grid { grid-template-columns: 1fr 1fr; }
-}
 .mw-line-items-table .mw-li-name-input {
   display:inline-block;
   width:auto;
