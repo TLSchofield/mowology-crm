@@ -382,6 +382,151 @@ class QuoteService
     }
 
     // ══════════════════════════════════════════════════════════════════════════
+    // SINGLE SERVICE EDIT (quote view page, "Edit" on a line)
+    // ══════════════════════════════════════════════════════════════════════════
+
+    /**
+     * Can a service line be edited in place? Only while the quote is still open
+     * (draft, sent, viewed) and it is not a signed contract. Accepted, declined
+     * and expired quotes are the client's answer and stay as they were.
+     */
+    public static function canEditLines(string $status, bool $isContract): bool
+    {
+        return !$isContract && in_array($status, ['draft', 'sent', 'viewed'], true);
+    }
+
+    /**
+     * Validate and normalise the fields of one edited service line.
+     * Pure (no DB) so the rules can be unit-tested.
+     *
+     * @return array{error: ?string, fields: ?array} fields = service_type, description, quantity, unit_price, line_total
+     */
+    public static function lineEditFields(array $in): array
+    {
+        $service = trim((string)($in['service_type'] ?? ''));
+        $desc    = trim((string)($in['description'] ?? ''));
+        $qtyRaw  = trim((string)($in['quantity'] ?? ''));
+        $priceRaw = trim((string)($in['unit_price'] ?? ''));
+
+        if ($service === '') {
+            return ['error' => 'Give the service a name.', 'fields' => null];
+        }
+        if (mb_strlen($service) > 255) {
+            return ['error' => 'The service name is too long (255 characters at most).', 'fields' => null];
+        }
+        if (mb_strlen($desc) > 5000) {
+            return ['error' => 'The description is too long.', 'fields' => null];
+        }
+        if (!is_numeric($qtyRaw) || (float)$qtyRaw <= 0 || (float)$qtyRaw > 1000000) {
+            return ['error' => 'Quantity must be a number above zero.', 'fields' => null];
+        }
+        if (!is_numeric($priceRaw) || (float)$priceRaw < 0 || (float)$priceRaw > 10000000) {
+            return ['error' => 'Unit price must be zero or more.', 'fields' => null];
+        }
+
+        $qty   = round((float)$qtyRaw, 2);
+        $price = round((float)$priceRaw, 2);
+        if ($qty <= 0) {
+            return ['error' => 'Quantity must be at least 0.01.', 'fields' => null];
+        }
+
+        return [
+            'error'  => null,
+            'fields' => [
+                'service_type' => $service,
+                'description'  => $desc,
+                'quantity'     => $qty,
+                'unit_price'   => $price,
+                'line_total'   => round($qty * $price, 2),
+            ],
+        ];
+    }
+
+    /**
+     * Save one edited service line and recalculate the quote's totals.
+     * Replaces only that row, so the client's line ticks, sort order and
+     * sections are untouched. Clears the stored PDF so it is regenerated.
+     *
+     * @return array{ok: bool, message: string}
+     */
+    public function updateLineItem(int $quoteId, int $lineId, array $input, int $userId = 0): array
+    {
+        $parsed = self::lineEditFields($input);
+        if ($parsed['error'] !== null) {
+            return ['ok' => false, 'message' => $parsed['error']];
+        }
+        $f = $parsed['fields'];
+
+        $this->db->beginTransaction();
+        try {
+            // Lock the quote row, then check its status inside the transaction so a
+            // concurrent accept / decline cannot slip in between the check and the save.
+            $st = $this->db->prepare("SELECT status, is_contract, tax_rate FROM quotes WHERE id = ? FOR UPDATE");
+            $st->execute([$quoteId]);
+            $quote = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$quote) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'Quote not found.'];
+            }
+            if (!self::canEditLines((string)$quote['status'], !empty($quote['is_contract']))) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'This quote can no longer be changed. Its services are locked.'];
+            }
+
+            $own = $this->db->prepare("SELECT id FROM quote_line_items WHERE id = ? AND quote_id = ?");
+            $own->execute([$lineId, $quoteId]);
+            if (!$own->fetchColumn()) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'That service is not on this quote.'];
+            }
+
+            $this->db->prepare("
+                UPDATE quote_line_items SET
+                    service_type = ?, description = ?, quantity = ?, unit_price = ?, line_total = ?
+                WHERE id = ? AND quote_id = ?
+            ")->execute([$f['service_type'], $f['description'], $f['quantity'], $f['unit_price'], $f['line_total'], $lineId, $quoteId]);
+
+            // All columns: the totals helper skips optional and client-declined lines.
+            $sumSt = $this->db->prepare("SELECT * FROM quote_line_items WHERE quote_id = ?");
+            $sumSt->execute([$quoteId]);
+            $lines = $sumSt->fetchAll(PDO::FETCH_ASSOC);
+            // Keep the rate this quote was already priced at; only a quote with none stored falls back to the default.
+            $keepRate = ($quote['tax_rate'] !== null && $quote['tax_rate'] !== '') ? (float)$quote['tax_rate'] : null;
+            $totals = $this->calculateTotals($lines, $keepRate);
+
+            $this->db->prepare("
+                UPDATE quotes SET
+                    amount = ?, subtotal = ?, tax_rate = ?, tax_amount = ?,
+                    pdf_path = NULL, pdf_version = 0, pdf_generated_at = NULL,
+                    updated_at = NOW()
+                WHERE id = ?
+            ")->execute([$totals['total'], $totals['subtotal'], $totals['tax_rate'], $totals['tax_amount'], $quoteId]);
+
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+
+        if (function_exists('logActivityExtended')) {
+            try {
+                logActivityExtended(
+                    $userId,
+                    'quote_line_edited',
+                    'Edited service "' . $f['service_type'] . '" (qty ' . $f['quantity'] . ' × $' . number_format($f['unit_price'], 2) . ')',
+                    null, null, $quoteId
+                );
+            } catch (\Throwable $e) {
+                error_log('quote_line_edited log failed: ' . $e->getMessage());
+            }
+        }
+
+        return ['ok' => true, 'message' => 'Service saved.'];
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
     // ACCESS TOKEN MANAGEMENT
     // ══════════════════════════════════════════════════════════════════════════
 
