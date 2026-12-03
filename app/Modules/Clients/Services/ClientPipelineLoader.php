@@ -64,7 +64,9 @@ class ClientPipelineLoader
     }
 
     /**
-     * One kanban column, capped. Companies come first, then contacts, newest first, $cap cards in all.
+     * One kanban column, capped: the newest $cap cards across companies AND contacts (a newer contact
+     * is never hidden behind an older company). Companies still draw before contacts in the column,
+     * each newest first; on equal dates a company wins.
      *
      * @param array<int,array> $companies  rows with created_at
      * @param array<int,array> $contacts   rows with created_at
@@ -73,16 +75,31 @@ class ClientPipelineLoader
      */
     public static function capColumn(array $companies, array $contacts, ?int $total, int $cap = self::COLUMN_CAP): array
     {
-        $byNewest = static function (array $a, array $b): int {
-            return strcmp((string)($b['created_at'] ?? ''), (string)($a['created_at'] ?? ''));
-        };
-        usort($companies, $byNewest);
-        usort($contacts, $byNewest);
+        $all = [];
+        foreach ($companies as $i => $row) {
+            $all[] = ['company', $i, (string)($row['created_at'] ?? ''), $row];
+        }
+        foreach ($contacts as $i => $row) {
+            $all[] = ['contact', $i, (string)($row['created_at'] ?? ''), $row];
+        }
+        // Newest first; ties keep companies before contacts, then the original order.
+        usort($all, static function (array $a, array $b): int {
+            return strcmp($b[2], $a[2])
+                ?: strcmp($a[0], $b[0])
+                ?: $a[1] <=> $b[1];
+        });
 
-        $shownCompanies = array_slice($companies, 0, $cap);
-        $shownContacts  = array_slice($contacts, 0, max(0, $cap - count($shownCompanies)));
+        $shownCompanies = [];
+        $shownContacts = [];
+        foreach (array_slice($all, 0, max(0, $cap)) as $item) {
+            if ($item[0] === 'company') {
+                $shownCompanies[] = $item[3];
+            } else {
+                $shownContacts[] = $item[3];
+            }
+        }
         $shown = count($shownCompanies) + count($shownContacts);
-        $total = max($total ?? 0, count($companies) + count($contacts));
+        $total = max($total ?? 0, count($all));
 
         return [
             'companies' => $shownCompanies,

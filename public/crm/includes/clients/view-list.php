@@ -427,9 +427,9 @@
                     <h6 class="mb-2 mt-2" id="mw-standalone-header">
                       <i data-feather="user" class="feather-inline"></i>
                       Standalone Contacts
-                      <span class="badge badge-secondary ml-1"><?php echo count($standaloneContacts); ?></span>
+                      <span class="badge badge-secondary ml-1"><?php echo number_format(max((int)$mwContactPipelineTotal, count($standaloneContacts))); ?></span>
                     </h6>
-                    <p class="text-muted small mb-2" id="mw-standalone-desc">Contacts not yet linked to a company.</p>
+                    <p class="text-muted small mb-2" id="mw-standalone-desc">Contacts not yet linked to a company<?php echo $mwContactPipelineTotal > count($standaloneContacts) ? ', the newest ' . (int)$mwColumnCap . ' per stage shown' : ''; ?>.</p>
                     <div class="table-responsive mb-4">
                       <table class="table table-sm table-hover" id="mw-standalone-table">
                         <thead>

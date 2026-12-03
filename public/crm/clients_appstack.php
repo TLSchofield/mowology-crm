@@ -1599,6 +1599,7 @@ $statsTotalActive = $statsNewThisMonth = $statsContactsTotal = $statsOverdueCoun
 $statsOverdueAmt  = 0.0;
 $clients = [];
 $standaloneContacts = [];
+$mwContactPipelineTotal = 0;   // all standalone contacts in pipeline stages (the list below holds only the newest per stage)
 $mwStageTotals = [];   // stage_key => companies + standalone contacts in that stage (badge on collapsed columns)
 $duplicateMap = [];
 $unconvertedRequests = [];
@@ -1691,6 +1692,7 @@ try {
         $mwStageTotals[$key] = ($mwStageTotals[$key] ?? 0) + (int)$stageRow['n'];
         if (!in_array($key, $mwDoneStages, true)) {
             $contactStageKeys[] = $key;
+            $mwContactPipelineTotal += (int)$stageRow['n'];
         }
     }
     // Contacts with no stage sit in the Prospect column; fold their count in so the badge is true.

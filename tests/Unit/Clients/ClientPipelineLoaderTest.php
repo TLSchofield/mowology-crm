@@ -82,6 +82,37 @@ class ClientPipelineLoaderTest extends TestCase
         $this->assertSame(1436 - 25, $col['more']);
     }
 
+    public function testCapColumnPicksTheNewestAcrossCompaniesAndContacts(): void
+    {
+        // An old company must not take a slot from newer contacts.
+        $companies = [['id' => 1, 'created_at' => '2026-01-01 00:00:00']];
+        $contacts = [];
+        for ($i = 1; $i <= 30; $i++) {
+            $contacts[] = ['id' => 100 + $i, 'created_at' => sprintf('2026-10-%02d 00:00:00', $i)];
+        }
+        $col = ClientPipelineLoader::capColumn($companies, $contacts, 31, 25);
+        $this->assertSame([], $col['companies'], 'the oldest card is the one that is left out');
+        $this->assertCount(25, $col['contacts']);
+        $this->assertSame(130, (int)$col['contacts'][0]['id']);
+        $this->assertSame(6, $col['more']);
+
+        // A recent company among older contacts is kept, and sits ahead of the contacts.
+        $col = ClientPipelineLoader::capColumn(
+            [['id' => 2, 'created_at' => '2026-12-01 00:00:00']],
+            $contacts, 31, 25
+        );
+        $this->assertSame([2], array_column($col['companies'], 'id'));
+        $this->assertCount(24, $col['contacts']);
+
+        // Equal dates: the company wins the tie.
+        $col = ClientPipelineLoader::capColumn(
+            [['id' => 3, 'created_at' => '2026-10-30 00:00:00']],
+            [['id' => 200, 'created_at' => '2026-10-30 00:00:00']], null, 1
+        );
+        $this->assertSame([3], array_column($col['companies'], 'id'));
+        $this->assertSame([], $col['contacts']);
+    }
+
     public function testCapColumnWithoutACountUsesWhatWasLoaded(): void
     {
         $col = ClientPipelineLoader::capColumn([], [['id' => 1, 'created_at' => 'x']], null, 25);
