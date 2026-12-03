@@ -7115,6 +7115,12 @@ a.mw-clock-timer-nav:hover {
   border-bottom:1px solid #f1f5f9;
   align-items:center;
 }
+/* Quote workflow rows have no drag-handle cell (quotes/create.php does), so six tracks, not seven.
+   Without this the header labels shift one column left and "Service" is squeezed into 20px. */
+.mw-line-items-header.mw-wf-cols,
+.mw-line-item.mw-wf-cols {
+  grid-template-columns:2fr 2fr 80px 80px 90px 36px;
+}
 .mw-line-item input,.mw-line-item select {
   padding:6px 8px;
   border:1px solid #e2e8f0;

@@ -721,7 +721,7 @@ $extraHead = '<script src="/crm/js/map-draw/map-draw-tool.js?v=' . $mdtVer . '">
 
                                         <!-- Line Items -->
                                         <h6 class="mb-2" style="font-weight: 600;">Services & Pricing</h6>
-                                        <div class="mw-line-items-header">
+                                        <div class="mw-line-items-header mw-wf-cols">
                                             <div>Service</div>
                                             <div>Description</div>
                                             <div>Qty</div>
@@ -998,7 +998,7 @@ Work to be completed weather permitting.</textarea>
 
         lineItems.forEach(function(item, index) {
             var row = document.createElement('div');
-            row.className = 'mw-line-item' + (item.fromMeasurement ? ' mw-from-measurement' : '');
+            row.className = 'mw-line-item mw-wf-cols' + (item.fromMeasurement ? ' mw-from-measurement' : '');
             row.innerHTML =
                 '<input type="text" value="' + escapeHtml(item.service_type || '') + '" placeholder="Service" onchange="updateLineItem(' + index + ', \'service_type\', this.value)">' +
                 '<input type="text" value="' + escapeHtml(item.description || '') + '" placeholder="Description" onchange="updateLineItem(' + index + ', \'description\', this.value)">' +
