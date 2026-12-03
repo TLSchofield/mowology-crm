@@ -113,6 +113,25 @@ class QuoteLineEditTest extends TestCase
         $this->assertNull(QuoteService::checkLines([self::line(['quantity' => 1, 'unit_price' => 40, 'line_total' => 95])]));
     }
 
+    public function test_saved_row_values_cover_the_pricing_columns_but_never_the_clients_choices(): void
+    {
+        $v = QuoteService::lineRowValues([
+            'service_type' => '  Lawn Cut ', 'quantity' => '26', 'unit_price' => '80', 'line_total' => '2080',
+            'client_locked' => 1, 'client_declined' => 1,         // posted by a browser: must be ignored
+            'is_optional' => true, 'section_name' => '  ', 'pricing_snapshot' => '{"rule":1}',
+        ], 4);
+        $this->assertCount(19, $v, 'the pricing columns only: no client_locked / client_declined');
+        $this->assertSame('Lawn Cut', $v[3]);
+        $this->assertSame(26.0, $v[5]);
+        $this->assertSame('each', $v[6], 'unit type defaults');
+        $this->assertSame(2080.0, $v[8], 'the posted total is kept (rule-priced lines differ from qty x price)');
+        $this->assertSame(4, $v[9], 'sort order is the position');
+        $this->assertSame(1, $v[10]);
+        $this->assertNull($v[18], 'a blank section is stored as NULL');
+        $this->assertSame('{"rule":1}', $v[15]);
+        $this->assertNotContains(true, $v, 'booleans from the form are stored as integers');
+    }
+
     public function test_editor_refuses_a_too_long_name_or_description(): void
     {
         $this->assertStringContainsString('too long', (string)QuoteService::checkLines([self::line(['service_type' => str_repeat('a', 256)])]));

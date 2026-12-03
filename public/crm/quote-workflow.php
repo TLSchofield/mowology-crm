@@ -1091,7 +1091,8 @@ Work to be completed weather permitting.'; ?></textarea>
     function calculateTotals() {
         var subtotal = 0;
         lineItems.forEach(function(item) {
-            if (!item.is_optional) {
+            // Same rule as the server: optional lines and lines the client unticked are not in the total.
+            if (!item.is_optional && !item.client_declined) {
                 subtotal += parseFloat(item.line_total) || 0;
             }
         });
@@ -1111,6 +1112,10 @@ Work to be completed weather permitting.'; ?></textarea>
         lineItems.forEach(function(item, index) {
             var row = document.createElement('div');
             row.className = 'mw-line-item mw-wf-cols' + (item.fromMeasurement ? ' mw-from-measurement' : '');
+            if (item.client_declined) {
+                row.style.opacity = '0.6';
+                row.title = 'The client unticked this line, so it is not in the total.';
+            }
             row.innerHTML =
                 '<input type="text" value="' + escapeHtml(item.service_type || '') + '" placeholder="Service" onchange="updateLineItem(' + index + ', \'service_type\', this.value)">' +
                 '<input type="text" value="' + escapeHtml(item.description || '') + '" placeholder="Description" onchange="updateLineItem(' + index + ', \'description\', this.value)">' +

@@ -578,9 +578,9 @@ class QuoteService
 
     /**
      * Save the quote editor (the quote workflow screen in edit mode) onto an existing open quote:
-     * title, service type, valid-until, terms, notes and the full list of lines. Lines are replaced,
-     * so the client's ticks and the office's locks are carried over from the posted lines
-     * (client_declined / client_locked). The property, recipient and status stay as they were.
+     * title, service type, valid-until, terms, notes and the full list of lines. Lines are matched by
+     * id and updated in place (see syncLines), so their ids and the client's ticks and the office's
+     * locks are never touched. The property, recipient and status stay as they were.
      * Checks the status inside the transaction so a client accepting at the same moment cannot be overwritten.
      *
      * @param array $fields title, service_type, valid_until, terms, notes_customer, notes_internal
@@ -623,9 +623,7 @@ class QuoteService
                 $quoteId,
             ]);
 
-            $this->db->prepare("DELETE FROM quote_line_items WHERE quote_id = ?")->execute([$quoteId]);
-            $this->insertLineItems($quoteId, $lineItems);
-            $this->restoreClientChoices($quoteId, $lineItems);
+            $this->syncLines($quoteId, $lineItems);
             $this->refreshTotals($quoteId, $quote);
 
             $this->db->commit();
@@ -648,24 +646,81 @@ class QuoteService
     }
 
     /**
-     * After the lines are re-inserted, put back what the client and the office set on them
-     * (QuoteLineChoiceService, migration 1315). Lines keep their position as sort_order.
+     * The values stored for one quote line, in column order (without client_locked / client_declined:
+     * those belong to the client and the office and are never taken from a posted form). Pure.
+     *
+     * @return array<int,mixed> product_id, pricing_rule_id, measurement_group_key, service_type, description,
+     *         quantity, unit_type, unit_price, line_total, sort_order, is_optional, units_used, price_per_unit,
+     *         minimum_applied, included_units, pricing_snapshot, bundle_id, is_upsell, section_name
      */
-    private function restoreClientChoices(int $quoteId, array $lineItems): void
+    public static function lineRowValues(array $item, int $sortOrder): array
     {
-        if (!class_exists('QuoteLineChoiceService')) {
-            require_once __DIR__ . '/QuoteLineChoiceService.php';
-        }
-        if (!QuoteLineChoiceService::ready($this->db)) {
-            return;
-        }
-        $st = $this->db->prepare("UPDATE quote_line_items SET client_locked = ?, client_declined = ? WHERE quote_id = ? AND sort_order = ?");
+        $section = isset($item['section_name']) && trim((string)$item['section_name']) !== '' ? trim((string)$item['section_name']) : null;
+        return [
+            !empty($item['product_id'])       ? (int)$item['product_id']      : null,
+            !empty($item['pricing_rule_id'])  ? (int)$item['pricing_rule_id'] : null,
+            $item['measurement_group_key']    ?? null,
+            trim((string)($item['service_type'] ?? 'Service')),
+            (string)($item['description']     ?? ''),
+            (float)($item['quantity']         ?? 1),
+            $item['unit_type']                ?? 'each',
+            (float)($item['unit_price']       ?? 0),
+            (float)($item['line_total']       ?? 0),
+            $sortOrder,
+            (int)($item['is_optional']        ?? 0),
+            isset($item['units_used'])        ? (float)$item['units_used']     : null,
+            isset($item['price_per_unit'])    ? (float)$item['price_per_unit'] : null,
+            (int)($item['minimum_applied']    ?? 0),
+            isset($item['included_units'])    ? (float)$item['included_units'] : null,
+            $item['pricing_snapshot']         ?? null,
+            !empty($item['bundle_id'])        ? (int)$item['bundle_id']        : null,
+            (int)($item['is_upsell']          ?? 0),
+            $section,
+        ];
+    }
+
+    /**
+     * Make the quote's lines match the edited list, keeping the rows that still exist.
+     * A posted line whose id belongs to this quote is UPDATED in place (so its id, and what the client and
+     * the office set on it, stay); any other line is INSERTED as new; a stored line that was not posted is
+     * DELETED. A posted id that repeats is inserted as a new line the second time. Call inside a transaction.
+     */
+    private function syncLines(int $quoteId, array $lineItems): void
+    {
+        $st = $this->db->prepare("SELECT id FROM quote_line_items WHERE quote_id = ?");
+        $st->execute([$quoteId]);
+        $stored = array_fill_keys(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)), true);
+
+        $cols = "product_id = ?, pricing_rule_id = ?, measurement_group_key = ?, service_type = ?, description = ?,
+                 quantity = ?, unit_type = ?, unit_price = ?, line_total = ?, sort_order = ?, is_optional = ?,
+                 units_used = ?, price_per_unit = ?, minimum_applied = ?, included_units = ?,
+                 pricing_snapshot = ?, bundle_id = ?, is_upsell = ?, section_name = ?";
+        $update = $this->db->prepare("UPDATE quote_line_items SET $cols WHERE id = ? AND quote_id = ?");
+        $insert = $this->db->prepare("
+            INSERT INTO quote_line_items (
+                product_id, pricing_rule_id, measurement_group_key, service_type, description,
+                quantity, unit_type, unit_price, line_total, sort_order, is_optional,
+                units_used, price_per_unit, minimum_applied, included_units,
+                pricing_snapshot, bundle_id, is_upsell, section_name, quote_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ");
+
+        $kept = [];
         foreach ($lineItems as $i => $item) {
-            $locked   = !empty($item['client_locked']) ? 1 : 0;
-            $declined = !empty($item['client_declined']) ? 1 : 0;
-            if ($locked || $declined) {
-                $st->execute([$locked, $declined, $quoteId, $i]);
+            $values = self::lineRowValues($item, (int)$i);
+            $id = (int)($item['id'] ?? 0);
+            if ($id > 0 && isset($stored[$id]) && !isset($kept[$id])) {
+                $update->execute(array_merge($values, [$id, $quoteId]));
+                $kept[$id] = true;
+            } else {
+                $insert->execute(array_merge($values, [$quoteId]));
             }
+        }
+
+        $gone = array_diff(array_keys($stored), array_keys($kept));
+        if ($gone) {
+            $this->db->prepare("DELETE FROM quote_line_items WHERE quote_id = ? AND id IN (" . implode(',', array_fill(0, count($gone), '?')) . ")")
+                ->execute(array_merge([$quoteId], array_values($gone)));
         }
     }
 
