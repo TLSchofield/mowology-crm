@@ -42328,3 +42328,7 @@ body.mw-books {
 .mw-client-notes-form[hidden], #clientNotesText[hidden], .mw-client-notes-edit[hidden] { display:none; }
 .mw-client-notes-form textarea { margin-top:6px; }
 .mw-client-notes-actions { display:flex; gap:8px; margin-top:10px; }
+
+/* Quote view: banner when Quote & Measure opened the existing draft */
+.mw-existing-draft { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; }
+.mw-existing-draft-new { font-weight:600; color:var(--mw-green); }

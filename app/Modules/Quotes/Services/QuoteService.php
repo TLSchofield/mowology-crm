@@ -396,6 +396,21 @@ class QuoteService
     }
 
     /**
+     * The newest unsent draft quote on a property, if any. "Quote & Measure" asks this first so a
+     * second click does not quietly start a second quote for the same property.
+     */
+    public function openDraftForProperty(int $propertyId): ?int
+    {
+        if ($propertyId <= 0) {
+            return null;
+        }
+        $st = $this->db->prepare("SELECT id FROM quotes WHERE property_id = ? AND status = 'draft' AND is_contract = 0 ORDER BY id DESC LIMIT 1");
+        $st->execute([$propertyId]);
+        $id = (int)$st->fetchColumn();
+        return $id > 0 ? $id : null;
+    }
+
+    /**
      * Normalise the client notes text (what the customer reads on their quote page).
      * Pure (no DB). Line endings are unified; blank text clears the notes.
      *

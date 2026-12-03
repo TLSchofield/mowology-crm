@@ -705,6 +705,14 @@ $activePage = 'quotes';
               </div>
           </div>
 
+          <?php if (isset($_GET['existing_draft'])): ?>
+              <div class="alert alert-info mw-existing-draft" role="status">
+                  This property already has this draft quote, so I opened it instead of starting another.
+                  Use Edit to change it.
+                  <a class="mw-existing-draft-new" href="../quote-workflow.php?contact_id=<?php echo (int)($_GET['contact_id'] ?? 0); ?>&amp;property_id=<?php echo (int)($_GET['property_id'] ?? 0); ?>&amp;new=1">Start another quote for this property</a>
+              </div>
+          <?php endif; ?>
+
           <div class="mw-content-grid">
               <div>
                   <?php // Otto sits to the left of the customer card when the property is missing a pin, border or measurement

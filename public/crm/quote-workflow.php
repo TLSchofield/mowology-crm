@@ -51,6 +51,17 @@ if (!$requestId && !empty($_GET['contact_id']) && !empty($_GET['property_id'])) 
         $existingStmt->execute([$directContactId, $directPropertyId]);
         $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
 
+        // A property that already has an unsent draft quote goes to that quote first (Tim, 2026-12-03:
+        // repeat clicks had made two quotes per property). "Start another quote" adds &new=1 to come back here.
+        if (!$existing && empty($_GET['new'])) {
+            require_once APP_ROOT . '/Modules/Quotes/Services/QuoteService.php';
+            $draftId = (new QuoteService($db))->openDraftForProperty($directPropertyId);
+            if ($draftId) {
+                header("Location: quotes/view.php?id={$draftId}&existing_draft=1&contact_id={$directContactId}&property_id={$directPropertyId}");
+                exit;
+            }
+        }
+
         if ($existing) {
             // Reuse existing open request
             $requestId = (int)$existing['id'];
