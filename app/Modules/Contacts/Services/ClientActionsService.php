@@ -250,11 +250,25 @@ class ClientActionsService
         }
 
         try {
+            $curStmt = $this->db->prepare("SELECT address, city, province, postal_code FROM properties WHERE id = ?");
+            $curStmt->execute([$propertyId]);
+            $current = $curStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$current) {
+                return $this->failure(404, 'Property not found');
+            }
+
+            // The map pin only goes when the location text changed — adding a building
+            // name alone must keep the geocode.
+            $locationChanged = trim((string)$current['address']) !== $address
+                || trim((string)$current['city']) !== $city
+                || trim((string)$current['province']) !== $province
+                || trim((string)$current['postal_code']) !== $postalCode;
+
             $this->db->prepare("
                 UPDATE properties
                 SET address = ?, city = ?, province = ?, postal_code = ?,
-                    property_name = NULLIF(?, ''),
-                    latitude = NULL, longitude = NULL
+                    property_name = NULLIF(?, '')"
+                . ($locationChanged ? ", latitude = NULL, longitude = NULL" : "") . "
                 WHERE id = ?
             ")->execute([$address, $city, $province, $postalCode, $propertyName, $propertyId]);
 
