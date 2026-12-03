@@ -524,6 +524,17 @@ class TripReportService
 
     // ── Per-shift declaration (migration 1117; degrades to "not recorded") ───
 
+    /**
+     * Which app a declaration came from, for the record. The endpoint was written for the iPhone and
+     * labelled everything 'ios'; the Android app now sends platform (2026-12-03), so Nigel's declarations
+     * stop reading as iPhone. Anything unknown keeps the old label. Pure.
+     */
+    public static function declarationSource($platform): string
+    {
+        $p = is_string($platform) ? strtolower(trim($platform)) : '';
+        return in_array($p, ['android', 'ios', 'web'], true) ? $p : 'ios';
+    }
+
     public function declare(int $userId, bool $isDriving, ?string $vehicleId, string $source, $performedAt = null): void
     {
         try {

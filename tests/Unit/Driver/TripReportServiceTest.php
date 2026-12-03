@@ -161,4 +161,20 @@ class TripReportServiceTest extends TestCase
         $this->assertSame([['id' => 'TRUCK2', 'label' => 'TRUCK2']], TripReportService::parseVehicles('TRUCK2'));
     }
 
+
+    public function testDeclarationSourceFollowsThePlatformTheAppSends(): void
+    {
+        $this->assertSame('android', TripReportService::declarationSource('android'));
+        $this->assertSame('android', TripReportService::declarationSource(' Android '));
+        $this->assertSame('ios', TripReportService::declarationSource('ios'));
+        $this->assertSame('web', TripReportService::declarationSource('web'));
+    }
+
+    public function testAnUnknownOrMissingPlatformKeepsTheOldIosLabel(): void
+    {
+        $this->assertSame('ios', TripReportService::declarationSource(null));
+        $this->assertSame('ios', TripReportService::declarationSource(''));
+        $this->assertSame('ios', TripReportService::declarationSource('<script>'));
+        $this->assertSame('ios', TripReportService::declarationSource(['android']));
+    }
 }

@@ -92,16 +92,18 @@ try {
         throw new InvalidArgumentException('Choose which vehicle you are driving.');
     };
 
+    $declSource = TripReportService::declarationSource($input['platform'] ?? null);
+
     switch ($action) {
         case 'declare':
             $driving = !empty($input['driving']);
-            $service->declare($userId, $driving, $driving ? $pickVehicle() : null, 'ios', $input['performed_at'] ?? null);
+            $service->declare($userId, $driving, $driving ? $pickVehicle() : null, $declSource, $input['performed_at'] ?? null);
             break;
 
         case 'pre_trip':
             $vehicleId = $pickVehicle();
             $result    = $service->savePreTrip($userId, $vehicleId, $input, $today);
-            $service->declare($userId, true, $vehicleId, 'ios', $input['performed_at'] ?? null);
+            $service->declare($userId, true, $vehicleId, $declSource, $input['performed_at'] ?? null);
             $extra     = ['report_id' => $result['report_id'], 'may_drive' => $result['may_drive'], 'unchecked' => $result['unchecked']];
             if (!$result['may_drive']) {
                 $service->alertOfficeUnsafe($result['report_id'], (string)($jwtUser['name'] ?? "User #{$userId}"));
@@ -124,7 +126,7 @@ try {
                 exit;
             }
             if ($vehicle !== null) {
-                $service->declare($userId, true, $vehicle, 'ios', null);
+                $service->declare($userId, true, $vehicle, $declSource, null);
             }
             $extra = ['report_id' => $r['report_id']];
             break;
@@ -132,7 +134,7 @@ try {
         case 'post_trip':
             $extra = ['report_id' => $service->savePostTrip($userId, $input, $today)];
             // Closing the trip means they are no longer the driver — until they say otherwise.
-            $service->declare($userId, false, null, 'ios', $input['performed_at'] ?? null);
+            $service->declare($userId, false, null, $declSource, $input['performed_at'] ?? null);
             break;
 
         default:
