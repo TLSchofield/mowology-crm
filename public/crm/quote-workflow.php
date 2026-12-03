@@ -1174,27 +1174,43 @@ Work to be completed weather permitting.</textarea>
                 coords: coords,
                 overlay: overlay,
                 color: color,
-                fromDb: true
+                fromDb: true,
+                dbId: Number(m.id) // property_measurements.id — lets ✕ / Clear All delete the saved row
             });
         });
         updateAreasList();
     }
 
+    // Arrival border + work zones on this property, kept so a redraw can remove the old border.
+    var wfZoneEntries = []; // {id, zone_type, overlay}
+    var wfZonesReady = Promise.resolve(); // resolves once the saved zones have loaded (a fast redraw waits for it)
+
     // Render existing arrival border + work zones for context (read-only here).
     function renderExistingZones() {
         if (!propertyId || !measureTool) return;
-        MapDrawTool.loadZones(GEOFENCE_API, propertyId).then(function (zones) {
+        wfZonesReady = MapDrawTool.loadZones(GEOFENCE_API, propertyId).then(function (zones) {
             zones.forEach(function (z) {
                 var isArrival = z.zone_type === 'arrival_border';
-                measureTool.renderShape(z.ring, {
+                var overlay = measureTool.renderShape(z.ring, {
                     shapeType: 'polygon',
                     color: isArrival ? '#FFD700' : '#2D8659',
                     strokeColor: isArrival ? '#FFD700' : '#2D8659',
                     fillOpacity: isArrival ? 0.06 : 0.12,
                     clickable: false // context only: let clicks inside the border reach the map so drawing works there
                 });
+                wfZoneEntries.push({ id: Number(z.id), zone_type: z.zone_type, overlay: overlay });
             });
         });
+    }
+
+    // POST JSON helper for the measurement / geofence endpoints.
+    function wfPost(url, body) {
+        return fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify(body)
+        }).then(function (r) { return r.json(); });
     }
 
     // ─── Drawing Tools (measurements) ───────────────────────
@@ -1278,9 +1294,19 @@ Work to be completed weather permitting.</textarea>
 
     function deleteArea(id) {
         var area = savedAreas.find(function(a) { return a.id === id; });
-        if (area && area.overlay && measureTool) measureTool.removeOverlay(area.overlay);
-        savedAreas = savedAreas.filter(function(a) { return a.id !== id; });
-        updateAreasList();
+        if (!area) return;
+        var drop = function () {
+            if (area.overlay && measureTool) measureTool.removeOverlay(area.overlay);
+            savedAreas = savedAreas.filter(function(a) { return a.id !== id; });
+            updateAreasList();
+        };
+        if (!area.dbId) { drop(); return; }
+        wfPost(MEAS_API + '?action=delete', { csrf_token: WF_CSRF, id: area.dbId })
+            .then(function (d) {
+                if (d && d.success) { drop(); }
+                else { showToast('Could not delete measurement: ' + ((d && d.error) || 'error')); }
+            })
+            .catch(function (err) { showToast('Error deleting measurement: ' + err.message); });
     }
 
     function zoomToArea(id) {
@@ -1288,14 +1314,36 @@ Work to be completed weather permitting.</textarea>
         if (area && area.overlay && measureTool) measureTool.zoomTo(area.overlay);
     }
 
+    // Deletes every measurement saved to this property, then clears the list.
+    // The arrival border and work zones are NOT touched here — redraw the border to replace it.
     function clearAllAreas() {
-        if (!confirm('Clear all measured areas?')) return;
-        savedAreas.forEach(function(area) {
-            if (area.overlay && measureTool) measureTool.removeOverlay(area.overlay);
+        if (!confirm('Delete all measurements for this property? Saved ones are removed permanently.')) return;
+        var areas = savedAreas.slice();
+        var remaining = [];
+        var failed = 0;
+        var chain = Promise.resolve();
+        areas.forEach(function (area) {
+            chain = chain.then(function () {
+                if (!area.dbId) { removeAreaOverlay(area); return; }
+                return wfPost(MEAS_API + '?action=delete', { csrf_token: WF_CSRF, id: area.dbId })
+                    .then(function (d) {
+                        if (d && d.success) { removeAreaOverlay(area); }
+                        else { failed++; remaining.push(area); }
+                    })
+                    .catch(function () { failed++; remaining.push(area); });
+            });
         });
-        savedAreas = [];
-        clearCurrentDrawing();
-        updateAreasList();
+        chain.then(function () {
+            savedAreas = remaining;
+            clearCurrentDrawing();
+            updateAreasList();
+            if (failed) showToast(failed + ' measurement(s) could not be deleted. Try again.');
+            else showToast('Measurements deleted.');
+        });
+    }
+
+    function removeAreaOverlay(area) {
+        if (area.overlay && measureTool) measureTool.removeOverlay(area.overlay);
     }
 
     // ─── Arrival Border (drawn inline via the same engine) ──
@@ -1325,6 +1373,28 @@ Work to be completed weather permitting.</textarea>
                 if (alertEl) alertEl.style.display = 'none';
                 var lbl = document.getElementById('wfBorderBtnLabel');
                 if (lbl) lbl.textContent = 'Redraw Arrival Border';
+                var newId = Number(data.geofence_id);
+                // Replace: delete every older arrival border (database first, then the map shape).
+                // Waits for the saved zones to finish loading so a fast redraw cannot miss the old one.
+                wfZonesReady.then(function () {
+                    var olds = wfZoneEntries.filter(function (z) { return z.zone_type === 'arrival_border' && z.id !== newId; });
+                    if (adopted) wfZoneEntries.push({ id: newId, zone_type: 'arrival_border', overlay: adopted.overlay });
+                    olds.forEach(function (z) {
+                        var keepVisible = function (why) {
+                            showToast('Old arrival border could not be deleted: ' + why + ' It is still on the map.');
+                        };
+                        wfPost(GEOFENCE_API, { action: 'delete_zone', csrf_token: WF_CSRF, geofence_id: z.id })
+                            .then(function (d) {
+                                if (d && d.success) {
+                                    if (z.overlay) measureTool.removeOverlay(z.overlay);
+                                    wfZoneEntries = wfZoneEntries.filter(function (e) { return e !== z; });
+                                } else {
+                                    keepVisible((d && d.error) || 'error.');
+                                }
+                            })
+                            .catch(function (err) { keepVisible(err.message + '.'); });
+                    });
+                });
                 showToast('Arrival border saved.');
             } else {
                 if (adopted) measureTool.removeOverlay(adopted.overlay);
