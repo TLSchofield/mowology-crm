@@ -1315,6 +1315,18 @@ $activePage = 'quotes';
                   </div>
                   <?php endif; ?>
 
+                  <!-- Client Notes (shown to the customer on their quote page) -->
+                  <?php if (!empty($quote['notes_customer'])): ?>
+                      <div class="card">
+                          <div class="card-header">
+                              <h5 class="card-title mb-0">Client Notes</h5>
+                          </div>
+                          <div class="card-body">
+                              <p class="mb-0 mw-note-content" style="white-space: pre-line;"><?php echo htmlspecialchars($quote['notes_customer']); ?></p>
+                          </div>
+                      </div>
+                  <?php endif; ?>
+
                   <!-- Internal Notes -->
                   <?php if ($quote['notes_internal']): ?>
                       <div class="card">
