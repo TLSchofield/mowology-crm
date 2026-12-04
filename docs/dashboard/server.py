@@ -14,7 +14,7 @@ Every request re-reads its sources, so the page cannot go stale. See docs/dashbo
     python3 docs/dashboard/server.py            # serve on 127.0.0.1:8765
     python3 docs/dashboard/server.py --selftest # smoke check, exit 0 when fine
 """
-import glob, json, os, re, sys, threading, time, urllib.parse, urllib.request
+import urllib.error, glob, hashlib, json, os, re, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -22,6 +22,47 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 HOST = "127.0.0.1"
 REVIEW_GLOB = "docs/reviews/*2026-12-0*.md"
 SHOT_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+ACTIONS = os.environ.get("DASHBOARD_ACTIONS") or os.path.join(HERE, "actions.jsonl")
+VERBS = {"approve", "hold", "not-now", "answer", "next"}
+_LOCK = threading.Lock()
+
+
+def item_id(*parts):
+    return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:10]
+
+
+def action_states():
+    """Latest state per card from the append-only actions file.
+    Tim's lines: {id, ts, verb, text, title}. The steward's lines: {ref, ts, status: routed|done|question, note}."""
+    states = {}
+    try:
+        lines = open(ACTIONS, encoding="utf-8").read().splitlines()
+    except OSError:
+        return states
+    for ln in lines:
+        try:
+            a = json.loads(ln)
+        except ValueError:
+            continue
+        if "ref" in a:  # steward update
+            st = states.setdefault(a["ref"], {})
+            st.update(status=a.get("status", "routed"), note=a.get("note", ""), updated=a.get("ts", ""))
+        elif "id" in a:
+            st = states.setdefault(a["id"], {})
+            st.update(verb=a.get("verb", ""), text=a.get("text", ""), asked=a.get("ts", ""), status="open", note="")
+    return states
+
+
+def record_action(item, verb, text, title):
+    if verb not in VERBS or not re.fullmatch(r"[0-9a-f]{10}", item or ""):
+        raise ValueError("bad action")
+    line = {"id": item, "ts": time.strftime("%Y-%m-%d %H:%M:%S"), "verb": verb, "text": (text or "")[:1000], "title": (title or "")[:160]}
+    with _LOCK:
+        with open(ACTIONS, "a", encoding="utf-8") as f:
+            f.write(json.dumps(line) + "\n")
+    return line
 
 
 def read(rel):
@@ -67,7 +108,7 @@ def needs_tim():
             title, why = parts[0], parts[1] if len(parts) > 1 else ""
         full = (title + " " + why).lower()
         client = bool(re.search(r"\b(sam|claudia|heritage|ferntree|fern tree)\b", full))
-        items.append({"title": clip(plain(title), 110), "why": clip(plain(why), 240), "client": client})
+        items.append({"id": item_id("tim", plain(title)), "title": clip(plain(title), 110), "why": clip(plain(why), 240), "client": client})
     items.sort(key=lambda i: not i["client"])  # clients always come first
     return items
 
@@ -196,14 +237,14 @@ def findings():
                 body = item.group(1)
                 b = re.match(r"\*\*(.+?)\*\*[:.]?\s*(.*)", body, re.S)
                 t = b.group(1) if b else re.split(r"(?<=[.:])\s", body, maxsplit=1)[0]
-                out.append({"title": clip(plain(t).rstrip(":."), 150), "detail": clip(plain(b.group(2) if b else body), 200),
+                out.append({"id": item_id("find", rel, plain(t)), "title": clip(plain(t).rstrip(":."), 150), "detail": clip(plain(b.group(2) if b else body), 200),
                             "file": rel, "doc": title, "date": date, "trapped": bool(re.search(r"TRAPPED", body))})
             break
     return out
 
 
 def status():
-    return {"updated": time.strftime("%Y-%m-%d %H:%M:%S"), "tim": needs_tim(), "clients": clients(), "bench": bench(),
+    return {"updated": time.strftime("%Y-%m-%d %H:%M:%S"), "actions": action_states(), "tim": needs_tim(), "clients": clients(), "bench": bench(),
             "walk": walk(), "screens": screens(), "findings": findings()}
 
 
@@ -218,6 +259,21 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        # Local only, and only from this page: refuse a request that did not come from our own origin (no cross-site posts).
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin", "")
+        if urllib.parse.urlparse(self.path).path != "/api/action" or not host.startswith(HOST + ":") \
+                or origin != "http://" + host:
+            return self._send(403, b'{"error":"forbidden"}', "application/json")
+        try:
+            n = min(int(self.headers.get("Content-Length", "0")), 4000)
+            d = json.loads(self.rfile.read(n) or b"{}")
+            line = record_action(d.get("id"), d.get("verb"), d.get("text"), d.get("title"))
+        except (ValueError, TypeError):
+            return self._send(400, b'{"error":"bad request"}', "application/json")
+        self._send(200, json.dumps({"ok": True, "action": line}).encode(), "application/json")
 
     def do_GET(self):
         path = urllib.parse.unquote(self.path.split("?")[0])
@@ -275,6 +331,29 @@ def selftest():
             problems.append("path traversal was served")
         except Exception:
             pass
+        # POST an action into a temp file; a foreign Origin must be refused
+        global ACTIONS
+        keep = ACTIONS
+        import tempfile
+        ACTIONS = os.path.join(tempfile.mkdtemp(), "actions.jsonl")
+        try:
+            def post(origin):
+                rq = urllib.request.Request("http://%s:%d/api/action" % (HOST, port), method="POST",
+                    data=json.dumps({"id": s["tim"][0]["id"], "verb": "hold", "text": "t", "title": "x"}).encode(),
+                    headers={"Content-Type": "application/json", "Origin": origin})
+                return urllib.request.urlopen(rq, timeout=5).status
+            if post("http://%s:%d" % (HOST, port)) != 200:
+                problems.append("own-origin action refused")
+            if s["tim"][0]["id"] not in action_states():
+                problems.append("action not recorded")
+            try:
+                post("http://evil.example")
+                problems.append("foreign origin accepted")
+            except urllib.error.HTTPError as e:
+                if e.code != 403:
+                    problems.append("foreign origin gave %s" % e.code)
+        finally:
+            ACTIONS = keep
     finally:
         srv.shutdown()
     for p in problems:

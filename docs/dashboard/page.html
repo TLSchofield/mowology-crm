@@ -51,6 +51,13 @@
   ul.find { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
   ul.find li { border:1px solid var(--line); border-radius:8px; padding:9px 12px; } ul.find li.trapped { border-left:4px solid var(--fail); }
   ul.find a { color:var(--indigo); font-size:13px; } ul.find .d { color:var(--meta); font-size:14px; }
+  .act { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  .act button { font:inherit; font-size:13px; padding:5px 11px; border:1px solid var(--line); background:var(--surface); border-radius:999px; cursor:pointer; color:var(--text); }
+  .act button:hover { border-color:var(--indigo); } .act button.on { background:var(--indigo); color:#fff; border-color:var(--indigo); }
+  .act input { font:inherit; font-size:13px; padding:5px 10px; border:1px solid var(--field,#78827B); border-radius:8px; flex:1; min-width:180px; }
+  .chip { font-size:12px; padding:2px 9px; border-radius:999px; background:var(--sunk); color:var(--meta); }
+  .chip.open { background:#F3E9CC; color:var(--warn); } .chip.routed { background:#DCE5F3; color:var(--indigo); } .chip.done { background:#D9EBDF; color:var(--pass); } .chip.question { background:#F4D9D3; color:var(--fail); }
+  .hint { color:var(--meta); font-size:12px; margin:0 0 10px; }
   #zoom { position:fixed; inset:0; background:rgba(19,29,23,.88); display:none; place-items:center; z-index:9; cursor:zoom-out; }
   #zoom img { max-height:94vh; max-width:94vw; border-radius:10px; } #zoom.on { display:grid; }
   @media (max-width:760px){ header{padding:16px} main{padding:14px 12px 50px} }
@@ -62,7 +69,7 @@
   <nav><a href="#s1">Needs Tim</a><a href="#s2">Clients</a><a href="#s3">Test bench</a><a href="#s4">Walk</a><a href="#s5">Screens</a><a href="#s6">Findings</a></nav>
 </header>
 <main>
-  <section id="s1"><h2><i>1</i> Needs Tim <small id="c1"></small></h2><ul class="need" id="b1"></ul></section>
+  <section id="s1"><h2><i>1</i> Needs Tim <small id="c1"></small></h2><p class="hint">Buttons tell the steward chat what you decided. Anything that publishes or deploys still needs your typed yes in that chat.</p><ul class="need" id="b1"></ul></section>
   <section id="s2"><h2><i>2</i> Clients and releases <small>Android feed served now; sign-in is from notes, not live</small></h2><div class="tablewrap" id="b2"></div></section>
   <section id="s3"><h2><i>3</i> Test bench <small>from bench.json</small></h2><div class="grid" id="b3"></div></section>
   <section id="s4"><h2><i>4</i> Walk status <small>fixed order, stages 0 to 12</small></h2><div class="grid" id="b4"></div></section>
@@ -76,13 +83,31 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 function add(p, ...kids) { kids.forEach(k => k && p.appendChild(k)); return p; }
 const docLink = (f, label) => { const a = el('a', '', label || f.split('/').pop()); a.href = '/doc/' + f.replace(/^docs\//, 'docs/'); a.target = '_blank'; return a; };
 
+const VERBS = [['approve', 'Approve'], ['hold', 'Hold'], ['not-now', 'Not now'], ['next', 'Do next'], ['answer', 'Answer…']];
+const LABEL = { approve: 'you approved', hold: 'you said hold', 'not-now': 'you said not now', next: 'you said do next', answer: 'you answered' };
+async function send(id, title, verb, text) {
+  const r = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, title, verb, text }) });
+  if (!r.ok) { alert('Could not record that (' + r.status + ')'); return; } load();
+}
+function actionBar(id, title, st) {
+  const bar = el('div', 'act');
+  if (st) { const note = { open: 'waiting for the steward', routed: 'sent on', done: 'done', question: 'the steward has a question' }[st.status] || st.status;
+    bar.appendChild(el('span', 'chip ' + st.status, (LABEL[st.verb] || 'decided') + ' · ' + note + (st.note ? ': ' + st.note : ''))); if (st.text) bar.appendChild(el('span', 'meta', '“' + st.text + '”')); }
+  VERBS.forEach(([v, label]) => { const b = el('button', st && st.verb === v ? 'on' : '', label);
+    b.onclick = () => { if (v !== 'answer') return send(id, title, v, ''); b.disabled = true; const i = el('input'); i.placeholder = 'Your answer, then Enter'; i.maxLength = 1000;
+      i.onkeydown = e => { if (e.key === 'Enter' && i.value.trim()) send(id, title, 'answer', i.value.trim()); }; bar.appendChild(i); i.focus(); };
+    bar.appendChild(b); });
+  return bar;
+}
 function render(d) {
+  if (document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.closest('.act')) return;  // do not wipe a half-typed answer
+  const A = d.actions || {};
   $('upd').textContent = 'read from the repo ' + d.updated + ' · refreshes every 30 s';
   // 1
   $('c1').textContent = d.tim.length + ' items';
   $('b1').replaceChildren(...d.tim.map(i => { const li = el('li', i.client ? 'client' : '');
     const b = el('b'); if (i.client) b.appendChild(el('span', 'tag client', 'client')); b.appendChild(document.createTextNode(i.title));
-    return add(li, b, i.why ? el('span', 'why', i.why) : null); }));
+    return add(li, b, i.why ? el('span', 'why', i.why) : null, actionBar(i.id, i.title, A[i.id])); }));
   if (!d.tim.length) $('b1').appendChild(el('li', '', 'Nothing in docs/dashboard/tim.md.'));
   // 2
   const t = el('table'); t.appendChild(add(el('thead'), add(el('tr'), ...['Business', 'Android version', 'Build', 'Min build', 'Signed in?', 'Note'].map(h => el('th', '', h)))));
@@ -121,7 +146,7 @@ function render(d) {
   // 6
   $('c6').textContent = d.findings.length + ' open · newest first';
   $('b6').replaceChildren(...d.findings.map(f => { const li = el('li', f.trapped ? 'trapped' : ''); const b = el('b', '', f.title);
-    return add(li, b, el('div', 'd', f.detail), add(el('div'), el('span', 'meta', f.date + ' · '), docLink(f.file, f.doc))); }));
+    return add(li, b, el('div', 'd', f.detail), add(el('div'), el('span', 'meta', f.date + ' · '), docLink(f.file, f.doc)), actionBar(f.id, f.title, A[f.id])); }));
   if (!d.findings.length) $('b6').appendChild(el('li', '', 'No findings parsed from docs/reviews/*2026-12-0*.md.'));
 }
 $('zoom').onclick = () => $('zoom').classList.remove('on');

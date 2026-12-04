@@ -25,6 +25,14 @@ Notes
 - Review file names are matched by `*2026-12-0*`; when December passes, change `REVIEW_GLOB` in `server.py`.
 - Never put secrets, passwords or client emails in any of these files.
 
+## Buttons, the actions file and the steward (version 2)
+Each Needs Tim item and each finding has Approve / Hold / Not now / Do next / Answer… buttons. A click appends one line to
+`docs/dashboard/actions.jsonl` (append-only; the server writes nothing else, and refuses posts from any other origin). The steward chat
+reads new lines, routes each to the owning chat using `docs/dashboard/owners.json` (SendMessage), and writes back its own lines
+`{"ref": "<card id>", "status": "routed|done|question", "note": "..."}`, so the card shows asked, sent on, done. It also updates `tim.md`,
+`bench.json` and the review files. Approve means "I want this", not a deploy: anything that publishes or deploys to Sam or Claudia
+still needs Tim's typed yes in the owning chat. The steward never edits another chat's branch or app code.
+
 ## Mac app (Dock)
 `docs/dashboard/mac-app/build.sh` builds `~/Applications/Ittai Dashboard.app`: a normal Mac app with a Dock icon, a window and a red
 badge on the icon counting the client items waiting on Tim (polled every 15 s). Closing the window keeps it running; clicking the

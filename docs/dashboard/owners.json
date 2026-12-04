@@ -1,0 +1,14 @@
+{
+  "_comment": "Who owns what, for the steward. First matching keyword wins (case-insensitive, matched against a card's title and text). 'session' is the local_... id the steward messages with SendMessage; 'notes' says where its work lands. A missing or archived session: the steward says so on the card and asks Tim. Update when a chat is started or archived.",
+  "owners": [
+    {"area": "Android release, trip gate, clock, walks, self-update, Sam/Claudia builds", "keywords": ["trip gate", "trip-gate", "clock", "walk", "self-update", "2.2.", "recorder", "release build", "queue"], "session": "local_8d548a21-707c-4718-b679-7e08abe1c248", "notes": "Coordinator: Laws of UX skill (also started this dashboard work)"},
+    {"area": "Timesheets", "keywords": ["timesheet"], "session": "local_202b0aad-4c5f-4e84-add7-39637026bb2a", "notes": "review-timesheets; 11 unmerged commits, migration 1469"},
+    {"area": "Locations and GPS", "keywords": ["gps", "location", "consent"], "session": "local_7fb24987-8b74-433e-87e6-8bc5cb05ebdc", "notes": "review-locations"},
+    {"area": "Feature mailers and email drafts", "keywords": ["mailer", "install email", "email text", "drafts"], "session": "local_017ade33-775d-4096-b507-4b01a0f24ee4", "notes": "feature-mailers; nothing sent"},
+    {"area": "Catalogue", "keywords": ["catalogue", "catalog"], "session": "local_256389e1-80f5-43b8-a31f-302fe7a531ee", "notes": "catalogue-build, 8 unmerged"},
+    {"area": "Closed books", "keywords": ["closed books", "closed-books", "books closed"], "session": "local_253c2dfb-265c-4c2a-9a53-22ddb8d988d4", "notes": "closed-books-step0"},
+    {"area": "Receipt archive", "keywords": ["archive"], "session": "local_d8124259-c76d-4570-9804-5973bc4f72ba", "notes": "archive-ack-plan"},
+    {"area": "Receipt flow and payment accounts", "keywords": ["receipt flow", "payment account"], "session": "local_32f9195a-953d-4dc7-8756-194c69d0e931", "notes": "receipt-flow-plan"}
+  ],
+  "default": "ask Tim"
+}
