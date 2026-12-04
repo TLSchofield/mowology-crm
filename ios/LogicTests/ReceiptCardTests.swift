@@ -43,3 +43,12 @@ let resized = ReceiptPhotoPanelLogic.resized(panel, by: .init(x: 500, y: -500),
 expect(resized == .init(width: 264, height: 176), "panel resize must clamp both dimensions")
 
 print("ReceiptCardTests passed")
+
+// A receipt that reads $0.00 (or has no total) never gets "Looks right" as its primary (2026-12-04).
+expect(ReceiptAmountGuard.totalReadsZero("0.00"), "0.00 reads zero")
+expect(ReceiptAmountGuard.totalReadsZero("$0.00"), "$0.00 reads zero")
+expect(ReceiptAmountGuard.totalReadsZero(""), "an empty total did not read")
+expect(ReceiptAmountGuard.totalReadsZero("  "), "a blank total did not read")
+expect(ReceiptAmountGuard.totalReadsZero("not a number"), "an unreadable total did not read")
+expect(!ReceiptAmountGuard.totalReadsZero("84.20"), "a normal total is not zero")
+expect(!ReceiptAmountGuard.totalReadsZero("$1,284.20"), "a total with a symbol and comma is not zero")

@@ -61,14 +61,14 @@ struct PennyChequeCard: View {
                 }
 
                 HStack(spacing: PennyCardView.columnGap) {
-                    squareButton(icon: "checkmark", title: "Record", detail: "\(Self.money(target.apply)) on \(target.number)", filled: true) {
-                        Task { await vm.recordCheque(cheque) }
-                    }
-                    .accessibilityHint("Records the cheque as payment of \(target.number). The deposit then counts once, on the invoice.")
                     squareButton(icon: "arrow.right", title: "Not now", detail: "leave it in the bank", filled: false) {
                         withAnimation(.easeOut(duration: 0.22)) { vm.skipCheque(cheque) }
                     }
                     .accessibilityHint("Hides this cheque until the card opens again.")
+                    squareButton(icon: "checkmark", title: "Record", detail: "\(Self.money(target.apply)) on \(target.number)", filled: true) {
+                        Task { await vm.recordCheque(cheque) }
+                    }
+                    .accessibilityHint("Records the cheque as payment of \(target.number). The deposit then counts once, on the invoice.")
                 }
                 .disabled(vm.isBusy)
                 .frame(maxWidth: .infinity)

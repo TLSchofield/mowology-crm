@@ -318,9 +318,7 @@ struct PennyCardView: View {
                         Label("Retake this photo", systemImage: "camera.fill").frame(maxWidth: .infinity)
                     }.buttonStyle(.borderedProminent).tint(appStyle.tenant).controlSize(.large)
                 } else if q.kind == .confirm, let option = q.options.first {
-                    Button { Task { await vm.answer(option) } } label: {
-                        Text("Looks right").bold().frame(maxWidth: .infinity).frame(minHeight: ItSize.targetPhone)
-                    }.buttonStyle(.borderedProminent).tint(appStyle.tenant)
+                    approveControl { await vm.answer(option) }
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: ItSize.targetPhone * 3), spacing: ItSpace.s2)], spacing: ItSpace.s2) {
                         ForEach(q.options.prefix(5)) { option in
@@ -331,11 +329,30 @@ struct PennyCardView: View {
                     }
                 }
             } else {
-                Button { Task { await vm.approve() } } label: {
-                    Text("Looks right").bold().frame(maxWidth: .infinity).frame(minHeight: ItSize.targetPhone)
-                }.buttonStyle(.borderedProminent).tint(appStyle.tenant)
+                approveControl { await vm.approve() }
             }
         }.disabled(vm.isBusy)
+    }
+
+    /// "Looks right", except when the amount did not read ($0.00): then "Fix the amount" is the primary and approving is a quiet link.
+    @ViewBuilder private func approveControl(_ approve: @escaping () async -> Void) -> some View {
+        if ReceiptAmountGuard.totalReadsZero(vm.total) {
+            VStack(alignment: .leading, spacing: ItSpace.s2) {
+                Label("This receipt reads $0.00. The amount did not read.", systemImage: "exclamationmark.triangle.fill")
+                    .font(appStyle.font(.subheadline)).foregroundStyle(appStyle.blocked)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button { withAnimation(.easeOut(duration: 0.2)) { detailsOpen = true } } label: {
+                    Text("Fix the amount").bold().frame(maxWidth: .infinity).frame(minHeight: ItSize.targetPhone)
+                }.buttonStyle(.borderedProminent).tint(appStyle.tenant)
+                Button { Task { await approve() } } label: {
+                    Text("Looks right anyway").frame(maxWidth: .infinity).frame(minHeight: ItSize.targetPhone)
+                }.buttonStyle(.plain).foregroundStyle(appStyle.meta)
+            }
+        } else {
+            Button { Task { await approve() } } label: {
+                Text("Looks right").bold().frame(maxWidth: .infinity).frame(minHeight: ItSize.targetPhone)
+            }.buttonStyle(.borderedProminent).tint(appStyle.tenant)
+        }
     }
 
     private func details(_ item: BookkeeperItem) -> some View {
@@ -616,16 +633,16 @@ struct PennyCardView: View {
                 } else {
                     // 5. Two square buttons, side by side, nothing else near them (capped so the card fits one screen).
                     HStack(spacing: Self.columnGap) {
+                        squareButton(icon: "rectangle.split.2x1", title: "Different", detail: members.count > 2 ? "keep them all" : "keep both", filled: false) {
+                            Task { await vm.different(group) }
+                        }
+                        .accessibilityHint("They are separate purchases. Both go on for approval.")
                         squareButton(icon: "arrow.triangle.merge", title: "Merge",
                                      detail: copies.count > 1 ? "all into #\(keep)" : "into #\(keep)", filled: true) {
                             Task { await vm.merge(group) }
                         }
                         .disabled(copies.isEmpty)
                         .accessibilityHint("Sets #\(copies.map(String.init).joined(separator: ", #")) aside as a copy of #\(keep). You can undo it.")
-                        squareButton(icon: "rectangle.split.2x1", title: "Different", detail: members.count > 2 ? "keep them all" : "keep both", filled: false) {
-                            Task { await vm.different(group) }
-                        }
-                        .accessibilityHint("They are separate purchases. Both go on for approval.")
                     }
                     .disabled(vm.isBusy)
                     .frame(maxWidth: .infinity)
