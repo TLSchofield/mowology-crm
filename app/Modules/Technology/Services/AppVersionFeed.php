@@ -48,11 +48,19 @@ final class AppVersionFeed
         return $base;
     }
 
+    /** A release block worth pushing: a positive whole build, a download address and a 64-character sha256. A broken block is ignored, never half applied. */
+    public static function validRelease(array $r): bool
+    {
+        return isset($r['build']) && is_int($r['build']) && $r['build'] > 0
+            && isset($r['apk_url']) && is_string($r['apk_url']) && $r['apk_url'] !== ''
+            && isset($r['apk_sha256']) && is_string($r['apk_sha256']) && (bool)preg_match('/^[a-f0-9]{64}$/i', $r['apk_sha256']);
+    }
+
     /** The base with every boolean native_* switch on, bar those NEW_BUSINESS_ANDROID holds off. */
     public static function newBusiness(array $base, ?array $ittai = null): array
     {
         if (!isset($base['android']) || !is_array($base['android'])) return $base;
-        if (is_array($ittai) && isset($ittai['android']) && is_array($ittai['android'])) {
+        if (is_array($ittai) && isset($ittai['android']) && is_array($ittai['android']) && self::validRelease($ittai['android'])) {
             foreach (self::RELEASE_KEYS as $k) {
                 if (array_key_exists($k, $ittai['android'])) $base['android'][$k] = $ittai['android'][$k];
             }

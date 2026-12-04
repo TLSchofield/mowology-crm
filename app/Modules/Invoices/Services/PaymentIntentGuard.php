@@ -18,4 +18,10 @@ class PaymentIntentGuard
     {
         return in_array($status, ['succeeded', 'processing'], true);
     }
+
+    /** An earlier intent that can still be paid but is being replaced, so it must be cancelled first. */
+    public static function mustCancelBeforeReplace(string $status): bool
+    {
+        return in_array($status, ['requires_payment_method', 'requires_confirmation', 'requires_action'], true);
+    }
 }

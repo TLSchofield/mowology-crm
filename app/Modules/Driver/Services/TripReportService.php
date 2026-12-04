@@ -293,11 +293,35 @@ class TripReportService
         return $v !== false && $v !== null ? (int)$v : null;
     }
 
+    /**
+     * A closed trip belongs to ONE shift. If the driver has clocked in again since that trip's pre-trip (a later shift the same day),
+     * the closed trip says nothing about the new shift: report "none" so the app asks for this shift's pre-trip. An OPEN trip is never
+     * rewritten (it must still be closed before clocking out). Timestamps are the server's 'Y-m-d H:i:s', so string order is time order. Pure.
+     */
+    public static function stateForShift(string $state, ?string $preTripAt, ?string $openShiftStart): string
+    {
+        if ($state !== 'closed' || !$preTripAt || !$openShiftStart) return $state;
+        return strcmp($preTripAt, $openShiftStart) < 0 ? 'none' : $state;
+    }
+
+    /** When the driver's open shift started, or null when they are not clocked in. */
+    private function openShiftStart(int $userId): ?string
+    {
+        try {
+            $s = $this->db->prepare("SELECT clock_in FROM time_clock_entries WHERE user_id = ? AND clock_out IS NULL ORDER BY id DESC LIMIT 1");
+            $s->execute([$userId]);
+            $v = $s->fetchColumn();
+            return $v ? (string)$v : null;
+        } catch (Throwable $e) {
+            return null;   // no clock table: leave the state as the report says
+        }
+    }
+
     /** Everything the mobile screen needs in one read. */
     public function status(int $userId, string $date): array
     {
         $latest   = $this->latestForDriver($userId, $date);
-        $state    = self::tripState($latest);
+        $state    = self::stateForShift(self::tripState($latest), $latest['pre_trip_at'] ?? null, $this->openShiftStart($userId));
         $vehicles = $this->vehicles();
         $decl     = $this->latestDeclaration($userId, $date);
 
@@ -523,6 +547,17 @@ class TripReportService
     }
 
     // ── Per-shift declaration (migration 1117; degrades to "not recorded") ───
+
+    /**
+     * Which app a declaration came from, for the record. The endpoint was written for the iPhone and
+     * labelled everything 'ios'; the Android app now sends platform (2026-12-03), so Nigel's declarations
+     * stop reading as iPhone. Anything unknown keeps the old label. Pure.
+     */
+    public static function declarationSource($platform): string
+    {
+        $p = is_string($platform) ? strtolower(trim($platform)) : '';
+        return in_array($p, ['android', 'ios', 'web'], true) ? $p : 'ios';
+    }
 
     public function declare(int $userId, bool $isDriving, ?string $vehicleId, string $source, $performedAt = null): void
     {

@@ -147,6 +147,23 @@ final class CmsHtmlSanitizer
         return $url;
     }
 
+    /**
+     * A layout/block/variant name that is safe to put in an include path: letters, digits, dash,
+     * underscore only (no slash, dot or "..") or the fallback. Codex 2026-11-18.
+     */
+    public static function safeTemplateName($name, string $fallback = 'default'): string
+    {
+        $name = is_string($name) ? $name : '';
+        return preg_match('/^[A-Za-z0-9_-]{1,64}$/', $name) ? $name : $fallback;
+    }
+
+    /** JSON for a <script type="application/ld+json"> body; "</script>" in a value cannot close the tag. */
+    public static function jsonLd($schema, int $flags = 0): string
+    {
+        $json = json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | $flags);
+        return $json === false ? '{}' : $json;
+    }
+
     private static function walk(DOMNode $node): void
     {
         // Copy first: the live list changes as we remove/unwrap.

@@ -233,15 +233,26 @@ function calcPricePerVisit(float $billingAmount, string $billingCycle, array $pl
 function recalcContractPlanPrices(int $contractId, float $billingAmount, string $billingCycle): void {
     $db   = getDB();
     $stmt = $db->prepare("
-        SELECT id, pricing_model, plan_start_date, plan_end_date, recurrence_day_of_week
+        SELECT id, quote_id, pricing_model, plan_start_date, plan_end_date, recurrence_day_of_week
         FROM job_plans
         WHERE contract_id = ? AND status != 'cancelled'
     ");
     $stmt->execute([$contractId]);
     $plans = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+    // A multi-property contract (contract_quotes rows): each plan is priced from ITS property's share, not
+    // the whole contract amount. A plan with no share (made outside the contract's quotes) is left alone.
+    require_once dirname(__DIR__) . '/Modules/Contracts/Services/ContractBundleService.php';
+    $shares = (new ContractBundleService($db))->shareByQuote($contractId);
+
     foreach ($plans as $plan) {
-        $ppv = calcPricePerVisit($billingAmount, $billingCycle, $plan);
+        $amount = $billingAmount;
+        if ($shares) {
+            $qid = (int)($plan['quote_id'] ?? 0);
+            if (!isset($shares[$qid])) continue;
+            $amount = $shares[$qid];
+        }
+        $ppv = calcPricePerVisit($amount, $billingCycle, $plan);
         if ($ppv !== null) {
             $db->prepare("UPDATE job_plans SET price_per_visit = ?, estimated_amount = ?, updated_at = NOW() WHERE id = ?")
                ->execute([$ppv, $ppv, (int)$plan['id']]);
@@ -364,6 +375,9 @@ function updateContract(int $contractId, array $data, int $userId): array {
 
         // Recalculate plan prices when billing_amount is set
         if ($billingAmount !== null) {
+            // A multi-property contract: the properties' shares follow the new total before plans are priced.
+            require_once dirname(__DIR__) . '/Modules/Contracts/Services/ContractBundleService.php';
+            (new ContractBundleService($db))->rescaleToTotal($contractId, $billingAmount);
             recalcContractPlanPrices($contractId, $billingAmount, $data['billing_cycle']);
         }
 
@@ -1286,10 +1300,19 @@ function getLifecycleStages($entityType = null) {
 
 /**
  * Get companies grouped by lifecycle stage
+ * @param string[] $excludeStages stage keys to leave out (the Clients page skips the finished stages and shows their counts instead)
  * @return array Associative array with stage_key as key and company arrays as values
  */
-function getCompaniesByLifecycleStage() {
+function getCompaniesByLifecycleStage(array $excludeStages = []) {
     $db = getDB();
+
+    $exclSql = '';
+    $exclParams = [];
+    if ($excludeStages) {
+        $exclSql = " WHERE (c.lifecycle_stage IS NULL OR c.lifecycle_stage NOT IN ("
+                 . implode(',', array_fill(0, count($excludeStages), '?')) . "))";
+        $exclParams = array_values($excludeStages);
+    }
 
     // Check if lifecycle_stage column exists on companies
     $hasLifecycleCol = false;
@@ -1321,7 +1344,7 @@ function getCompaniesByLifecycleStage() {
     }
 
     try {
-        $stmt = $db->query("
+        $stmt = $db->prepare("
             SELECT c.*,
                    COALESCE(ls.stage_label, CONCAT(UPPER(LEFT(c.lifecycle_stage, 1)), SUBSTRING(c.lifecycle_stage, 2))) as stage_label,
                    COALESCE(ls.stage_color, '#6B7280') as stage_color,
@@ -1330,12 +1353,14 @@ function getCompaniesByLifecycleStage() {
             FROM companies c
             LEFT JOIN lifecycle_stages ls ON c.lifecycle_stage = ls.stage_key AND ls.is_active = 1
             LEFT JOIN contacts pc ON c.primary_contact_id = pc.id
+            {$exclSql}
             ORDER BY stage_order ASC, c.company_name ASC
         ");
+        $stmt->execute($exclParams);
     } catch (Exception $e) {
         // lifecycle_stages table may not exist yet — fall back to companies only
         error_log("getCompaniesByLifecycleStage: " . $e->getMessage());
-        $stmt = $db->query("
+        $stmt = $db->prepare("
             SELECT c.*,
                    CONCAT(UPPER(LEFT(c.lifecycle_stage, 1)), SUBSTRING(c.lifecycle_stage, 2)) as stage_label,
                    '#6B7280' as stage_color,
@@ -1343,8 +1368,10 @@ function getCompaniesByLifecycleStage() {
                    TRIM(CONCAT(COALESCE(pc.first_name, ''), ' ', COALESCE(pc.last_name, ''))) AS primary_contact_name
             FROM companies c
             LEFT JOIN contacts pc ON c.primary_contact_id = pc.id
+            {$exclSql}
             ORDER BY c.company_name ASC
         ");
+        $stmt->execute($exclParams);
     }
 
     $companies = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -1363,6 +1390,23 @@ function getCompaniesByLifecycleStage() {
     }
 
     return $grouped;
+}
+
+/**
+ * How many companies sit in each lifecycle stage (one cheap GROUP BY, no rows loaded).
+ * @return array<string,int> stage_key => count (empty if the column is missing)
+ */
+function countCompaniesByLifecycleStage() {
+    $db = getDB();
+    $counts = [];
+    try {
+        foreach ($db->query("SELECT lifecycle_stage AS s, COUNT(*) AS n FROM companies GROUP BY lifecycle_stage")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $counts[(string)($r['s'] ?? '')] = (int)$r['n'];
+        }
+    } catch (Exception $e) {
+        error_log("countCompaniesByLifecycleStage: " . $e->getMessage());
+    }
+    return $counts;
 }
 
 /**

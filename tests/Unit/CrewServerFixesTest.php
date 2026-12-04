@@ -18,6 +18,13 @@ final class CrewServerFixesTest extends TestCase
         self::assertMatchesRegularExpression('/case \'list\':\s+if \(!\$isAdmin\)/', $source);
     }
 
+    public function testClusterDetectAndSessionRequireEditAccess(): void
+    {
+        $source = $this->source('app/Modules/Jobs/Api/clusters.php');
+        self::assertMatchesRegularExpression('/case \'detect\':\s+if \(!\$isAdmin\)/', $source);
+        self::assertMatchesRegularExpression('/case \'session\':\s+if \(!\$isAdmin\)/', $source);
+    }
+
     public function testStopDetailRedactsBillingAndTeammateClockState(): void
     {
         $source = $this->source('app/Modules/Jobs/Api/stop-detail.php');
@@ -61,7 +68,7 @@ final class CrewServerFixesTest extends TestCase
         $source = $this->source('app/Modules/Jobs/Services/VisitCompletionService.php');
         self::assertLessThan(
             strpos($source, '// ── 4. Compute labor cost'),
-            strpos($source, 'SET actual_duration_minutes = (')
+            strpos($source, 'self::fillActualFromTimers($db, $visitId);')
         );
     }
 
@@ -113,5 +120,11 @@ final class CrewServerFixesTest extends TestCase
         $src = (string)file_get_contents(dirname(__DIR__, 2) . '/app/Modules/Jobs/Services/CrewAssignmentService.php');
         $this->assertStringContainsString('That plan does not match this stop', $src);
         $this->assertLessThan(strpos($src, '$this->db->beginTransaction();'), strpos($src, 'That plan does not match this stop'));
+    }
+
+    public function testCrewTrailsRejectsImpossibleCalendarDates(): void
+    {
+        $source = $this->source('app/Modules/Schedule/Api/crew-trails.php');
+        self::assertMatchesRegularExpression('/checkdate\(\(int\)\$dm\[2\], \(int\)\$dm\[3\], \(int\)\$dm\[1\]\)/', $source);
     }
 }

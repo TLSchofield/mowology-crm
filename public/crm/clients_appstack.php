@@ -9,6 +9,7 @@ require_once APP_ROOT . '/Modules/Contacts/Services/ContactService.php';
 require_once APP_ROOT . '/Modules/Contacts/Services/ContactInvoiceService.php';
 require_once APP_ROOT . '/Modules/Contacts/Services/ClientActionsService.php';
 require_once APP_ROOT . '/Modules/Clients/Services/ClientPropertySearchIndex.php';
+require_once APP_ROOT . '/Modules/Clients/Services/ClientPipelineLoader.php';
 require_once APP_ROOT . '/Core/Uploads.php';
 
 requireLogin();
@@ -1577,14 +1578,46 @@ if ($action === 'view_contact' || $action === 'new' || $action === 'edit_contact
     $existingCompaniesForLink = $db->query("SELECT id, company_name, company_type FROM companies ORDER BY company_name")->fetchAll(PDO::FETCH_ASSOC);
 }
 
-// Get all clients and prospects
-// Prospects are created from quote_requests
+// What the page renders decides what it loads. Only the LIST view needs the client lists, stats
+// and duplicate badges; the detail/edit views (view_company, view_contact, ...) used to pay for
+// all of them on every request. These conditions mirror the include chain further down.
+$mwRendersList = !(
+    in_array($action, ['edit', 'new'], true)
+    || ($action === 'edit_contact' && !empty($contact))
+    || ($action === 'view_contact' && !empty($viewContact))
+    || ($action === 'edit_company' && !empty($editCompany))
+    || ($action === 'view_company' && !empty($viewCompany))
+);
+
+// The list shows the sales PIPELINE only. Finished stages are shown as counts, and anyone in them
+// is found with the search box, which asks the server (api/client-search.php?action=directory).
+$mwDoneStages = ['client', 'won', 'inactive', 'lost'];
+$mwColumnCap  = ClientPipelineLoader::COLUMN_CAP;   // newest cards shown per pipeline column (Tim 2026-12-03: 25)
+$mwDoneIn     = "'" . implode("','", $mwDoneStages) . "'"; // fixed literals, never user input
+
+$statsTotalActive = $statsNewThisMonth = $statsContactsTotal = $statsOverdueCount = 0;
+$statsOverdueAmt  = 0.0;
+$clients = [];
+$standaloneContacts = [];
+$mwContactPipelineTotal = 0;   // all standalone contacts in pipeline stages (the list below holds only the newest per stage)
+$mwStageTotals = [];   // stage_key => companies + standalone contacts in that stage (badge on collapsed columns)
+$duplicateMap = [];
+$unconvertedRequests = [];
+
+if ($mwRendersList) {
 // Stats for the metrics banner
 $statsTotalActive  = (int)$db->query("SELECT COUNT(*) FROM companies WHERE account_status = 'active'")->fetchColumn();
 $statsNewThisMonth = (int)$db->query("SELECT COUNT(*) FROM companies WHERE account_status = 'active' AND YEAR(created_at) = YEAR(NOW()) AND MONTH(created_at) = MONTH(NOW())")->fetchColumn();
 $statsOverdueAmt   = (float)$db->query("SELECT COALESCE(SUM(balance_due), 0) FROM invoices WHERE status IN ('overdue', 'sent', 'viewed') AND balance_due > 0")->fetchColumn();
 $statsOverdueCount = (int)$db->query("SELECT COUNT(*) FROM invoices WHERE status = 'overdue' AND balance_due > 0")->fetchColumn();
 $statsContactsTotal = (int)$db->query("SELECT COUNT(*) FROM contacts WHERE is_active = 1")->fetchColumn();
+
+// Companies still in the pipeline (prospects reach here from quote_requests).
+$hasCoLifecycle = count($db->query("SHOW COLUMNS FROM companies LIKE 'lifecycle_stage'")->fetchAll()) > 0;
+$pipelineWhere  = $hasCoLifecycle ? "WHERE (c.lifecycle_stage IS NULL OR c.lifecycle_stage NOT IN ({$mwDoneIn}))" : '';
+foreach (countCompaniesByLifecycleStage() as $stageKey => $stageN) {
+    $mwStageTotals[$stageKey] = ($mwStageTotals[$stageKey] ?? 0) + $stageN;
+}
 
 $clients = $db->query("
     SELECT
@@ -1603,6 +1636,7 @@ $clients = $db->query("
     FROM companies c
     LEFT JOIN quote_requests qr ON c.id = qr.company_id AND qr.status IN ('new', 'reviewing')
     LEFT JOIN contacts pc ON c.primary_contact_id = pc.id
+    {$pipelineWhere}
     ORDER BY last_activity_at DESC, c.company_name
 ")->fetchAll(PDO::FETCH_ASSOC);
 
@@ -1643,44 +1677,50 @@ try {
     $hasStripeCard = count($stripeCardCols) > 0;
     $stripeCardCol = $hasStripeCard ? "ct.stripe_card_last4, ct.stripe_card_brand" : "NULL as stripe_card_last4, NULL as stripe_card_brand";
 
-    $standaloneContacts = $db->query("
-        SELECT
-            ct.id,
-            ct.first_name,
-            ct.last_name,
-            ct.email,
-            ct.phone,
-            ct.is_active,
-            {$prospectCol},
-            {$lifecycleStageCol},
-            ct.created_at,
-            ct.notes,
-            {$stripeCardCol}
+    // Same stage the kanban uses for these contacts. Done stages are counted, not loaded.
+    $stageExpr = $hasLifecycleStage
+        ? "COALESCE(ct.lifecycle_stage, ct.prospect_status)"
+        : ($hasProspectStatus ? "ct.prospect_status" : "'prospect'");
+    $contactStageKeys = [];   // pipeline stages that have standalone contacts ('' = no stage)
+    foreach ($db->query("
+        SELECT {$stageExpr} AS s, COUNT(*) AS n
         FROM contacts ct
-        WHERE ct.id NOT IN ({$excludeSubquery})
-        AND ct.is_active = 1
-        ORDER BY ct.last_name, ct.first_name
-    ")->fetchAll(PDO::FETCH_ASSOC);
+        WHERE ct.id NOT IN ({$excludeSubquery}) AND ct.is_active = 1
+        GROUP BY s
+    ")->fetchAll(PDO::FETCH_ASSOC) as $stageRow) {
+        $key = (string)($stageRow['s'] ?? '');
+        $mwStageTotals[$key] = ($mwStageTotals[$key] ?? 0) + (int)$stageRow['n'];
+        if (!in_array($key, $mwDoneStages, true)) {
+            $contactStageKeys[] = $key;
+            $mwContactPipelineTotal += (int)$stageRow['n'];
+        }
+    }
+    // Contacts with no stage sit in the Prospect column; fold their count in so the badge is true.
+    $mwStageTotals = ClientPipelineLoader::foldNullStage($mwStageTotals);
+
+    // Newest $mwColumnCap contacts per pipeline stage; the rest are counted and found by search.
+    $standaloneContacts = ClientPipelineLoader::newestContactsPerStage(
+        $db,
+        "ct.id, ct.first_name, ct.last_name, ct.email, ct.phone, ct.is_active, {$prospectCol}, {$lifecycleStageCol}, ct.created_at, ct.notes, {$stripeCardCol}",
+        $stageExpr,
+        $excludeSubquery,
+        $contactStageKeys,
+        $mwColumnCap
+    );
 } catch (Exception $e) {
     $standaloneContacts = [];
 }
+} // end if ($mwRendersList): stats, pipeline companies, pipeline contacts
 
-// Property names / billing entities per client row, so the search box finds
-// "laburnum" or "VR738" (ClientPropertySearchIndex follows every property link).
-$propertySearchIndex = ['company' => [], 'contact' => []];
-try {
-    $propertySearchIndex = (new ClientPropertySearchIndex($db))->build();
-} catch (Throwable $e) {
-    error_log('clients search property index: ' . $e->getMessage());
-}
-$mwPropAttr = function (string $kind, int $id) use ($propertySearchIndex): string {
-    return h(strtolower(implode('|', $propertySearchIndex[$kind][$id] ?? [])));
-};
+// Property names / billing entities are searched on the server now
+// (ClientDirectorySearch via api/client-search.php?action=directory), so the page no longer
+// builds a property index for every client row.
 
-// Detect duplicate contacts
-$duplicateMap = [];
+// Detect duplicate contacts (list view only)
 try {
-    $duplicateMap = findDuplicateContacts();
+    if ($mwRendersList) {
+        $duplicateMap = findDuplicateContacts();
+    }
 } catch (Exception $e) {
     // Non-blocking — duplicate detection is a nice-to-have
 }
@@ -1781,7 +1821,7 @@ if (($_GET['view'] ?? '') === 'duplicates' && !empty($duplicateMap)) {
 }
 
 // Also get quote_requests without companies (not yet converted to prospects)
-$unconvertedRequests = $db->query("
+$unconvertedRequests = !$mwRendersList ? [] : $db->query("
     SELECT
         qr.id,
         CONCAT(c.first_name, ' ', c.last_name) as contact_name,

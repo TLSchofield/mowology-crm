@@ -53,6 +53,8 @@ require_once __DIR__ . '/../app/Services/Messaging/EmailDeliveryHealth.php';
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteService.php';
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteLineChoiceService.php';
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteRecipientService.php';
+require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteCoverService.php';
+require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteCoverDocumentService.php';
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteIntakeDetails.php';
 
 // Department heads — shared brain
@@ -494,6 +496,7 @@ require_once __DIR__ . '/../app/Modules/Contacts/Services/OnsiteContactService.p
 require_once __DIR__ . '/../app/Modules/Contacts/Services/ContactTeamService.php';
 require_once __DIR__ . '/../app/Modules/Contacts/Services/ContactInvoiceService.php';
 require_once __DIR__ . '/../app/Modules/Contracts/Services/ContractBillingCompany.php';
+require_once __DIR__ . '/../app/Modules/Contracts/Services/ContractBundleService.php';
 require_once __DIR__ . '/../app/Modules/Contacts/Services/ContactTimelineService.php';
 require_once __DIR__ . '/../app/Modules/Contacts/Services/CompanyDeleteGuard.php';
 require_once __DIR__ . '/../app/Modules/Contacts/Services/ContactDuplicateFinder.php';
@@ -506,6 +509,8 @@ require_once __DIR__ . '/../app/Modules/Invoices/Services/InvoiceInsightsService
 // Clients (Client/Account model — Phase 0)
 require_once __DIR__ . '/../app/Modules/Clients/Services/BillToResolver.php';
 require_once __DIR__ . '/../app/Modules/Clients/Services/ClientPropertySearchIndex.php';
+require_once __DIR__ . '/../app/Modules/Clients/Services/ClientDirectorySearch.php';
+require_once __DIR__ . '/../app/Modules/Clients/Services/ClientPipelineLoader.php';
 require_once __DIR__ . '/../app/Modules/Clients/Services/RecipientDriftReport.php';
 require_once __DIR__ . '/../app/Modules/Clients/Services/ContactRosterSync.php';
 require_once __DIR__ . '/../app/Modules/Clients/Services/ContactRoster.php';

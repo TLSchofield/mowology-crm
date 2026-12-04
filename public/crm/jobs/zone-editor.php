@@ -116,6 +116,13 @@ $extraHead  = '<script src="/crm/js/map-draw/map-draw-tool.js?v=' . $mdtVer . '"
                 <button id="btn-draw-border" class="btn btn-sm mw-zone-btn-border w-100" onclick="startDrawArrivalBorder()" disabled>
                     <i data-feather="edit-3" class="me-1"></i> Draw Arrival Border
                 </button>
+                <button type="button" id="btn-otto-redraw" class="btn btn-sm btn-outline-secondary w-100 mt-2" onclick="ottoBorder('redraw')">
+                    <i data-feather="refresh-cw" class="me-1"></i> Ask Otto to redraw
+                </button>
+                <button type="button" id="btn-clear-border" class="btn btn-sm btn-outline-danger w-100 mt-2" onclick="ottoBorder('clear')">
+                    <i data-feather="x-circle" class="me-1"></i> Clear arrival border
+                </button>
+                <div id="border-msg" class="small text-muted mt-2" role="status"></div>
             </div>
         </div>
 
@@ -305,9 +312,36 @@ function saveZoneEdit(id, coords) {
     }).catch(function (err) { console.warn('Zone update error:', err); });
 }
 
+function arrivalZones() { return zoneList.filter(function (z) { return z.zone_type === 'arrival_border'; }); }
+
+// Clear every arrival border, or ask Otto to redraw it from the city lot map (OttoAutoPlaceService).
+function ottoBorder(action) {
+    const had = arrivalZones().length;
+    if (action === 'clear' && !confirm(had ? 'Clear the arrival border? Crew will not auto-clock in here until a new one is drawn.' : 'There is no arrival border. Clear anyway?')) return;
+    if (action === 'redraw' && had && !confirm('Replace the current arrival border with one Otto draws from the city lot map? If he cannot, yours is kept.')) return;
+    const msg = document.getElementById('border-msg');
+    const btns = [document.getElementById('btn-otto-redraw'), document.getElementById('btn-clear-border'), document.getElementById('btn-draw-border')];
+    btns.forEach(function (b) { b.disabled = true; });
+    msg.textContent = action === 'redraw' ? 'Otto is looking up the lot…' : 'Clearing…';
+    fetch('/crm/api/otto-lot-border.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ property_id: PROPERTY_ID, action: action, csrf_token: CSRF_TOKEN })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+        msg.textContent = (d && d.message) || 'Done.';
+        if (d && d.ok) { setTimeout(function () { window.location.reload(); }, 900); return; }
+        btns.forEach(function (b) { b.disabled = false; });
+    }).catch(function () {
+        msg.textContent = 'That did not go through. Check your connection and try again.';
+        btns.forEach(function (b) { b.disabled = false; });
+    });
+}
+
 function startDrawArrivalBorder() {
     if (!tool || !tool.isReady()) return;
-    drawIntent = { zoneType: 'arrival_border', planId: null, label: 'Arrival Border' };
+    // Drawing your own replaces the current arrival border once the new one is saved (never two borders).
+    if (arrivalZones().length && !confirm('Draw a new arrival border? The current one is replaced when you finish.')) return;
+    drawIntent = { zoneType: 'arrival_border', planId: null, label: 'Arrival Border', replaceIds: arrivalZones().map(function (z) { return z.id; }) };
     showDrawControls();
     tool.startDraw('polygon');
 }
@@ -352,6 +386,15 @@ function onShapeComplete(m) {
         zoneList.push(z);
         addZoneOverlay(z);
         renderZoneList(zoneList);
+        // Replace the old arrival border(s) only now the new one is safely saved.
+        (intent.replaceIds || []).forEach(function (oldId) {
+            MapDrawTool.deleteZone(GEOFENCE_API, CSRF_TOKEN, oldId).then(function (d2) {
+                if (!d2 || !d2.success) return;
+                if (zoneOverlays[oldId]) { tool.removeOverlay(zoneOverlays[oldId]); delete zoneOverlays[oldId]; }
+                zoneList = zoneList.filter(function (zz) { return zz.id !== oldId; });
+                renderZoneList(zoneList);
+            });
+        });
     }).catch(function (err) { alert('Save failed: ' + err.message); });
 }
 
@@ -375,6 +418,8 @@ function showDrawControls() {
     document.getElementById('draw-controls').style.display = '';
     document.getElementById('btn-draw-border').disabled = true;
     document.getElementById('btn-draw-zone').disabled   = true;
+    document.getElementById('btn-otto-redraw').disabled = true;
+    document.getElementById('btn-clear-border').disabled = true;
     if (typeof feather !== 'undefined') feather.replace();
 }
 
@@ -382,6 +427,8 @@ function hideDrawControls() {
     document.getElementById('draw-controls').style.display = 'none';
     document.getElementById('btn-draw-border').disabled = false;
     document.getElementById('btn-draw-zone').disabled   = false;
+    document.getElementById('btn-otto-redraw').disabled = false;
+    document.getElementById('btn-clear-border').disabled = false;
 }
 
 function renderZoneList(zones) {

@@ -104,11 +104,13 @@ try {
                 break;
 
             case 'detect':
+                if (!$isAdmin) { http_response_code(403); echo json_encode(['success' => false, 'message' => 'Not allowed']); exit; }
                 $candidates = $detection->detectCandidates();
                 echo json_encode(['success' => true, 'candidates' => $candidates]);
                 break;
 
             case 'session':
+                if (!$isAdmin) { http_response_code(403); echo json_encode(['success' => false, 'message' => 'Not allowed']); exit; }
                 $clusterId = (int)($_GET['cluster_id'] ?? 0);
                 $date      = $_GET['date'] ?? date('Y-m-d');
                 $crewId    = isset($_GET['crew_id']) ? (int)$_GET['crew_id'] : null;

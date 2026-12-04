@@ -239,7 +239,8 @@ class ExpenseGate
             return self::result((int)$expenseId, 'none', [], true);
         }
         // A receipt dated in a filed year never reaches the books (see closedYearProblem()); an explicit override exists for history builders.
-        if (!$delete && empty($opts['allow_closed_year']) && ($why = self::closedYearProblem(ClosedBooks::before($this->db), $before, $cols, $set, $create, $linesChange || $splitChange))) {
+        // Deleting a posted receipt dated in a filed year counts as a books change too: its reversal would land in the open period while the filed year keeps the charge (Codex nightly 2026-11-30).
+        if (empty($opts['allow_closed_year']) && ($why = self::closedYearProblem(ClosedBooks::before($this->db), $before, $cols, $set, $create, $linesChange || $splitChange || $delete))) {
             throw new ClosedPeriodException($why);
         }
         // GST that can't be right (owner, 2026-10-19: "surely if the gst is obviously wrong the receipt shouldnt

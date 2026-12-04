@@ -53,16 +53,9 @@ class VisitCompletionService
             $visit = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$visit) return;
 
-            // Set the timer-derived actual before computing the labor snapshot.
-            $db->prepare("
-                UPDATE job_visits
-                SET actual_duration_minutes = (
-                    SELECT COALESCE(SUM(duration_minutes), 0)
-                    FROM job_time_entries
-                    WHERE visit_id = ? AND status IN ('completed', 'edited')
-                )
-                WHERE id = ?
-            ")->execute([$visitId, $visitId]);
+            // Fill the timer-derived actual before computing the labor snapshot, but never replace a recorded
+            // actual or write 0 (Codex review 2026-11-22: a manual 90 minutes became 0 when no timers existed).
+            self::fillActualFromTimers($db, $visitId);
             $actualStmt = $db->prepare("SELECT actual_duration_minutes FROM job_visits WHERE id = ?");
             $actualStmt->execute([$visitId]);
             $visit['actual_duration_minutes'] = $actualStmt->fetchColumn();
@@ -348,5 +341,25 @@ class VisitCompletionService
         $stmt->execute([$visitId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row && $row['total'] !== null ? (float)$row['total'] : null;
+    }
+
+    /** Sets job_visits.actual_duration_minutes from completed timers only when none is recorded and the timers total more than 0. */
+    public static function fillActualFromTimers(PDO $db, int $visitId): void
+    {
+        $db->prepare("
+            UPDATE job_visits
+            SET actual_duration_minutes = (
+                SELECT COALESCE(SUM(duration_minutes), 0)
+                FROM job_time_entries
+                WHERE visit_id = ? AND status IN ('completed', 'edited')
+            )
+            WHERE id = ?
+              AND (actual_duration_minutes IS NULL OR actual_duration_minutes <= 0)
+              AND (
+                SELECT COALESCE(SUM(duration_minutes), 0)
+                FROM job_time_entries
+                WHERE visit_id = ? AND status IN ('completed', 'edited')
+              ) > 0
+        ")->execute([$visitId, $visitId, $visitId]);
     }
 }

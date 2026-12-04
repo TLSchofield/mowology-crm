@@ -147,6 +147,9 @@ class ClosedBooksTest extends TestCase
     {
         $this->assertSame(ClosedBooks::refusal('2025-04-07'), ExpenseGate::closedYearProblem('2026-01-01', [], ['status' => 'approved', 'expense_date' => '2025-04-07'], ['status' => 'approved', 'expense_date' => '2025-04-07'], true));
         $this->assertNull(ExpenseGate::closedYearProblem(null, [], ['status' => 'approved', 'expense_date' => '2025-04-07'], ['status' => 'approved', 'expense_date' => '2025-04-07'], true), 'nothing closed: nothing refused');
+        $posted = ['status' => 'approved', 'expense_date' => '2025-04-07'];
+        $this->assertSame(ClosedBooks::refusal('2025-04-07'), ExpenseGate::closedYearProblem('2026-01-01', $posted, [], [], false, true), 'deleting a posted filed-year receipt is a books change');
+        $this->assertNull(ExpenseGate::closedYearProblem('2026-01-01', ['status' => 'pending_approval', 'expense_date' => '2025-04-07'], [], [], false, true), 'deleting a draft never touched the books');
         $this->assertNull(ExpenseGate::closedYearProblem('2026-01-01', [], ['status' => 'pending_approval', 'expense_date' => '2025-04-07'], ['status' => 'pending_approval'], true), 'not a posting status');
         $this->assertNull(ExpenseGate::closedYearProblem('2026-01-01', ['status' => 'approved', 'expense_date' => '2025-04-07'], [], ['notes' => 'x'], false), 'a note on a posted receipt leaves the books alone');
     }

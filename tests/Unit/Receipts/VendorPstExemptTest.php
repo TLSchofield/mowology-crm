@@ -34,4 +34,10 @@ class VendorPstExemptTest extends TestCase
         $r = applyVendorPstExempt(['total' => '25.00', 'gst' => '1.19', 'gst_estimated' => true], ['vendor_pst_exempt' => true]);
         $this->assertArrayNotHasKey('subtotal', $r);
     }
+
+    public function test_printed_pst_is_never_overwritten(): void
+    {
+        $in = ['total' => '112.00', 'gst' => '5.00', 'pst' => '7.00', 'subtotal' => '100.00'];
+        $this->assertSame($in, applyVendorPstExempt($in, ['vendor_pst_exempt' => true]));
+    }
 }

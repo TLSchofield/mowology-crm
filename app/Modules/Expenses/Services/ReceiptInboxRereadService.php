@@ -205,12 +205,17 @@ class ReceiptInboxRereadService
         $changes['raw_ocr_json'] = json_encode(['text' => (string)($ocr['ocr_text'] ?? ''), 'parsed' => $parsed, 'source' => (string)($ocr['source'] ?? '')],
                                                JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE) ?: null;
         try {
-            $this->gate->apply($expenseId, $changes, ['id' => $userId ?: null, 'kind' => 'user'], 'email_inbox_reread', [
+            $applied = $this->gate->apply($expenseId, $changes, ['id' => $userId ?: null, 'kind' => 'user'], 'email_inbox_reread', [
                 'only_if' => function (array $e) use ($row, $changes) {
                     return ($e['source'] ?? '') === 'email_inbox' && in_array($e['status'], ExpenseGate::OPEN, true)
                         && self::untouchedSince($row, $e, $changes);
                 },
             ]);
+            // The gate refuses when the owner edited or approved the receipt during the read: report that, and leave the
+            // baseline and the unread warning alone (Codex nightly 2026-12-01).
+            if (is_array($applied) && !empty($applied['noop']) && ($applied['action'] ?? '') === 'none') {
+                return ['id' => $expenseId, 'status' => 'changed_meanwhile', 'note' => 'Edited while it was being read, so nothing was written.'];
+            }
             if (defined('APP_ROOT')) {
                 require_once APP_ROOT . '/Services/Receipts/ReceiptLearning.php';
                 storeCaptureBaseline($this->db, $expenseId, withSuggestedCategory($parsed, $sugg));   // so any approval path teaches the reader

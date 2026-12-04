@@ -23,6 +23,20 @@ $action = $_GET['action'] ?? '';
 header('Content-Type: application/json');
 
 switch ($action) {
+    case 'directory':
+        // Clients page search box: the whole database, server side (that page only loads the pipeline).
+        require_once APP_ROOT . '/Modules/Clients/Services/ClientPropertySearchIndex.php';
+        require_once APP_ROOT . '/Modules/Clients/Services/ClientDirectorySearch.php';
+        try {
+            $found = (new ClientDirectorySearch($db))->search(trim($_GET['q'] ?? ''));
+            echo json_encode(['success' => true] + $found);
+        } catch (Throwable $e) {
+            error_log('client-search directory: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => 'Search failed. Try again.']);
+        }
+        exit;
+
     case 'search':
         $q = trim($_GET['q'] ?? '');
         $type = $_GET['type'] ?? 'contact';

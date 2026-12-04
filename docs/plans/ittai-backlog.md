@@ -938,3 +938,6 @@ Tim: "items must go into the catalogue as well, improves OCR and product costing
 
 - Invoice wording defaults (Tim, 2026-11-30): ask the owner which email receives their e-Transfers (pre-filled with the business email, editable); store as its own setting; no address means no e-Transfer line. Wording, cards and polish report: docs/reviews/polish-invoice-default-wording-2026-11-30.md.
 - e-Transfer address question (Tim, 2026-11-30: "a big deal, one-screen question", "it could slide up"): a sheet that slides up from the bottom, one question, one input pre-filled with the business email, "Use this address" / "Customers will call me instead". Later changes need owner confirmation, are logged, and email the old address. All three platforms in one job. Design in docs/reviews/polish-invoice-default-wording-2026-11-30.md.
+
+- Contract Pathway: add a one-click switch on the quote page itself (not only in the edit form), and a way to switch a contract-flagged quote back off while it is still unsent (Tim, 2026-12-03: asked where the toggle is; a contract-flagged quote's services are locked, so a mistaken tick is stuck today).
+- Cover page email: send the same email to the property manager as a visible recipient option, and let the cover carry accepted quotes too (today only open quotes: draft, sent, viewed) (2026-12-03).

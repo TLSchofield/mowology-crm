@@ -491,7 +491,7 @@ $extraHead = $apiKey ? '<script src="https://maps.googleapis.com/maps/api/js?key
                                             <span class="mw-contract-toggle-track"></span>
                                             <span class="mw-contract-toggle-text">
                                                 <strong>Contract Pathway</strong>
-                                                <small>Accepted quote will generate a formal contract with billing terms</small>
+                                                <small>Accepted quote will generate a formal contract with billing terms. Several properties? Make one quote per property and switch this on for the ones that belong on the contract; once they are accepted you put them on one contract.</small>
                                             </span>
                                         </label>
                                     </div>
