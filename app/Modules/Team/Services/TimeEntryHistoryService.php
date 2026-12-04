@@ -43,22 +43,34 @@ final class TimeEntryHistoryService
                 $row['new_clock_in'], $row['new_clock_out'], $row['new_total_minutes'], $row['new_status'], $row['reason'],
             ]);
         } catch (PDOException $e) {
-            $missing = $e->getCode() === '42S02'
-                || stripos($e->getMessage(), 'time_entry_history') !== false
-                    && (stripos($e->getMessage(), 'exist') !== false || stripos($e->getMessage(), 'no such table') !== false);
-            if (!$missing) throw $e;
-            if (!self::$missingTableLogged) {
+            // The change is already saved: an audit-write failure must never fail the clock action or skip
+            // what follows it (trip close, SMS in auto_clockout). Log it so the loss is visible (Codex 2026-12-03).
+            if (!self::isMissingTable($e)) {
+                error_log('[time-entry-history] not recorded for entry #' . $entryId . ': ' . $e->getMessage());
+            } elseif (!self::$missingTableLogged) {
                 error_log('[time-entry-history] table is not available yet; change was not recorded');
                 self::$missingTableLogged = true;
             }
         }
     }
 
+    private static function isMissingTable(PDOException $e): bool
+    {
+        return $e->getCode() === '42S02'
+            || (stripos($e->getMessage(), 'time_entry_history') !== false
+                && (stripos($e->getMessage(), 'exist') !== false || stripos($e->getMessage(), 'no such table') !== false));
+    }
+
     /** History for one entry, newest change first. */
     public static function forEntry(PDO $db, int $entryId): array
     {
-        $s = $db->prepare('SELECT * FROM time_entry_history WHERE entry_id = ? ORDER BY changed_at DESC, id DESC');
-        $s->execute([$entryId]);
-        return $s->fetchAll(PDO::FETCH_ASSOC);
+        try {
+            $s = $db->prepare('SELECT * FROM time_entry_history WHERE entry_id = ? ORDER BY changed_at DESC, id DESC');
+            $s->execute([$entryId]);
+            return $s->fetchAll(PDO::FETCH_ASSOC);
+        } catch (PDOException $e) {
+            if (self::isMissingTable($e)) return [];   // migration 1469 not run yet
+            throw $e;
+        }
     }
 }

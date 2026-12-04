@@ -236,9 +236,12 @@ try {
         $stmt = $db->prepare("
             UPDATE time_clock_entries
             SET status = 'void', edited_by = ?, edited_at = NOW()
-            WHERE id = ?
+            WHERE id = ? AND status = ? AND clock_in = ? AND clock_out <=> ?
         ");
-        $stmt->execute([$actor['id'], $entryId]);
+        $stmt->execute([$actor['id'], $entryId, $entry['status'], $entry['clock_in'], $entry['clock_out']]);
+        if ($stmt->rowCount() === 0) {
+            _refuse(409, 'This entry was changed by someone else. Reload and try again.');
+        }
 
         $newEntry = $entry;
         $newEntry['status'] = 'void';
