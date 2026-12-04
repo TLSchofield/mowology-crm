@@ -24,3 +24,10 @@ Notes
 - Findings stay "open" as long as they sit in a review's list; mark one fixed by editing that review.
 - Review file names are matched by `*2026-12-0*`; when December passes, change `REVIEW_GLOB` in `server.py`.
 - Never put secrets, passwords or client emails in any of these files.
+
+## Menu bar app (Mac)
+`docs/dashboard/menubar/build.sh` builds `~/Applications/Ittai Dashboard.app` (Swift, command line tools only, no Dock icon).
+Click "Ittai" in the menu bar for the dashboard; the number beside it is the client items waiting on Tim (polled every 15 s).
+Right-click: open in browser, reload, quit. It starts `server.py` itself if the server is not running, and serves the checkout
+it was built from (remembered in `~/.ittai-dashboard-root`): re-run the build from the main checkout once this branch is merged.
+To open at login: System Settings > General > Login Items > add the app.
