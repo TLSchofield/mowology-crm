@@ -11,6 +11,21 @@
  */
 require_once APP_ROOT . '/Modules/Invoices/Services/InvoiceCrewTime.php';
 
+// An invoice made from "unbilled work" has the visit on its LINE, not on the invoice (INV-2026-0547, 2026-12-04):
+// when the page gives the invoice id and no visit, use the lines' visit if they all name one and the same visit.
+if (empty($crewTimeVisitId) && !empty($crewTimeInvoiceId)) {
+    try {
+        $lineVisits = $db->prepare("SELECT DISTINCT visit_id FROM invoice_line_items WHERE invoice_id = ? AND visit_id IS NOT NULL AND visit_id > 0 LIMIT 2");
+        $lineVisits->execute([(int)$crewTimeInvoiceId]);
+        $lineVisitIds = $lineVisits->fetchAll(PDO::FETCH_COLUMN);
+        if (count($lineVisitIds) === 1) {
+            $crewTimeVisitId = (int)$lineVisitIds[0];
+        }
+    } catch (Throwable $e) {
+        error_log('[invoice-crew-time] line visits for invoice ' . (int)$crewTimeInvoiceId . ': ' . $e->getMessage());
+    }
+}
+
 $crewTime = null;
 if (!empty($crewTimeVisitId)) {
     try {

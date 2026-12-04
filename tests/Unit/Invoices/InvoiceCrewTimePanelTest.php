@@ -33,6 +33,18 @@ class InvoiceCrewTimePanelTest extends TestCase
     }
 
     /** @test */
+    public function an_invoice_made_from_unbilled_work_finds_its_visit_on_the_line(): void
+    {
+        // INV-2026-0547: invoices.visit_id was NULL, the line held visit 5330, so the panel never drew.
+        foreach (['invoices/edit.php', 'invoices/view.php'] as $page) {
+            $this->assertMatchesRegularExpression('/\$crewTimeInvoiceId\s*=\s*\(int\)\(\$invoice\[\'id\'\]/', $this->src($page), $page);
+        }
+        $src = $this->src('includes/invoice-crew-time.php');
+        $this->assertStringContainsString('FROM invoice_line_items WHERE invoice_id = ?', $src);
+        $this->assertStringContainsString('count($lineVisitIds) === 1', $src, 'several visits on one invoice must not show one visit\'s time');
+    }
+
+    /** @test */
     public function the_panel_reads_forVisit_and_never_breaks_the_page(): void
     {
         $src = $this->src('includes/invoice-crew-time.php');

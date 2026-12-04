@@ -622,7 +622,7 @@ $activePage = 'invoices';
                                 <button type="button" class="btn btn-sm btn-outline-secondary" data-mw-invoice-move="<?php echo (int)$invoiceId; ?>">Move to another job</button>
                             </div>
                         <?php endif; ?>
-                        <?php $crewTimeVisitId = (int)($invoice['visit_id'] ?? 0); include dirname(__DIR__) . '/includes/invoice-crew-time.php'; ?>
+                        <?php $crewTimeVisitId = (int)($invoice['visit_id'] ?? 0); $crewTimeInvoiceId = (int)($invoice['id'] ?? 0); include dirname(__DIR__) . '/includes/invoice-crew-time.php'; ?>
 
                         <table class="table table-sm table-bordered mb-0" id="lineItemsTable">
                             <thead class="table-light">
