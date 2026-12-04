@@ -124,6 +124,7 @@ require_once __DIR__ . '/../app/Modules/Technology/Services/AdaRules.php';
 require_once __DIR__ . '/../app/Modules/Technology/Services/AdaDeskService.php';
 require_once __DIR__ . '/../app/Modules/Technology/Services/AppVersionFeed.php';
 require_once __DIR__ . '/../app/Modules/Release/Services/WalkRecordValidator.php';
+require_once __DIR__ . '/../app/Modules/Onboarding/Services/DesktopLoginEmail.php';
 require_once __DIR__ . '/../app/Modules/Technology/Services/AuditDiff.php';
 require_once __DIR__ . '/../app/Modules/Technology/Services/AuditTrail.php';
 require_once __DIR__ . '/../app/Modules/Technology/Services/AdaSecurityRules.php';

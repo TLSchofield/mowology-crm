@@ -10,6 +10,8 @@ require_once APP_ROOT . '/Core/config.php';
 require_once APP_ROOT . '/Core/Auth/auth.php';
 require_once APP_ROOT . '/Core/Auth/JwtService.php';
 require_once APP_ROOT . '/Modules/Onboarding/Services/SignUpService.php';
+require_once APP_ROOT . '/Modules/Onboarding/Services/DesktopLoginEmail.php';
+require_once APP_ROOT . '/Services/Messaging/MessagingService.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
@@ -44,3 +46,19 @@ echo json_encode(['ok' => true, 'token' => (string)$result['token'],
                'business_name' => $businessName, 'chief_name' => $chiefName],
     'expires_in' => 2592000, 'business' => ['key' => Tenant::key(), 'host' => $host, 'name' => $businessName],
     'onboarding' => ['next' => $result['next']]]);
+
+// Once, right after the claim is saved: the address of the web version (DesktopLoginEmail). The answer above is already
+// on its way, so the email never slows the claim, and a failed send is only logged (the claim stands either way).
+// A repeat of this request cannot reach here: confirm() refuses a business that is already claimed.
+if (!function_exists('fastcgi_finish_request')) {
+    error_log('[signup] Desktop email skipped: this server cannot send after the answer, and a slow mail server must never hold the claim');
+} else {
+    @fastcgi_finish_request();
+    try {
+        $desktop = DesktopLoginEmail::build((string)($user['full_name'] ?? ''), $host);
+        if ($desktop !== null && filter_var((string)($user['email'] ?? ''), FILTER_VALIDATE_EMAIL) !== false) {
+            $sent = sendEmail((string)$user['email'], $desktop['subject'], $desktop['html'], null, 'Ittai', [], [], 'help@ittai.ca');
+            if (empty($sent['success'])) error_log('[signup] Desktop email not sent: ' . (string)($sent['error'] ?? 'unknown'));
+        }
+    } catch (Throwable $e) { error_log('[signup] Desktop email failed: ' . get_class($e)); }
+}
