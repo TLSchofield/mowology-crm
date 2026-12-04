@@ -161,4 +161,40 @@ class TripReportServiceTest extends TestCase
         $this->assertSame([['id' => 'TRUCK2', 'label' => 'TRUCK2']], TripReportService::parseVehicles('TRUCK2'));
     }
 
+
+    public function testDeclarationSourceFollowsThePlatformTheAppSends(): void
+    {
+        $this->assertSame('android', TripReportService::declarationSource('android'));
+        $this->assertSame('android', TripReportService::declarationSource(' Android '));
+        $this->assertSame('ios', TripReportService::declarationSource('ios'));
+        $this->assertSame('web', TripReportService::declarationSource('web'));
+    }
+
+    public function testAnUnknownOrMissingPlatformKeepsTheOldIosLabel(): void
+    {
+        $this->assertSame('ios', TripReportService::declarationSource(null));
+        $this->assertSame('ios', TripReportService::declarationSource(''));
+        $this->assertSame('ios', TripReportService::declarationSource('<script>'));
+        $this->assertSame('ios', TripReportService::declarationSource(['android']));
+    }
+
+    public function testAClosedTripFromAnEarlierShiftSaysNothingAboutTheNewShift(): void
+    {
+        // pre-trip 08:00, post-trip filed; the driver clocked in again at 13:00: this shift has no trip yet
+        $this->assertSame('none', TripReportService::stateForShift('closed', '2026-12-03 08:00:00', '2026-12-03 13:00:00'));
+    }
+
+    public function testAClosedTripFromThisShiftStaysClosedSoTheDayCanEnd(): void
+    {
+        $this->assertSame('closed', TripReportService::stateForShift('closed', '2026-12-03 14:00:00', '2026-12-03 13:00:00'));
+        $this->assertSame('closed', TripReportService::stateForShift('closed', '2026-12-03 13:00:00', '2026-12-03 13:00:00'));
+    }
+
+    public function testOpenAndMissingStatesAreNeverRewritten(): void
+    {
+        $this->assertSame('open', TripReportService::stateForShift('open', '2026-12-03 08:00:00', '2026-12-03 13:00:00'));
+        $this->assertSame('none', TripReportService::stateForShift('none', null, '2026-12-03 13:00:00'));
+        $this->assertSame('closed', TripReportService::stateForShift('closed', '2026-12-03 08:00:00', null), 'not clocked in: unchanged');
+        $this->assertSame('closed', TripReportService::stateForShift('closed', null, '2026-12-03 13:00:00'));
+    }
 }
