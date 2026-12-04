@@ -13,6 +13,7 @@ Every request re-reads its sources, so the page cannot go stale. See docs/dashbo
 
     python3 docs/dashboard/server.py            # serve on 127.0.0.1:8765
     python3 docs/dashboard/server.py --selftest # smoke check, exit 0 when fine
+    python3 docs/dashboard/server.py --missing  # list gallery slots with no picture on disk
 """
 import urllib.error, glob, hashlib, json, os, re, sys, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -366,6 +367,13 @@ def selftest():
 
 
 if __name__ == "__main__":
+    if "--missing" in sys.argv:
+        for a in screens()["areas"]:
+            for r in a["screens"]:
+                for plat in ("ios", "android"):
+                    if not r[plat]:
+                        print("%s/%s-%s.png" % (a["key"], r["key"], plat))
+        sys.exit(0)
     if "--selftest" in sys.argv:
         sys.exit(selftest())
     port = int(os.environ.get("DASHBOARD_PORT", "8765"))
