@@ -195,6 +195,29 @@ class ClientActionsServiceTest extends TestCase
         $this->assertNull($row['longitude']);
     }
 
+    public function testEditPropertyNameOnlyKeepsMapPin(): void
+    {
+        $this->db->exec("INSERT INTO properties (id, address, city, province, postal_code, latitude, longitude)
+                         VALUES (1, '50 Birch St', 'Surrey', 'BC', 'V3V 3V3', 49.1, -122.8)");
+
+        $result = $this->service->editProperty(1, '50 Birch St', 'Surrey', 'BC', 'V3V 3V3', 'Birch Court');
+
+        $this->assertTrue($result['ok']);
+        $row = $this->db->query('SELECT property_name, latitude, longitude FROM properties WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+        $this->assertSame('Birch Court', $row['property_name']);
+        $this->assertEquals(49.1, $row['latitude']);
+        $this->assertEquals(-122.8, $row['longitude']);
+    }
+
+    public function testEditPropertyUnknownIdIsNotFound(): void
+    {
+        $this->assertFailure(
+            $this->service->editProperty(999, '1 Nowhere Rd', 'Surrey', 'BC', '', ''),
+            404,
+            'Property not found'
+        );
+    }
+
     public function testEditPropertyRequiresIdAndAddress(): void
     {
         $this->assertFailure(

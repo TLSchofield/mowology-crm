@@ -44,6 +44,16 @@ if ($quoteId) {
         $existing = $db->prepare("SELECT id, contract_number FROM contracts WHERE quote_id = ? LIMIT 1");
         $existing->execute([$quoteId]);
         $existingContract = $existing->fetch(PDO::FETCH_ASSOC);
+        if (!$existingContract) {
+            // A quote ticked onto a multi-property contract is on that contract too (not only the primary one).
+            try {
+                $onBundle = $db->prepare("SELECT c.id, c.contract_number FROM contract_quotes cq JOIN contracts c ON c.id = cq.contract_id WHERE cq.quote_id = ? LIMIT 1");
+                $onBundle->execute([$quoteId]);
+                $existingContract = $onBundle->fetch(PDO::FETCH_ASSOC) ?: null;
+            } catch (PDOException $e) {
+                // migration 1473 not run here yet: no multi-property contracts exist
+            }
+        }
         if ($existingContract) {
             header("Location: view.php?id={$existingContract['id']}&from=quote");
             exit;
@@ -70,6 +80,12 @@ if ($quoteId) {
         }
     }
 }
+
+// ── Other accepted contract quotes for the same client (one contract, several properties) ──
+require_once APP_ROOT . '/Modules/Contracts/Services/ContractBundleService.php';
+$otherQuotes = ($quote && !empty($quote['is_contract']) && empty($isSnowQuote))
+    ? (new ContractBundleService($db))->eligibleQuotes($quoteId)
+    : [];
 
 // ── Pre-fill from direct URL params (?contact_id=X&property_id=Y) ────────
 $directContactId  = intval($_GET['contact_id']  ?? 0);
@@ -138,7 +154,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') !== 'snow_
         }
     }
 
-    $result = createContract($data, (int)$user['id']);
+    // Ticked extra quotes: one contract over several properties. The server re-checks that each is an
+    // eligible quote for this client; the posted per-property amounts are what gets billed.
+    $bundleIds     = [];
+    $bundleMonthly = [];
+    $bundleError   = '';
+    $postedExtra   = array_map('intval', (array)($_POST['bundle_quote_ids'] ?? []));
+    if ($postedExtra && !empty($data['quote_id'])) {
+        $bundleSvc = new ContractBundleService($db);
+        $allowed   = array_map('intval', array_column($bundleSvc->eligibleQuotes((int)$data['quote_id']), 'id'));
+        $extra     = array_values(array_intersect($postedExtra, $allowed));
+        if ($extra) {
+            $bundleIds = array_merge([(int)$data['quote_id']], $extra);
+            foreach ($bundleIds as $bid) {
+                $bundleMonthly[$bid] = $_POST['bundle_monthly'][$bid] ?? null;
+                if ($bundleMonthly[$bid] === null || $bundleMonthly[$bid] === '' || !is_numeric($bundleMonthly[$bid])) {
+                    $bundleError = 'Each property needs an amount. Add an end date so the monthly amounts can be worked out, or type them in.';
+                }
+            }
+        }
+    }
+
+    if ($bundleError !== '') {
+        $result = ['success' => false, 'contract_id' => null, 'contract_number' => null, 'errors' => [$bundleError]];
+    } else {
+        // Contract and its property rows are saved together or not at all.
+        if ($bundleIds) $db->beginTransaction();
+        $result = createContract($data, (int)$user['id']);
+        if ($bundleIds) {
+            if ($result['success']) {
+                $att = $bundleSvc->attach((int)$result['contract_id'], $bundleIds, $bundleMonthly);
+                if ($att['ok']) {
+                    $db->commit();
+                } else {
+                    $db->rollBack();
+                    $result = ['success' => false, 'contract_id' => null, 'contract_number' => null, 'errors' => $att['errors']];
+                }
+            } elseif ($db->inTransaction()) {
+                $db->rollBack();
+            }
+        }
+    }
 
     if ($result['success']) {
         $contractId = $result['contract_id'];
@@ -151,8 +207,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') !== 'snow_
             } catch (\Throwable $e) {
                 error_log("[contracts/create] quote signature not carried to contract {$contractId}: " . $e->getMessage());
             }
-            header("Location: ../jobs/create-from-quote.php?quote_id={$data['quote_id']}&contract_id={$contractId}");
-            header("Location: ../jobs/create-from-quote.php?quote_id={$data['quote_id']}&contract_id={$contractId}");
+            // Several properties: build the plans for each ticked quote in turn (create-from-quote follows the queue).
+            $queueParam = count($bundleIds) > 1 ? '&queue=' . implode(',', array_slice($bundleIds, 1)) : '';
+            header("Location: ../jobs/create-from-quote.php?quote_id={$data['quote_id']}&contract_id={$contractId}{$queueParam}");
         } else {
             header("Location: view.php?id={$contractId}&created=1");
         }
@@ -314,6 +371,60 @@ $activePage = 'contracts';
 
                               </div>
                           </div>
+                      <?php endif; ?>
+
+                      <?php if ($otherQuotes): ?>
+                      <!-- One contract over several properties: tick the quotes that belong on it. Unticked quotes stay ordinary quotes. -->
+                      <div class="card mb-3" id="bundleCard">
+                          <div class="card-header">
+                              <h5 class="card-title mb-0">Other properties on this contract</h5>
+                              <small class="text-muted">This client has more accepted contract quotes. Tick the ones that belong on this contract. Unticked quotes stay separate.</small>
+                          </div>
+                          <div class="card-body p-0">
+                              <table class="table table-sm mb-0" id="bundleTable">
+                                  <thead>
+                                      <tr>
+                                          <th style="width:36px;"></th>
+                                          <th>Property</th>
+                                          <th class="text-right">Quote</th>
+                                          <th class="text-right" style="width:150px;" id="bundleAmtHead">Per month</th>
+                                      </tr>
+                                  </thead>
+                                  <tbody>
+                                      <tr class="bundle-row" data-primary="1" data-subtotal="<?php echo htmlspecialchars(number_format((float)($quote['subtotal'] ?? 0), 2, '.', '')); ?>">
+                                          <td><input type="checkbox" checked disabled aria-label="This quote is on the contract"></td>
+                                          <td>
+                                              <strong><?php echo htmlspecialchars($propertyAddress); ?></strong>
+                                              <div class="small text-muted"><?php echo htmlspecialchars($quote['quote_number']); ?> &middot; this quote</div>
+                                          </td>
+                                          <td class="text-right">$<?php echo number_format((float)($quote['subtotal'] ?? 0), 2); ?></td>
+                                          <td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-right bundle-amt"
+                                                     name="bundle_monthly[<?php echo (int)$quoteId; ?>]" disabled></td>
+                                      </tr>
+                                      <?php foreach ($otherQuotes as $oq): ?>
+                                      <tr class="bundle-row" data-subtotal="<?php echo htmlspecialchars(number_format((float)($oq['subtotal'] ?? 0), 2, '.', '')); ?>">
+                                          <td><input type="checkbox" class="bundle-tick" name="bundle_quote_ids[]" value="<?php echo (int)$oq['id']; ?>"
+                                                     aria-label="Put <?php echo htmlspecialchars($oq['quote_number']); ?> on this contract"></td>
+                                          <td>
+                                              <strong><?php echo htmlspecialchars(trim($oq['property_address'] . ($oq['property_city'] ? ', ' . $oq['property_city'] : ''))); ?></strong>
+                                              <div class="small text-muted"><?php echo htmlspecialchars($oq['quote_number']); ?><?php echo $oq['title'] ? ' &middot; ' . htmlspecialchars($oq['title']) : ''; ?></div>
+                                          </td>
+                                          <td class="text-right">$<?php echo number_format((float)($oq['subtotal'] ?? 0), 2); ?></td>
+                                          <td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-right bundle-amt"
+                                                     name="bundle_monthly[<?php echo (int)$oq['id']; ?>]" disabled></td>
+                                      </tr>
+                                      <?php endforeach; ?>
+                                  </tbody>
+                                  <tfoot>
+                                      <tr>
+                                          <th colspan="3" class="text-right" id="bundleTotalLabel">Contract total per month (before GST)</th>
+                                          <th class="text-right" id="bundleTotal">&mdash;</th>
+                                      </tr>
+                                  </tfoot>
+                              </table>
+                              <p class="small text-muted px-3 py-2 mb-0" id="bundleHint"></p>
+                          </div>
+                      </div>
                       <?php endif; ?>
 
                       <!-- Contract Details (step 3) -->
@@ -487,6 +598,84 @@ $activePage = 'contracts';
               </div><!-- /row -->
           </form>
           <?php endif; ?>
+
+<?php if ($quote && $otherQuotes): ?>
+<script>
+(function () {
+    var table = document.getElementById('bundleTable');
+    if (!table) return;
+    var rows      = Array.prototype.slice.call(table.querySelectorAll('.bundle-row'));
+    var totalEl   = document.getElementById('bundleTotal');
+    var totalLbl  = document.getElementById('bundleTotalLabel');
+    var amtHead   = document.getElementById('bundleAmtHead');
+    var hintEl    = document.getElementById('bundleHint');
+    var cycleEl   = document.getElementById('billing_cycle');
+    var startEl   = document.getElementById('start_date');
+    var endEl     = document.getElementById('end_date');
+    var billingEl = document.getElementById('billing_amount');
+
+    // Same rule as ContractBundleService::termMonths (start to end inclusive, nearest month, at least 1).
+    function termMonths() {
+        if (!startEl.value || !endEl.value) return 0;
+        var s = new Date(startEl.value + 'T00:00:00Z'), e = new Date(endEl.value + 'T00:00:00Z');
+        if (isNaN(s) || isNaN(e) || e < s) return 0;
+        return Math.max(1, Math.round(((e - s) / 86400000 + 1) / 30.4375));
+    }
+    function money(n) { return '$' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+    function ticked(row) { return row.dataset.primary === '1' || row.querySelector('.bundle-tick').checked; }
+    function anyExtra() { return rows.some(function (r) { return r.dataset.primary !== '1' && ticked(r); }); }
+
+    function refresh(recalcAll) {
+        var monthly = cycleEl.value === 'monthly';
+        var months  = termMonths();
+        var extra   = anyExtra();
+        amtHead.textContent  = monthly ? 'Per month' : 'Per ' + cycleEl.options[cycleEl.selectedIndex].text.toLowerCase();
+        totalLbl.textContent = 'Contract total ' + (monthly ? 'per month' : 'per billing cycle') + ' (before GST)';
+        var total = 0, missing = false;
+        rows.forEach(function (row) {
+            var input = row.querySelector('.bundle-amt');
+            var on = ticked(row) && extra;
+            input.disabled = !on;
+            if (!on) { input.value = ''; delete input.dataset.touched; return; }
+            if (recalcAll || !input.dataset.touched) {
+                var sub = parseFloat(row.dataset.subtotal) || 0;
+                if (!monthly)        input.value = sub.toFixed(2);
+                else if (months > 0) input.value = (Math.round(sub / months * 100) / 100).toFixed(2);
+                else if (!input.dataset.touched) input.value = '';
+            }
+            var v = parseFloat(input.value);
+            if (isNaN(v)) missing = true; else total += v;
+        });
+        if (extra) {
+            totalEl.textContent = missing ? '—' : money(total);
+            billingEl.readOnly = true;
+            if (!missing) billingEl.value = total.toFixed(2);
+            hintEl.textContent = (monthly && months === 0)
+                ? 'Set an end date and each property’s monthly amount is worked out from its quote. You can also type the amounts in.'
+                : (monthly ? 'Each quote total ÷ ' + months + ' months. Change any amount to override it. The contract bills this total each month, with a line per property.'
+                           : 'Each quote total is that property’s amount for the billing cycle. Change any amount to override it.');
+        } else {
+            totalEl.textContent = '—';
+            billingEl.readOnly = false;
+            hintEl.textContent = 'Tick another property to put it on this contract. With none ticked this is an ordinary contract for one property.';
+        }
+    }
+
+    rows.forEach(function (row) {
+        var tick = row.querySelector('.bundle-tick');
+        if (tick) tick.addEventListener('change', function () { refresh(false); });
+        row.querySelector('.bundle-amt').addEventListener('input', function (e) { e.target.dataset.touched = '1'; refresh(false); });
+    });
+    [cycleEl, startEl, endEl].forEach(function (el) {
+        ['change', 'input'].forEach(function (ev) { el.addEventListener(ev, function () { refresh(false); }); });
+    });
+    // The date pickers may not fire events; settle the amounts against the final dates just before saving.
+    var form = document.getElementById('contractForm');
+    if (form) form.addEventListener('submit', function () { refresh(false); });
+    refresh(false);
+})();
+</script>
+<?php endif; ?>
 
 <?php if (!$quote): ?>
 <script>

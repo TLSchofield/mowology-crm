@@ -378,6 +378,8 @@
             overlay.setOptions({
                 strokeColor: style.color || this._opts.polylineColor,
                 strokeWeight: 3, editable: false, draggable: false,
+                // clickable:false = a kept shape lets clicks through, so the next shape can be drawn inside or over it
+                clickable: style.clickable !== false,
             });
         } else {
             overlay.setOptions({
@@ -385,6 +387,7 @@
                 fillOpacity: style.fillOpacity != null ? style.fillOpacity : 0.3,
                 strokeColor: style.strokeColor || style.color || this._opts.polygonStroke,
                 editable: false, draggable: false,
+                clickable: style.clickable !== false,
             });
         }
 

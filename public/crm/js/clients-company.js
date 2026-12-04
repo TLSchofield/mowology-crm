@@ -331,6 +331,58 @@
               });
 
               // ── Unlink / Reassign Property ──────────────────────────
+              // ── Edit Property (address / building name) ───────────────
+              window.showEditCompanyProperty = function(propertyId) {
+                var p = (companyPropertiesData || []).filter(function(x) { return parseInt(x.id, 10) === propertyId; })[0];
+                if (!p) return;
+                document.getElementById('compEditPropId').value = propertyId;
+                document.getElementById('compEditPropName').value = p.property_name || '';
+                document.getElementById('compEditPropAddress').value = p.address || '';
+                document.getElementById('compEditPropCity').value = p.city || '';
+                document.getElementById('compEditPropProvince').value = p.province || '';
+                document.getElementById('compEditPropPostal').value = p.postal_code || '';
+                $('#editCompanyPropertyModal').modal('show');
+              };
+
+              window.saveEditCompanyProperty = function() {
+                var address = document.getElementById('compEditPropAddress').value.trim();
+                if (!address) { document.getElementById('compEditPropAddress').focus(); return; }
+
+                var btn = document.getElementById('compEditPropSaveBtn');
+                btn.disabled = true;
+                btn.textContent = 'Saving…';
+
+                fetch('clients_appstack.php?action=edit_property', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    csrf_token:    CSRF_TOKEN_CO,
+                    property_id:   parseInt(document.getElementById('compEditPropId').value, 10),
+                    address:       address,
+                    city:          document.getElementById('compEditPropCity').value.trim(),
+                    province:      document.getElementById('compEditPropProvince').value.trim(),
+                    postal_code:   document.getElementById('compEditPropPostal').value.trim(),
+                    property_name: document.getElementById('compEditPropName').value.trim()
+                  })
+                })
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                  if (data.success) {
+                    $('#editCompanyPropertyModal').modal('hide');
+                    location.reload();
+                  } else {
+                    alert('Could not save: ' + (data.error || 'Unknown error'));
+                    btn.disabled = false;
+                    btn.textContent = 'Save Changes';
+                  }
+                })
+                .catch(function() {
+                  alert('Couldn\'t reach the server. Check your connection and try again.');
+                  btn.disabled = false;
+                  btn.textContent = 'Save Changes';
+                });
+              };
+
               window.showUnlinkCompanyProperty = function(propertyId, address, currentContactId) {
                 document.getElementById('unlinkCompPropertyId').value = propertyId;
                 document.getElementById('unlinkCompCurrentContactId').value = currentContactId;

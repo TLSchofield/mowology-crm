@@ -279,6 +279,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
+    if ($action === 'client_notes') {
+        // Edit the notes the customer reads on their quote page, in place.
+        if (!function_exists('userHasPermission') || !userHasPermission('billing.edit')) {
+            $message = 'You do not have permission to edit quotes.';
+            $messageType = 'error';
+        } else {
+            $res = $svc->updateClientNotes($quoteId, $_POST['notes_customer'] ?? '', (int)$user['id']);
+            if ($res['ok']) {
+                header("Location: view.php?id={$quoteId}&notes_saved=1#clientNotesCard");
+                exit;
+            }
+            $message = $res['message'];
+            $messageType = 'error';
+            $quote['notes_customer'] = (string)($_POST['notes_customer'] ?? '');
+            $clientNotesOpen = true;
+        }
+    }
+
     if ($action === 'building_manager') {
         // Yui asked "Is X the property manager for this building?" — the owner's Yes / No.
         if (!empty($quote['property_id']) && function_exists('userHasAnyPermission') && userHasAnyPermission(['clients.edit'])) {
@@ -474,6 +492,16 @@ if (isset($_GET['saved'])) {
     $message = 'Quote saved successfully!';
     $messageType = 'success';
 }
+if (isset($_GET['quote_edited'])) {
+    $message = 'Quote updated. Totals recalculated.'
+        . (in_array((string)$quote['status'], ['sent', 'viewed'], true) ? ' It was already sent, so resend it for the client to see the changes.' : '');
+    $messageType = 'success';
+}
+if (isset($_GET['notes_saved'])) {
+    $message = 'Client notes saved.'
+        . (in_array((string)$quote['status'], ['sent', 'viewed'], true) ? ' It was already sent, so resend it for the client to see the change.' : '');
+    $messageType = 'success';
+}
 if (isset($_GET['pdf_generated'])) {
     $message = 'PDF generated successfully.';
     $messageType = 'success';
@@ -579,6 +607,16 @@ $activePage = 'quotes';
               $canFollowUp = $qOpen && $daysSent >= 2;
               $canEditStatus = !function_exists('userHasPermission') || userHasPermission('billing.edit');
               $lostLabel   = QuoteService::LOST_REASONS[(string)($quote['lost_reason'] ?? '')] ?? '';
+              // Edit opens the quote workflow screen on this quote while it is open and the user may change it.
+              // A quote made another way has no request behind it yet; the screen links one on first use.
+              // An answered quote (accepted, declined, contract) keeps the older create screen in the More menu.
+              $reqSt = $db->prepare("SELECT id FROM quote_requests WHERE quote_id = ? ORDER BY id DESC LIMIT 1");
+              $reqSt->execute([$quoteId]);
+              $editRequestId = (int)$reqSt->fetchColumn();
+              $canEditServices = QuoteService::canEditLines($qStatus, !empty($quote['is_contract'])) && $canEditStatus;
+              $editUrl = $canEditServices
+                  ? '../quote-workflow.php?' . ($editRequestId ? 'request_id=' . $editRequestId . '&' : '') . 'edit_quote=' . $quoteId
+                  : 'create.php?id=' . $quoteId;
               // One primary action by where the quote is; everything else sits in More.
               $primary = $qStatus === 'draft' ? 'send' : ($canFollowUp ? 'followup' : ($qOpen ? 'resend' : ($qStatus === 'declined' && $canEditStatus ? 'reopen' : ($qStatus === 'expired' ? 'resend' : ($qStatus === 'accepted' ? 'accepted' : 'none')))));
               $postBtn = static function (string $action, string $label, string $icon, string $cls, string $csrf, string $confirm = '') {
@@ -639,7 +677,7 @@ $activePage = 'quotes';
                   <div class="dropdown mw-qv-more">
                       <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">More</button>
                       <div class="dropdown-menu dropdown-menu-right">
-                          <a class="dropdown-item" href="create.php?id=<?php echo $quoteId; ?>">Edit</a>
+                          <a class="dropdown-item" href="<?php echo htmlspecialchars($editUrl); ?>">Edit</a>
                           <button type="button" class="dropdown-item" onclick="openPreviewDrawer()" title="See the quote the way the client sees it">Preview as Client</button>
                           <a class="dropdown-item" href="../documents/generate_pdf.php?type=quote&amp;id=<?php echo $quoteId; ?>&amp;action=download">Download PDF</a>
                           <form method="POST" action="../documents/generate_pdf.php?type=quote&amp;id=<?php echo $quoteId; ?>&amp;action=generate">
@@ -667,11 +705,19 @@ $activePage = 'quotes';
               </div>
           </div>
 
+          <?php if (isset($_GET['existing_draft'])): ?>
+              <div class="alert alert-info mw-existing-draft" role="status">
+                  This property already has this draft quote, so I opened it instead of starting another.
+                  Use Edit to change it.
+                  <a class="mw-existing-draft-new" href="../quote-workflow.php?contact_id=<?php echo (int)($_GET['contact_id'] ?? 0); ?>&amp;property_id=<?php echo (int)($_GET['property_id'] ?? 0); ?>&amp;new=1">Start another quote for this property</a>
+              </div>
+          <?php endif; ?>
+
           <div class="mw-content-grid">
               <div>
                   <?php // Otto sits to the left of the customer card when the property is missing a pin, border or measurement
                   $ottoPropertyId = (int)($quote['property_id'] ?? 0);
-                  $ottoOnlyGaps = true;   // on a quote Otto shows up only when the property still lacks a pin, border or measurement
+                  $ottoOnlyGaps = false;  // the property map always shows on a quote (Tim, 2026-12-03); gap rows still appear when something is missing
                   ob_start();
                   if (is_file(dirname(__DIR__) . '/includes/otto-property-card.php')) include dirname(__DIR__) . '/includes/otto-property-card.php';
                   $ottoHtml = trim((string)ob_get_clean()); ?>
@@ -876,6 +922,9 @@ $activePage = 'quotes';
                               <span class="text-muted mw-drag-hint">
                                   <i data-feather="move" style="width: 12px; height: 12px; vertical-align: middle;"></i> Drag to reorder
                               </span>
+                              <?php if ($canEditServices): ?>
+                              <a href="<?php echo htmlspecialchars($editUrl); ?>" class="btn btn-sm btn-outline-secondary mw-services-edit-btn" title="Change the services, prices, terms and notes on the quote screen">Edit</a>
+                              <?php endif; ?>
                           </div>
                       </div>
                       <div class="card-body" style="padding: 0;">
@@ -1237,6 +1286,66 @@ $activePage = 'quotes';
                           <?php endif; ?>
                       </div>
                   </div>
+                  <?php endif; ?>
+
+                  <!-- Client Notes (shown to the customer on their quote page) -->
+                  <?php
+                  $clientNotesOpen = !empty($clientNotesOpen);
+                  $clientNotesCanEdit = QuoteService::canEditLines((string)$quote['status'], !empty($quote['is_contract']))
+                      && function_exists('userHasPermission') && userHasPermission('billing.edit');
+                  ?>
+                  <?php if (!empty($quote['notes_customer']) || $clientNotesCanEdit): ?>
+                      <div class="card" id="clientNotesCard">
+                          <div class="card-header d-flex justify-content-between align-items-center">
+                              <h5 class="card-title mb-0">Client Notes</h5>
+                              <?php if ($clientNotesCanEdit): ?>
+                                  <button type="button" class="btn btn-sm btn-outline-secondary mw-client-notes-edit" aria-expanded="<?php echo $clientNotesOpen ? 'true' : 'false'; ?>" aria-controls="clientNotesForm"<?php echo $clientNotesOpen ? ' hidden' : ''; ?>>
+                                      <i data-feather="edit-2" style="width: 14px; height: 14px;"></i> Edit
+                                  </button>
+                              <?php endif; ?>
+                          </div>
+                          <div class="card-body">
+                              <div id="clientNotesText"<?php echo $clientNotesOpen ? ' hidden' : ''; ?>>
+                                  <?php if (!empty($quote['notes_customer'])): ?>
+                                      <p class="mb-0 mw-note-content mw-client-notes-text"><?php echo htmlspecialchars($quote['notes_customer']); ?></p>
+                                  <?php else: ?>
+                                      <p class="mb-0 text-muted">No client notes yet. The customer sees these on their quote page.</p>
+                                  <?php endif; ?>
+                              </div>
+                              <?php if ($clientNotesCanEdit): ?>
+                              <form method="POST" id="clientNotesForm" class="mw-client-notes-form"<?php echo $clientNotesOpen ? '' : ' hidden'; ?>>
+                                  <input type="hidden" name="csrf_token" value="<?php echo $csrfToken; ?>">
+                                  <input type="hidden" name="action" value="client_notes">
+                                  <label class="mw-detail-label" for="clientNotesInput">Shown to the customer on their quote page</label>
+                                  <textarea id="clientNotesInput" name="notes_customer" class="form-control" rows="4" maxlength="5000"><?php echo htmlspecialchars((string)($quote['notes_customer'] ?? '')); ?></textarea>
+                                  <div class="mw-client-notes-actions">
+                                      <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                                      <button type="button" class="btn btn-sm btn-outline-secondary mw-client-notes-cancel">Cancel</button>
+                                  </div>
+                              </form>
+                              <?php endif; ?>
+                          </div>
+                      </div>
+                      <script>
+                      (function () {
+                          var card = document.getElementById('clientNotesCard');
+                          if (!card) return;
+                          var btn = card.querySelector('.mw-client-notes-edit');
+                          var form = document.getElementById('clientNotesForm');
+                          var text = document.getElementById('clientNotesText');
+                          if (!btn || !form) return;
+                          var original = form.elements['notes_customer'].value;
+                          function show(open) {
+                              form.hidden = !open; text.hidden = open; btn.hidden = open;
+                              btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                              if (open) { form.elements['notes_customer'].focus(); }
+                          }
+                          btn.addEventListener('click', function () { show(true); });
+                          card.querySelector('.mw-client-notes-cancel').addEventListener('click', function () {
+                              form.elements['notes_customer'].value = original; show(false);
+                          });
+                      })();
+                      </script>
                   <?php endif; ?>
 
                   <!-- Internal Notes -->

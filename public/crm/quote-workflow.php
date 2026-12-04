@@ -51,6 +51,17 @@ if (!$requestId && !empty($_GET['contact_id']) && !empty($_GET['property_id'])) 
         $existingStmt->execute([$directContactId, $directPropertyId]);
         $existing = $existingStmt->fetch(PDO::FETCH_ASSOC);
 
+        // A property that already has an unsent draft quote goes to that quote first (Tim, 2026-12-03:
+        // repeat clicks had made two quotes per property). "Start another quote" adds &new=1 to come back here.
+        if (!$existing && empty($_GET['new'])) {
+            require_once APP_ROOT . '/Modules/Quotes/Services/QuoteService.php';
+            $draftId = (new QuoteService($db))->openDraftForProperty($directPropertyId);
+            if ($draftId) {
+                header("Location: quotes/view.php?id={$draftId}&existing_draft=1&contact_id={$directContactId}&property_id={$directPropertyId}");
+                exit;
+            }
+        }
+
         if ($existing) {
             // Reuse existing open request
             $requestId = (int)$existing['id'];
@@ -72,9 +83,41 @@ if (!$requestId && !empty($_GET['contact_id']) && !empty($_GET['property_id'])) 
     }
 }
 
+require_once APP_ROOT . '/Modules/Quotes/Services/QuoteService.php';
+
+// Edit from a quote with no request behind it (made on the create screen or by phone): give it one, once,
+// then reopen on it. This screen is keyed on a request. A locked quote or a user who may not edit goes back to the quote.
+if (!$requestId && (int)($_GET['edit_quote'] ?? 0) > 0) {
+    $linkQuoteId = (int)$_GET['edit_quote'];
+    $linkedRequest = (function_exists('userHasPermission') && userHasPermission('billing.edit'))
+        ? (new QuoteService($db))->requestForQuote($linkQuoteId)
+        : null;
+    header('Location: ' . ($linkedRequest
+        ? "quote-workflow.php?request_id={$linkedRequest}&edit_quote={$linkQuoteId}"
+        : 'quotes/view.php?id=' . $linkQuoteId));
+    exit;
+}
+
 if (!$requestId) {
     header('Location: dashboard_appstack.php');
     exit;
+}
+
+// Edit mode: ?edit_quote=ID opens this same screen on an existing quote (the Edit button on the quote page).
+// The quote must be the one made from this request, still open (draft / sent / viewed, not a contract),
+// and the user must be allowed to change quotes; otherwise go back to the quote.
+$editQuoteId = (int)($_GET['edit_quote'] ?? $_POST['edit_quote_id'] ?? 0);
+$editQuote = null;
+if ($editQuoteId) {
+    $eqSt = $db->prepare("SELECT q.* FROM quotes q INNER JOIN quote_requests qr ON qr.quote_id = q.id WHERE q.id = ? AND qr.id = ?");
+    $eqSt->execute([$editQuoteId, $requestId]);
+    $editQuote = $eqSt->fetch(PDO::FETCH_ASSOC) ?: null;
+    if (!$editQuote
+        || !QuoteService::canEditLines((string)$editQuote['status'], !empty($editQuote['is_contract']))
+        || !function_exists('userHasPermission') || !userHasPermission('billing.edit')) {
+        header('Location: quotes/view.php?id=' . $editQuoteId);
+        exit;
+    }
 }
 
 // Handle POST actions before loading page data
@@ -106,8 +149,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         exit;
     }
 
-    // Save quote
-    if ($_POST['action'] === 'save_quote' || $_POST['action'] === 'save_send') {
+    // Save changes to an existing quote (edit mode): update it in place and go back to it.
+    if ($editQuote && $_POST['action'] === 'save_quote') {
+        if (!verifyCSRFToken($_POST['csrf_token'] ?? '')) {
+            $error = 'Invalid request. Please try again.';
+        } else {
+            $allowedServiceTypes = ['landscaping', 'lawn_care', 'snow_removal', 'garden_maintenance', 'seasonal_cleanup'];
+            $editRes = (new QuoteService($db))->updateOpenQuote($editQuoteId, [
+                'title'          => $_POST['title'] ?? '',
+                'service_type'   => in_array($_POST['service_type'] ?? '', $allowedServiceTypes) ? $_POST['service_type'] : 'landscaping',
+                'valid_until'    => $_POST['valid_until'] ?? null,
+                'terms'          => $_POST['terms'] ?? '',
+                'notes_customer' => $_POST['notes_customer'] ?? '',
+                'notes_internal' => $_POST['notes_internal'] ?? '',
+            ], json_decode($_POST['line_items'] ?? '[]', true) ?: [], (int)$user['id']);
+            if ($editRes['ok']) {
+                header("Location: quotes/view.php?id={$editQuoteId}&quote_edited=1");
+                exit;
+            }
+            $error = $editRes['message'];   // stay here with what was typed
+        }
+    }
+
+    // Save quote (new)
+    if (!$editQuote && ($_POST['action'] === 'save_quote' || $_POST['action'] === 'save_send')) {
         if (!verifyCSRFToken($_POST['csrf_token'] ?? '')) {
             $error = 'Invalid request. Please try again.';
         } else {
@@ -293,6 +358,21 @@ if ($request['property_id']) {
     } catch (Exception $e) { /* table may not exist yet */ }
 }
 
+// No border yet: say next to the Draw button why Otto did not draw one himself.
+$ottoBorderNote = '';
+if ($request['property_id'] && !$hasArrivalBorder) {
+    try {
+        require_once APP_ROOT . '/Modules/Operations/Services/OttoAutoPlaceService.php';
+        $swStmt = $db->prepare("SELECT setting_value FROM ops_settings WHERE setting_key = 'otto_auto_place'");
+        $swStmt->execute();
+        $ottoBorderNote = OttoAutoPlaceService::borderNote(
+            (new OttoAutoPlaceService($db))->status((int)$request['property_id']),
+            floatval($request['latitude'] ?? 0) != 0 && floatval($request['longitude'] ?? 0) != 0,
+            OttoAutoPlaceService::switchOn($swStmt->fetchColumn())
+        );
+    } catch (Throwable $e) { /* Otto's state must never break the quote page */ }
+}
+
 // Load products from catalog for "From Template" dropdown
 $products = [];
 try {
@@ -415,7 +495,56 @@ if ($request['latitude'] && $request['longitude']) {
     } catch (Exception $e) { /* ok */ }
 }
 
-$pageTitle = 'Quote Workflow - ' . htmlspecialchars($contactName);
+// Edit mode: what the form starts with: the saved quote, or what was just typed when a save failed.
+$editForm = null;
+$editLinesJs = [];
+$editLineIdMax = 0;
+if ($editQuote) {
+    $justPosted = ($_SERVER['REQUEST_METHOD'] === 'POST');
+    $editForm = [
+        'title'          => $justPosted ? (string)($_POST['title'] ?? '') : (string)$editQuote['title'],
+        'service_type'   => $justPosted ? (string)($_POST['service_type'] ?? '') : (string)$editQuote['service_type'],
+        'valid_until'    => $justPosted ? (string)($_POST['valid_until'] ?? '') : substr((string)$editQuote['valid_until'], 0, 10),
+        'terms'          => $justPosted ? (string)($_POST['terms'] ?? '') : (string)$editQuote['terms'],
+        'notes_customer' => $justPosted ? (string)($_POST['notes_customer'] ?? '') : (string)$editQuote['notes_customer'],
+        'notes_internal' => $justPosted ? (string)($_POST['notes_internal'] ?? '') : (string)$editQuote['notes_internal'],
+    ];
+    if ($justPosted) {
+        $editLinesJs = json_decode($_POST['line_items'] ?? '[]', true) ?: [];
+    } else {
+        $liSt = $db->prepare("SELECT * FROM quote_line_items WHERE quote_id = ? ORDER BY sort_order, id");
+        $liSt->execute([$editQuoteId]);
+        foreach ($liSt->fetchAll(PDO::FETCH_ASSOC) as $li) {
+            $editLineIdMax = max($editLineIdMax, (int)$li['id']);
+            $editLinesJs[] = [
+                'id'                    => (int)$li['id'],
+                'product_id'            => $li['product_id'] !== null ? (int)$li['product_id'] : null,
+                'pricing_rule_id'       => $li['pricing_rule_id'] !== null ? (int)$li['pricing_rule_id'] : null,
+                'measurement_group_key' => $li['measurement_group_key'],
+                'service_type'          => (string)$li['service_type'],
+                'description'           => (string)$li['description'],
+                'quantity'              => (float)$li['quantity'],
+                'unit_type'             => $li['unit_type'] ?: 'each',
+                'unit_price'            => (float)$li['unit_price'],
+                'line_total'            => (float)$li['line_total'],
+                'is_optional'           => !empty($li['is_optional']),
+                'units_used'            => $li['units_used'] !== null ? (float)$li['units_used'] : null,
+                'price_per_unit'        => $li['price_per_unit'] !== null ? (float)$li['price_per_unit'] : null,
+                'minimum_applied'       => (int)($li['minimum_applied'] ?? 0),
+                'included_units'        => $li['included_units'] !== null ? (float)$li['included_units'] : null,
+                'pricing_snapshot'      => $li['pricing_snapshot'],
+                'bundle_id'             => $li['bundle_id'] !== null ? (int)$li['bundle_id'] : null,
+                'is_upsell'             => (int)($li['is_upsell'] ?? 0),
+                'section_name'          => $li['section_name'] ?? null,
+                // What the client and the office set on this line; carried through the save.
+                'client_declined'       => (int)($li['client_declined'] ?? 0),
+                'client_locked'         => (int)($li['client_locked'] ?? 0),
+            ];
+        }
+    }
+}
+
+$pageTitle = ($editQuote ? 'Edit quote - ' : 'Quote Workflow - ') . htmlspecialchars($contactName);
 $activePage = 'quotes';
 $mdtVer    = @filemtime(__DIR__ . '/js/map-draw/map-draw-tool.js') ?: '1';
 $extraHead = '<script src="/crm/js/map-draw/map-draw-tool.js?v=' . $mdtVer . '"></script>'
@@ -427,10 +556,17 @@ $extraHead = '<script src="/crm/js/map-draw/map-draw-tool.js?v=' . $mdtVer . '">
                     <!-- Page Header -->
                     <div class="mw-workflow-header">
                         <div>
+                            <?php if ($editQuote): ?>
+                            <a href="quotes/view.php?id=<?php echo (int)$editQuoteId; ?>" class="text-muted" style="font-size: 0.85rem; text-decoration: none;">
+                                <i class="align-middle" data-feather="arrow-left" style="width:14px;height:14px;"></i> Back to quote <?php echo h($editQuote['quote_number']); ?>
+                            </a>
+                            <h3 class="mt-1">Edit quote — <?php echo h($contactName); ?></h3>
+                            <?php else: ?>
                             <a href="dashboard_appstack.php" class="text-muted" style="font-size: 0.85rem; text-decoration: none;">
                                 <i class="align-middle" data-feather="arrow-left" style="width:14px;height:14px;"></i> Dashboard
                             </a>
                             <h3 class="mt-1">Quote Workflow — <?php echo h($contactName); ?></h3>
+                            <?php endif; ?>
                             <span class="text-muted">Request #<?php echo $requestId; ?> | <?php echo h(timeAgo($request['created_at'])); ?></span>
                         </div>
                         <div class="mw-panel-toggle btn-group" role="group">
@@ -641,7 +777,7 @@ $extraHead = '<script src="/crm/js/map-draw/map-draw-tool.js?v=' . $mdtVer . '">
                             <!-- Quote Creation Form -->
                             <div class="card">
                                 <div class="card-header">
-                                    <h5 class="card-title mb-0">Create Quote</h5>
+                                    <h5 class="card-title mb-0"><?php echo $editQuote ? 'Edit Quote ' . h($editQuote['quote_number']) : 'Create Quote'; ?></h5>
                                 </div>
                                 <div class="card-body">
                                     <form method="POST" id="quoteForm">
@@ -649,25 +785,30 @@ $extraHead = '<script src="/crm/js/map-draw/map-draw-tool.js?v=' . $mdtVer . '">
                                         <input type="hidden" name="action" value="save_quote" id="quoteAction">
                                         <input type="hidden" name="property_id" value="<?php echo (int)$request['property_id']; ?>">
                                         <input type="hidden" name="line_items" id="lineItemsInput" value="[]">
+                                        <?php if ($editQuote): ?>
+                                        <input type="hidden" name="edit_quote_id" value="<?php echo (int)$editQuoteId; ?>">
+                                        <?php endif; ?>
 
                                         <div class="row mb-3">
                                             <div class="col-md-6">
                                                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Quote Title</label>
                                                 <input type="text" name="title" class="form-control" placeholder="e.g., Spring Lawn Care" value="<?php
-                                                    $titleParts = [];
-                                                    if ($servicesStr !== 'Not specified') $titleParts[] = $servicesStr;
-                                                    if (!empty($request['address'])) $titleParts[] = $request['address'];
-                                                    echo h(implode(' - ', $titleParts) ?: '');
+                                                    if ($editForm) {
+                                                        echo h($editForm['title']);
+                                                    } else {
+                                                        $titleParts = [];
+                                                        if ($servicesStr !== 'Not specified') $titleParts[] = $servicesStr;
+                                                        if (!empty($request['address'])) $titleParts[] = $request['address'];
+                                                        echo h(implode(' - ', $titleParts) ?: '');
+                                                    }
                                                 ?>">
                                             </div>
                                             <div class="col-md-3">
                                                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Service Type</label>
                                                 <select name="service_type" class="form-control">
-                                                    <option value="landscaping">Landscaping</option>
-                                                    <option value="lawn_care">Lawn Care</option>
-                                                    <option value="snow_removal">Snow Removal</option>
-                                                    <option value="garden_maintenance">Garden Maintenance</option>
-                                                    <option value="seasonal_cleanup">Seasonal Cleanup</option>
+                                                    <?php foreach (['landscaping' => 'Landscaping', 'lawn_care' => 'Lawn Care', 'snow_removal' => 'Snow Removal', 'garden_maintenance' => 'Garden Maintenance', 'seasonal_cleanup' => 'Seasonal Cleanup'] as $stVal => $stLabel): ?>
+                                                    <option value="<?php echo $stVal; ?>"<?php echo ($editForm && $editForm['service_type'] === $stVal) ? ' selected' : ''; ?>><?php echo $stLabel; ?></option>
+                                                    <?php endforeach; ?>
                                                 </select>
                                             </div>
                                             <div class="col-md-3">
@@ -677,7 +818,7 @@ $extraHead = '<script src="/crm/js/map-draw/map-draw-tool.js?v=' . $mdtVer . '">
                                                     <span class="mw-datepicker-date" data-mw-dp-label></span>
                                                     <svg class="mw-datepicker-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
                                                 </button>
-                                                <input type="date" id="valid_until" name="valid_until" class="form-control" hidden value="<?php echo date('Y-m-d', strtotime('+30 days')); ?>">
+                                                <input type="date" id="valid_until" name="valid_until" class="form-control" hidden value="<?php echo h($editForm ? $editForm['valid_until'] : date('Y-m-d', strtotime('+30 days'))); ?>">
                                             </div>
                                         </div>
 
@@ -706,7 +847,7 @@ $extraHead = '<script src="/crm/js/map-draw/map-draw-tool.js?v=' . $mdtVer . '">
 
                                         <!-- Line Items -->
                                         <h6 class="mb-2" style="font-weight: 600;">Services & Pricing</h6>
-                                        <div class="mw-line-items-header">
+                                        <div class="mw-line-items-header mw-wf-cols">
                                             <div>Service</div>
                                             <div>Description</div>
                                             <div>Qty</div>
@@ -765,28 +906,38 @@ $extraHead = '<script src="/crm/js/map-draw/map-draw-tool.js?v=' . $mdtVer . '">
                                         <div class="row mt-3">
                                             <div class="col-md-12 mb-2">
                                                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Terms & Conditions</label>
-                                                <textarea name="terms" class="form-control" rows="3">Payment due within 30 days of service completion.
+                                                <textarea name="terms" class="form-control" rows="3"><?php echo $editForm ? h($editForm['terms']) : 'Payment due within 30 days of service completion.
 GST (5%) is added to all prices.
-Work to be completed weather permitting.</textarea>
+Work to be completed weather permitting.'; ?></textarea>
                                             </div>
                                             <div class="col-md-6 mb-2">
                                                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Notes for Customer</label>
-                                                <textarea name="notes_customer" class="form-control" rows="2" placeholder="Visible to customer..."></textarea>
+                                                <textarea name="notes_customer" class="form-control" rows="2" placeholder="Visible to customer..."><?php echo $editForm ? h($editForm['notes_customer']) : ''; ?></textarea>
                                             </div>
                                             <div class="col-md-6 mb-2">
                                                 <label class="form-label" style="font-size: 0.8rem; font-weight: 600;">Internal Notes</label>
-                                                <textarea name="notes_internal" class="form-control" rows="2" placeholder="Not shown to customer..."></textarea>
+                                                <textarea name="notes_internal" class="form-control" rows="2" placeholder="Not shown to customer..."><?php echo $editForm ? h($editForm['notes_internal']) : ''; ?></textarea>
                                             </div>
                                         </div>
 
                                         <div class="d-flex mt-3" style="gap: 0.5rem;">
+                                            <?php if ($editQuote): ?>
+                                            <button type="submit" class="btn btn-primary" onclick="document.getElementById('quoteAction').value='save_quote';">
+                                                <i class="align-middle mr-1" data-feather="save" style="width:14px;height:14px;"></i> Save changes
+                                            </button>
+                                            <a href="quotes/view.php?id=<?php echo (int)$editQuoteId; ?>" class="btn btn-outline-secondary">Cancel</a>
+                                            <?php else: ?>
                                             <button type="submit" class="btn btn-primary" onclick="document.getElementById('quoteAction').value='save_quote';">
                                                 <i class="align-middle mr-1" data-feather="save" style="width:14px;height:14px;"></i> Save Draft
                                             </button>
                                             <button type="submit" class="btn btn-mowology" onclick="document.getElementById('quoteAction').value='save_send';">
                                                 <i class="align-middle mr-1" data-feather="send" style="width:14px;height:14px;"></i> Save & Send
                                             </button>
+                                            <?php endif; ?>
                                         </div>
+                                        <?php if ($editQuote && in_array((string)$editQuote['status'], ['sent', 'viewed'], true)): ?>
+                                        <p class="text-muted mb-0 mt-2" style="font-size: 0.8rem;">This quote was already sent. Resend it from the quote page so the client sees your changes.</p>
+                                        <?php endif; ?>
                                     </form>
                                 </div>
                             </div>
@@ -847,6 +998,11 @@ Work to be completed weather permitting.</textarea>
                                             <i class="align-middle" data-feather="navigation" style="width:14px;height:14px;"></i>
                                             <span id="wfBorderBtnLabel">Draw Arrival Border</span>
                                         </button>
+                                        <?php if ($ottoBorderNote !== ''): ?>
+                                        <p class="mb-0 mt-1" id="wfOttoBorderNote" style="font-size:0.78rem;">
+                                            <?php echo h($ottoBorderNote); ?>
+                                        </p>
+                                        <?php endif; ?>
                                         <p class="text-muted mb-0 mt-1" style="font-size:0.72rem;">
                                             One boundary around the whole property. Crew entering it auto-clocks in.
                                         </p>
@@ -949,8 +1105,9 @@ Work to be completed weather permitting.</textarea>
     }
 
     // ─── Line Items Management ──────────────────────────────
-    var lineItems = [];
-    var itemIdCounter = 0;
+    // Edit mode starts with the quote's saved lines (client ticks and locks ride along); a new quote starts empty.
+    var lineItems = <?php echo json_encode($editLinesJs, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    var itemIdCounter = <?php echo (int)$editLineIdMax; ?>;
 
     function formatCurrencyJS(amount) {
         return '$' + parseFloat(amount).toFixed(2);
@@ -959,7 +1116,8 @@ Work to be completed weather permitting.</textarea>
     function calculateTotals() {
         var subtotal = 0;
         lineItems.forEach(function(item) {
-            if (!item.is_optional) {
+            // Same rule as the server: optional lines and lines the client unticked are not in the total.
+            if (!item.is_optional && !item.client_declined) {
                 subtotal += parseFloat(item.line_total) || 0;
             }
         });
@@ -978,7 +1136,11 @@ Work to be completed weather permitting.</textarea>
 
         lineItems.forEach(function(item, index) {
             var row = document.createElement('div');
-            row.className = 'mw-line-item' + (item.fromMeasurement ? ' mw-from-measurement' : '');
+            row.className = 'mw-line-item mw-wf-cols' + (item.fromMeasurement ? ' mw-from-measurement' : '');
+            if (item.client_declined) {
+                row.style.opacity = '0.6';
+                row.title = 'The client unticked this line, so it is not in the total.';
+            }
             row.innerHTML =
                 '<input type="text" value="' + escapeHtml(item.service_type || '') + '" placeholder="Service" onchange="updateLineItem(' + index + ', \'service_type\', this.value)">' +
                 '<input type="text" value="' + escapeHtml(item.description || '') + '" placeholder="Description" onchange="updateLineItem(' + index + ', \'description\', this.value)">' +
@@ -1163,7 +1325,7 @@ Work to be completed weather permitting.</textarea>
             var coords = MapDrawTool.parsePolygonCoords(m.polygon_coords);
             var color = colorForArea(areaCounter);
             var overlay = coords.length
-                ? measureTool.renderShape(coords, { shapeType: m.measurement_shape || 'polygon', color: color })
+                ? measureTool.renderShape(coords, { shapeType: m.measurement_shape || 'polygon', color: color, clickable: false })
                 : null;
             savedAreas.push({
                 id: ++areaCounter,
@@ -1174,27 +1336,43 @@ Work to be completed weather permitting.</textarea>
                 coords: coords,
                 overlay: overlay,
                 color: color,
-                fromDb: true
+                fromDb: true,
+                dbId: Number(m.id) // property_measurements.id — lets ✕ / Clear All delete the saved row
             });
         });
         updateAreasList();
     }
 
+    // Arrival border + work zones on this property, kept so a redraw can remove the old border.
+    var wfZoneEntries = []; // {id, zone_type, overlay}
+    var wfZonesReady = Promise.resolve(); // resolves once the saved zones have loaded (a fast redraw waits for it)
+
     // Render existing arrival border + work zones for context (read-only here).
     function renderExistingZones() {
         if (!propertyId || !measureTool) return;
-        MapDrawTool.loadZones(GEOFENCE_API, propertyId).then(function (zones) {
+        wfZonesReady = MapDrawTool.loadZones(GEOFENCE_API, propertyId).then(function (zones) {
             zones.forEach(function (z) {
                 var isArrival = z.zone_type === 'arrival_border';
-                measureTool.renderShape(z.ring, {
+                var overlay = measureTool.renderShape(z.ring, {
                     shapeType: 'polygon',
                     color: isArrival ? '#FFD700' : '#2D8659',
                     strokeColor: isArrival ? '#FFD700' : '#2D8659',
                     fillOpacity: isArrival ? 0.06 : 0.12,
                     clickable: false // context only: let clicks inside the border reach the map so drawing works there
                 });
+                wfZoneEntries.push({ id: Number(z.id), zone_type: z.zone_type, overlay: overlay });
             });
         });
+    }
+
+    // POST JSON helper for the measurement / geofence endpoints.
+    function wfPost(url, body) {
+        return fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify(body)
+        }).then(function (r) { return r.json(); });
     }
 
     // ─── Drawing Tools (measurements) ───────────────────────
@@ -1226,7 +1404,7 @@ Work to be completed weather permitting.</textarea>
         var areaName = document.getElementById('areaName').value || ('Area ' + (areaCounter + 1));
         var areaType = document.getElementById('areaType').value;
         var color = colorForArea(areaCounter);
-        var adopted = measureTool.adoptCurrent({ color: color });
+        var adopted = measureTool.adoptCurrent({ color: color, clickable: false }); // later areas can be drawn over/inside this one
 
         savedAreas.push({
             id: ++areaCounter,
@@ -1278,9 +1456,19 @@ Work to be completed weather permitting.</textarea>
 
     function deleteArea(id) {
         var area = savedAreas.find(function(a) { return a.id === id; });
-        if (area && area.overlay && measureTool) measureTool.removeOverlay(area.overlay);
-        savedAreas = savedAreas.filter(function(a) { return a.id !== id; });
-        updateAreasList();
+        if (!area) return;
+        var drop = function () {
+            if (area.overlay && measureTool) measureTool.removeOverlay(area.overlay);
+            savedAreas = savedAreas.filter(function(a) { return a.id !== id; });
+            updateAreasList();
+        };
+        if (!area.dbId) { drop(); return; }
+        wfPost(MEAS_API + '?action=delete', { csrf_token: WF_CSRF, id: area.dbId })
+            .then(function (d) {
+                if (d && d.success) { drop(); }
+                else { showToast('Could not delete measurement: ' + ((d && d.error) || 'error')); }
+            })
+            .catch(function (err) { showToast('Error deleting measurement: ' + err.message); });
     }
 
     function zoomToArea(id) {
@@ -1288,14 +1476,36 @@ Work to be completed weather permitting.</textarea>
         if (area && area.overlay && measureTool) measureTool.zoomTo(area.overlay);
     }
 
+    // Deletes every measurement saved to this property, then clears the list.
+    // The arrival border and work zones are NOT touched here — redraw the border to replace it.
     function clearAllAreas() {
-        if (!confirm('Clear all measured areas?')) return;
-        savedAreas.forEach(function(area) {
-            if (area.overlay && measureTool) measureTool.removeOverlay(area.overlay);
+        if (!confirm('Delete all measurements for this property? Saved ones are removed permanently.')) return;
+        var areas = savedAreas.slice();
+        var remaining = [];
+        var failed = 0;
+        var chain = Promise.resolve();
+        areas.forEach(function (area) {
+            chain = chain.then(function () {
+                if (!area.dbId) { removeAreaOverlay(area); return; }
+                return wfPost(MEAS_API + '?action=delete', { csrf_token: WF_CSRF, id: area.dbId })
+                    .then(function (d) {
+                        if (d && d.success) { removeAreaOverlay(area); }
+                        else { failed++; remaining.push(area); }
+                    })
+                    .catch(function () { failed++; remaining.push(area); });
+            });
         });
-        savedAreas = [];
-        clearCurrentDrawing();
-        updateAreasList();
+        chain.then(function () {
+            savedAreas = remaining;
+            clearCurrentDrawing();
+            updateAreasList();
+            if (failed) showToast(failed + ' measurement(s) could not be deleted. Try again.');
+            else showToast('Measurements deleted.');
+        });
+    }
+
+    function removeAreaOverlay(area) {
+        if (area.overlay && measureTool) measureTool.removeOverlay(area.overlay);
     }
 
     // ─── Arrival Border (drawn inline via the same engine) ──
@@ -1311,7 +1521,8 @@ Work to be completed weather permitting.</textarea>
     function wfFinishArrivalBorder(m) {
         wfDrawIntent = 'measure';
         if (!m || !m.coords || m.coords.length < 3) { if (measureTool) measureTool.clearCurrent(); return; }
-        var adopted = measureTool.adoptCurrent({ color: '#FFD700', strokeColor: '#FFD700', fillOpacity: 0.08 });
+        // clickable:false — a border you have just drawn must not swallow the clicks for the areas drawn inside it.
+        var adopted = measureTool.adoptCurrent({ color: '#FFD700', strokeColor: '#FFD700', fillOpacity: 0.08, clickable: false });
         MapDrawTool.saveZone(GEOFENCE_API, {
             csrfToken: WF_CSRF,
             propertyId: propertyId,
@@ -1323,8 +1534,32 @@ Work to be completed weather permitting.</textarea>
                 wfHasArrivalBorder = true;
                 var alertEl = document.getElementById('borderAlert');
                 if (alertEl) alertEl.style.display = 'none';
+                var ottoNote = document.getElementById('wfOttoBorderNote');
+                if (ottoNote) ottoNote.style.display = 'none';
                 var lbl = document.getElementById('wfBorderBtnLabel');
                 if (lbl) lbl.textContent = 'Redraw Arrival Border';
+                var newId = Number(data.geofence_id);
+                // Replace: delete every older arrival border (database first, then the map shape).
+                // Waits for the saved zones to finish loading so a fast redraw cannot miss the old one.
+                wfZonesReady.then(function () {
+                    var olds = wfZoneEntries.filter(function (z) { return z.zone_type === 'arrival_border' && z.id !== newId; });
+                    if (adopted) wfZoneEntries.push({ id: newId, zone_type: 'arrival_border', overlay: adopted.overlay });
+                    olds.forEach(function (z) {
+                        var keepVisible = function (why) {
+                            showToast('Old arrival border could not be deleted: ' + why + ' It is still on the map.');
+                        };
+                        wfPost(GEOFENCE_API, { action: 'delete_zone', csrf_token: WF_CSRF, geofence_id: z.id })
+                            .then(function (d) {
+                                if (d && d.success) {
+                                    if (z.overlay) measureTool.removeOverlay(z.overlay);
+                                    wfZoneEntries = wfZoneEntries.filter(function (e) { return e !== z; });
+                                } else {
+                                    keepVisible((d && d.error) || 'error.');
+                                }
+                            })
+                            .catch(function (err) { keepVisible(err.message + '.'); });
+                    });
+                });
                 showToast('Arrival border saved.');
             } else {
                 if (adopted) measureTool.removeOverlay(adopted.overlay);

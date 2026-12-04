@@ -382,6 +382,512 @@ class QuoteService
     }
 
     // ══════════════════════════════════════════════════════════════════════════
+    // SINGLE SERVICE EDIT (quote view page, "Edit" on a line)
+    // ══════════════════════════════════════════════════════════════════════════
+
+    /**
+     * Can a service line be edited in place? Only while the quote is still open
+     * (draft, sent, viewed) and it is not a signed contract. Accepted, declined
+     * and expired quotes are the client's answer and stay as they were.
+     */
+    public static function canEditLines(string $status, bool $isContract): bool
+    {
+        return !$isContract && in_array($status, ['draft', 'sent', 'viewed'], true);
+    }
+
+    /**
+     * The newest unsent draft quote on a property, if any. "Quote & Measure" asks this first so a
+     * second click does not quietly start a second quote for the same property.
+     */
+    public function openDraftForProperty(int $propertyId): ?int
+    {
+        if ($propertyId <= 0) {
+            return null;
+        }
+        $st = $this->db->prepare("SELECT id FROM quotes WHERE property_id = ? AND status = 'draft' AND is_contract = 0 ORDER BY id DESC LIMIT 1");
+        $st->execute([$propertyId]);
+        $id = (int)$st->fetchColumn();
+        return $id > 0 ? $id : null;
+    }
+
+    /**
+     * Normalise the client notes text (what the customer reads on their quote page).
+     * Pure (no DB). Line endings are unified; blank text clears the notes.
+     *
+     * @return array{error:?string,value:?string}
+     */
+    public static function clientNotesValue($raw): array
+    {
+        $t = trim(str_replace(["\r\n", "\r"], "\n", (string)$raw));
+        if (mb_strlen($t) > 5000) {
+            return ['error' => 'Client notes are too long (5000 characters at most).', 'value' => null];
+        }
+        return ['error' => null, 'value' => $t];
+    }
+
+    /**
+     * Save the client notes on an open quote. The saved PDF is dropped so the next
+     * send or download carries the new text. Locks the quote row so a concurrent
+     * accept/decline cannot slip in between the status check and the save.
+     */
+    public function updateClientNotes(int $quoteId, $notes, int $userId = 0): array
+    {
+        $parsed = self::clientNotesValue($notes);
+        if ($parsed['error'] !== null) {
+            return ['ok' => false, 'message' => $parsed['error']];
+        }
+        $this->db->beginTransaction();
+        try {
+            $st = $this->db->prepare("SELECT status, is_contract FROM quotes WHERE id = ? FOR UPDATE");
+            $st->execute([$quoteId]);
+            $quote = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$quote) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'Quote not found.'];
+            }
+            if (!self::canEditLines((string)$quote['status'], !empty($quote['is_contract']))) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'This quote can no longer be edited.'];
+            }
+            $this->db->prepare("
+                UPDATE quotes SET notes_customer = ?, pdf_path = NULL, pdf_version = 0,
+                    pdf_generated_at = NULL, updated_at = NOW()
+                WHERE id = ?
+            ")->execute([$parsed['value'], $quoteId]);
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) { $this->db->rollBack(); }
+            throw $e;
+        }
+        if (function_exists('logActivityExtended')) {
+            try {
+                logActivityExtended($userId, 'quote_client_notes_edited', 'Client notes edited on quote #' . $quoteId, null, null, $quoteId);
+            } catch (\Throwable $e) { /* logging must never fail the save */ }
+        }
+        return ['ok' => true, 'message' => 'Client notes saved.'];
+    }
+
+    /**
+     * Validate and normalise the fields of one edited service line.
+     * Pure (no DB) so the rules can be unit-tested.
+     *
+     * @return array{error: ?string, fields: ?array} fields = service_type, description, quantity, unit_price, line_total
+     */
+    public static function lineEditFields(array $in): array
+    {
+        $service = trim((string)($in['service_type'] ?? ''));
+        $desc    = trim((string)($in['description'] ?? ''));
+        $qtyRaw  = trim((string)($in['quantity'] ?? ''));
+        $priceRaw = trim((string)($in['unit_price'] ?? ''));
+
+        if ($service === '') {
+            return ['error' => 'Give the service a name.', 'fields' => null];
+        }
+        if (mb_strlen($service) > 255) {
+            return ['error' => 'The service name is too long (255 characters at most).', 'fields' => null];
+        }
+        if (mb_strlen($desc) > 5000) {
+            return ['error' => 'The description is too long.', 'fields' => null];
+        }
+        if (!is_numeric($qtyRaw) || (float)$qtyRaw <= 0 || (float)$qtyRaw > 1000000) {
+            return ['error' => 'Quantity must be a number above zero.', 'fields' => null];
+        }
+        if (!is_numeric($priceRaw) || (float)$priceRaw < 0 || (float)$priceRaw > 10000000) {
+            return ['error' => 'Unit price must be zero or more.', 'fields' => null];
+        }
+
+        $qty   = round((float)$qtyRaw, 2);
+        $price = round((float)$priceRaw, 2);
+        if ($qty <= 0) {
+            return ['error' => 'Quantity must be at least 0.01.', 'fields' => null];
+        }
+
+        return [
+            'error'  => null,
+            'fields' => [
+                'service_type' => $service,
+                'description'  => $desc,
+                'quantity'     => $qty,
+                'unit_price'   => $price,
+                'line_total'   => round($qty * $price, 2),
+            ],
+        ];
+    }
+
+    /**
+     * Save one edited service line and recalculate the quote's totals.
+     * Replaces only that row, so the client's line ticks, sort order and
+     * sections are untouched. Clears the stored PDF so it is regenerated.
+     *
+     * @return array{ok: bool, message: string}
+     */
+    public function updateLineItem(int $quoteId, int $lineId, array $input, int $userId = 0): array
+    {
+        $parsed = self::lineEditFields($input);
+        if ($parsed['error'] !== null) {
+            return ['ok' => false, 'message' => $parsed['error']];
+        }
+        $f = $parsed['fields'];
+
+        $this->db->beginTransaction();
+        try {
+            // Lock the quote row, then check its status inside the transaction so a
+            // concurrent accept / decline cannot slip in between the check and the save.
+            $st = $this->db->prepare("SELECT status, is_contract, tax_rate FROM quotes WHERE id = ? FOR UPDATE");
+            $st->execute([$quoteId]);
+            $quote = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$quote) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'Quote not found.'];
+            }
+            if (!self::canEditLines((string)$quote['status'], !empty($quote['is_contract']))) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'This quote can no longer be changed. Its services are locked.'];
+            }
+
+            $own = $this->db->prepare("SELECT id FROM quote_line_items WHERE id = ? AND quote_id = ?");
+            $own->execute([$lineId, $quoteId]);
+            if (!$own->fetchColumn()) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'That service is not on this quote.'];
+            }
+
+            $this->db->prepare("
+                UPDATE quote_line_items SET
+                    service_type = ?, description = ?, quantity = ?, unit_price = ?, line_total = ?
+                WHERE id = ? AND quote_id = ?
+            ")->execute([$f['service_type'], $f['description'], $f['quantity'], $f['unit_price'], $f['line_total'], $lineId, $quoteId]);
+
+            $this->refreshTotals($quoteId, $quote);
+
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+
+        if (function_exists('logActivityExtended')) {
+            try {
+                logActivityExtended(
+                    $userId,
+                    'quote_line_edited',
+                    'Edited service "' . $f['service_type'] . '" (qty ' . $f['quantity'] . ' × $' . number_format($f['unit_price'], 2) . ')',
+                    null, null, $quoteId
+                );
+            } catch (\Throwable $e) {
+                error_log('quote_line_edited log failed: ' . $e->getMessage());
+            }
+        }
+
+        return ['ok' => true, 'message' => 'Service saved.'];
+    }
+
+    /**
+     * Recalculate a quote's totals from its saved lines and clear the stored PDF so it is regenerated.
+     * Call inside the caller's transaction. Reads every column: the totals helper skips optional and
+     * client-declined lines, and keeps the tax rate this quote was already priced at (only a quote
+     * with none stored falls back to the default).
+     *
+     * @param array $quote the quotes row (needs tax_rate)
+     */
+    private function refreshTotals(int $quoteId, array $quote): void
+    {
+        $sumSt = $this->db->prepare("SELECT * FROM quote_line_items WHERE quote_id = ?");
+        $sumSt->execute([$quoteId]);
+        $lines = $sumSt->fetchAll(PDO::FETCH_ASSOC);
+        $keepRate = (isset($quote['tax_rate']) && $quote['tax_rate'] !== '') ? (float)$quote['tax_rate'] : null;
+        $totals = $this->calculateTotals($lines, $keepRate);
+
+        $this->db->prepare("
+            UPDATE quotes SET
+                amount = ?, subtotal = ?, tax_rate = ?, tax_amount = ?,
+                pdf_path = NULL, pdf_version = 0, pdf_generated_at = NULL,
+                updated_at = NOW()
+            WHERE id = ?
+        ")->execute([$totals['total'], $totals['subtotal'], $totals['tax_rate'], $totals['tax_amount'], $quoteId]);
+    }
+
+    /**
+     * The quote_requests row that links a quote made another way (the create screen, a phone quote) to
+     * the quote workflow screen, which is keyed on a request. Pure (no DB). The request is created as
+     * already "quoted" with its own source, so it never shows up as a new lead.
+     *
+     * @param array    $quote         the quotes row (id, property_id, contact_id, company_id, created_at)
+     * @param int|null $siteContactId the property's site contact, used when the quote has no contact of its own
+     * @return array<string,mixed> column => value
+     */
+    public static function requestRowForQuote(array $quote, ?int $siteContactId): array
+    {
+        $contactId = !empty($quote['contact_id']) ? (int)$quote['contact_id'] : ($siteContactId ?: null);
+        return [
+            'contact_id'          => $contactId,
+            'property_id'         => !empty($quote['property_id']) ? (int)$quote['property_id'] : null,
+            'company_id'          => !empty($quote['company_id']) ? (int)$quote['company_id'] : null,
+            'service_types'       => '',
+            'urgency'             => 'inquiring',
+            'project_description' => '',
+            'status'              => 'quoted',
+            'quote_id'            => (int)$quote['id'],
+            'source'              => 'crm-edit',
+            'converted_at'        => $quote['created_at'] ?? null,
+        ];
+    }
+
+    /**
+     * The request behind a quote, for opening the quote workflow screen on it. A quote with none
+     * (made another way) gets one, once; a quote that can no longer be edited gets nothing.
+     *
+     * @return int|null the request id, or null when the quote is missing or locked
+     */
+    public function requestForQuote(int $quoteId): ?int
+    {
+        if ($quoteId <= 0) {
+            return null;
+        }
+        $this->db->beginTransaction();
+        try {
+            $st = $this->db->prepare("SELECT id, status, is_contract, property_id, contact_id, company_id, created_at FROM quotes WHERE id = ? FOR UPDATE");
+            $st->execute([$quoteId]);
+            $quote = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$quote || !self::canEditLines((string)$quote['status'], !empty($quote['is_contract']))) {
+                $this->db->rollBack();
+                return null;
+            }
+
+            $ex = $this->db->prepare("SELECT id FROM quote_requests WHERE quote_id = ? ORDER BY id DESC LIMIT 1");
+            $ex->execute([$quoteId]);
+            $existing = (int)$ex->fetchColumn();
+            if ($existing > 0) {
+                $this->db->rollBack();   // nothing to write
+                return $existing;
+            }
+
+            $site = $this->db->prepare("SELECT site_contact_id FROM properties WHERE id = ?");
+            $site->execute([(int)$quote['property_id']]);
+            $row = self::requestRowForQuote($quote, ($sc = $site->fetchColumn()) ? (int)$sc : null);
+
+            $cols = array_keys($row);
+            $this->db->prepare(
+                "INSERT INTO quote_requests (" . implode(', ', $cols) . ") VALUES (" . implode(', ', array_fill(0, count($cols), '?')) . ")"
+            )->execute(array_values($row));
+            $newId = (int)$this->db->lastInsertId();
+            $this->db->commit();
+            return $newId;
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /** A posted line id must be a plain whole number ("12abc" is not 12). */
+    private static function validLineId($v): bool
+    {
+        return is_int($v) || (is_string($v) && ctype_digit($v));
+    }
+
+    /**
+     * Check the lines posted by the quote editor before anything is saved. Pure (no DB).
+     * Unlike lineEditFields this does not recompute line_total: lines priced by a rule
+     * (minimums, included units) legitimately differ from quantity x unit price.
+     *
+     * @return string|null an error message, or null when the lines are fine
+     */
+    public static function checkLines(array $lines): ?string
+    {
+        if (!$lines) {
+            return 'Please add at least one service.';
+        }
+        $seenIds = [];
+        foreach (array_values($lines) as $i => $line) {
+            $n = $i + 1;
+            if (!is_array($line)) {
+                return "Service $n is not valid. Reload the page and try again.";
+            }
+            // A line id says which saved line this is. It must be a plain whole number and appear once.
+            if (isset($line['id']) && $line['id'] !== '' && $line['id'] !== 0 && $line['id'] !== '0') {
+                if (!self::validLineId($line['id'])) {
+                    return "Service $n is not valid. Reload the page and try again.";
+                }
+                if (isset($seenIds[(int)$line['id']])) {
+                    return 'A service appears twice. Reload the page and try again.';
+                }
+                $seenIds[(int)$line['id']] = true;
+            }
+            $name = trim((string)($line['service_type'] ?? ''));
+            if ($name === '') {
+                return "Give service $n a name.";
+            }
+            if (mb_strlen($name) > 255) {
+                return "The name of service $n is too long (255 characters at most).";
+            }
+            if (mb_strlen((string)($line['description'] ?? '')) > 5000) {
+                return "The description of \"$name\" is too long.";
+            }
+            foreach (['quantity' => 'Quantity', 'unit_price' => 'Price', 'line_total' => 'Total'] as $key => $label) {
+                if (!isset($line[$key]) || !is_numeric($line[$key])) {
+                    return "$label for \"$name\" must be a number.";
+                }
+            }
+            if ((float)$line['quantity'] <= 0) {
+                return "Quantity for \"$name\" must be above zero.";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Save the quote editor (the quote workflow screen in edit mode) onto an existing open quote:
+     * title, service type, valid-until, terms, notes and the full list of lines. Lines are matched by
+     * id and updated in place (see syncLines), so their ids and the client's ticks and the office's
+     * locks are never touched. The property, recipient and status stay as they were.
+     * Checks the status inside the transaction so a client accepting at the same moment cannot be overwritten.
+     *
+     * @param array $fields title, service_type, valid_until, terms, notes_customer, notes_internal
+     * @return array{ok: bool, message: string}
+     */
+    public function updateOpenQuote(int $quoteId, array $fields, array $lineItems, int $userId = 0): array
+    {
+        $lineItems = array_values($lineItems);
+        $problem = self::checkLines($lineItems);
+        if ($problem !== null) {
+            return ['ok' => false, 'message' => $problem];
+        }
+
+        $this->db->beginTransaction();
+        try {
+            $st = $this->db->prepare("SELECT status, is_contract, tax_rate FROM quotes WHERE id = ? FOR UPDATE");
+            $st->execute([$quoteId]);
+            $quote = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$quote) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'Quote not found.'];
+            }
+            if (!self::canEditLines((string)$quote['status'], !empty($quote['is_contract']))) {
+                $this->db->rollBack();
+                return ['ok' => false, 'message' => 'This quote can no longer be changed. Its services are locked.'];
+            }
+
+            $this->db->prepare("
+                UPDATE quotes SET
+                    title = ?, service_type = ?, valid_until = ?, terms = ?,
+                    notes_customer = ?, notes_internal = ?, updated_at = NOW()
+                WHERE id = ?
+            ")->execute([
+                trim((string)($fields['title'] ?? '')),
+                $fields['service_type'] ?? 'landscaping',
+                !empty($fields['valid_until']) ? $fields['valid_until'] : null,
+                trim((string)($fields['terms'] ?? '')),
+                trim((string)($fields['notes_customer'] ?? '')),
+                trim((string)($fields['notes_internal'] ?? '')),
+                $quoteId,
+            ]);
+
+            $this->syncLines($quoteId, $lineItems);
+            $this->refreshTotals($quoteId, $quote);
+
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+
+        if (function_exists('logActivityExtended')) {
+            try {
+                logActivityExtended($userId, 'quote_edited', 'Edited the quote (' . count($lineItems) . ' service' . (count($lineItems) === 1 ? '' : 's') . ')', null, null, $quoteId);
+            } catch (\Throwable $e) {
+                error_log('quote_edited log failed: ' . $e->getMessage());
+            }
+        }
+
+        return ['ok' => true, 'message' => 'Quote updated.'];
+    }
+
+    /**
+     * The values stored for one quote line, in column order (without client_locked / client_declined:
+     * those belong to the client and the office and are never taken from a posted form). Pure.
+     *
+     * @return array<int,mixed> product_id, pricing_rule_id, measurement_group_key, service_type, description,
+     *         quantity, unit_type, unit_price, line_total, sort_order, is_optional, units_used, price_per_unit,
+     *         minimum_applied, included_units, pricing_snapshot, bundle_id, is_upsell, section_name
+     */
+    public static function lineRowValues(array $item, int $sortOrder): array
+    {
+        $section = isset($item['section_name']) && trim((string)$item['section_name']) !== '' ? trim((string)$item['section_name']) : null;
+        return [
+            !empty($item['product_id'])       ? (int)$item['product_id']      : null,
+            !empty($item['pricing_rule_id'])  ? (int)$item['pricing_rule_id'] : null,
+            $item['measurement_group_key']    ?? null,
+            trim((string)($item['service_type'] ?? 'Service')),
+            (string)($item['description']     ?? ''),
+            (float)($item['quantity']         ?? 1),
+            $item['unit_type']                ?? 'each',
+            (float)($item['unit_price']       ?? 0),
+            (float)($item['line_total']       ?? 0),
+            $sortOrder,
+            (int)($item['is_optional']        ?? 0),
+            isset($item['units_used'])        ? (float)$item['units_used']     : null,
+            isset($item['price_per_unit'])    ? (float)$item['price_per_unit'] : null,
+            (int)($item['minimum_applied']    ?? 0),
+            isset($item['included_units'])    ? (float)$item['included_units'] : null,
+            $item['pricing_snapshot']         ?? null,
+            !empty($item['bundle_id'])        ? (int)$item['bundle_id']        : null,
+            (int)($item['is_upsell']          ?? 0),
+            $section,
+        ];
+    }
+
+    /**
+     * Make the quote's lines match the edited list, keeping the rows that still exist.
+     * A posted line whose id belongs to this quote is UPDATED in place (so its id, and what the client and
+     * the office set on it, stay); any other line is INSERTED as new; a stored line that was not posted is
+     * DELETED. A posted id that repeats is inserted as a new line the second time. Call inside a transaction.
+     */
+    private function syncLines(int $quoteId, array $lineItems): void
+    {
+        $st = $this->db->prepare("SELECT id FROM quote_line_items WHERE quote_id = ?");
+        $st->execute([$quoteId]);
+        $stored = array_fill_keys(array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN)), true);
+
+        $cols = "product_id = ?, pricing_rule_id = ?, measurement_group_key = ?, service_type = ?, description = ?,
+                 quantity = ?, unit_type = ?, unit_price = ?, line_total = ?, sort_order = ?, is_optional = ?,
+                 units_used = ?, price_per_unit = ?, minimum_applied = ?, included_units = ?,
+                 pricing_snapshot = ?, bundle_id = ?, is_upsell = ?, section_name = ?";
+        $update = $this->db->prepare("UPDATE quote_line_items SET $cols WHERE id = ? AND quote_id = ?");
+        $insert = $this->db->prepare("
+            INSERT INTO quote_line_items (
+                product_id, pricing_rule_id, measurement_group_key, service_type, description,
+                quantity, unit_type, unit_price, line_total, sort_order, is_optional,
+                units_used, price_per_unit, minimum_applied, included_units,
+                pricing_snapshot, bundle_id, is_upsell, section_name, quote_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ");
+
+        $kept = [];
+        foreach ($lineItems as $i => $item) {
+            $values = self::lineRowValues($item, (int)$i);
+            $id = (isset($item['id']) && self::validLineId($item['id'])) ? (int)$item['id'] : 0;
+            if ($id > 0 && isset($stored[$id]) && !isset($kept[$id])) {
+                $update->execute(array_merge($values, [$id, $quoteId]));
+                $kept[$id] = true;
+            } else {
+                $insert->execute(array_merge($values, [$quoteId]));
+            }
+        }
+
+        $gone = array_diff(array_keys($stored), array_keys($kept));
+        if ($gone) {
+            $this->db->prepare("DELETE FROM quote_line_items WHERE quote_id = ? AND id IN (" . implode(',', array_fill(0, count($gone), '?')) . ")")
+                ->execute(array_merge([$quoteId], array_values($gone)));
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
     // ACCESS TOKEN MANAGEMENT
     // ══════════════════════════════════════════════════════════════════════════
 

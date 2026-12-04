@@ -387,6 +387,20 @@ class PdfGenerator
         }
     }
 
+    /**
+     * The cover page for a client's quotes, as PDF bytes (nothing is stored: the owner edits the text in
+     * the CRM and downloads it). See QuoteCoverService.
+     *
+     * @param array{client:string,date:string,intro:string,closing:string,sections:array} $cover
+     */
+    public function coverPdfBytes(array $cover): string
+    {
+        $html = $this->renderTemplate('quote-cover.php', ['cover' => $cover, 'projectRoot' => $this->projectRoot]);
+        $mpdf = $this->createMpdf();
+        $mpdf->WriteHTML($html);
+        return $mpdf->Output('', \Mpdf\Output\Destination::STRING_RETURN);
+    }
+
     /** Load Mowology's own business settings for document headers/footers. */
     private function loadBusinessSettings(): array
     {

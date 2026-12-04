@@ -414,11 +414,31 @@ foreach (($retryOnly ? [] : $contracts) as $ctr) {   // retry-only creates nothi
         $lineDesc = trim($ctr['title'] ?? '') ?: 'Monthly landscaping service';
         $lineDesc .= " — {$monthLabel}";
 
-        $db->prepare("
-            INSERT INTO invoice_line_items
-                (invoice_id, description, quantity, unit_price, line_total)
-            VALUES (?, ?, 1, ?, ?)
-        ")->execute([$invoiceId, $lineDesc, $subtotal, $subtotal]);
+        // One contract over several properties: one line per property, adding to the subtotal exactly
+        // (ContractBundleService::invoiceLines). Anything else keeps the single line.
+        require_once APP_ROOT . '/Modules/Contracts/Services/ContractBundleService.php';
+        $itemised = (new ContractBundleService($db))->invoiceLines(
+            $contractId,
+            trim($ctr['title'] ?? '') ?: 'Monthly landscaping service',
+            $monthLabel,
+            $subtotal
+        );
+        if ($itemised) {
+            $lineIns = $db->prepare("
+                INSERT INTO invoice_line_items
+                    (invoice_id, description, quantity, unit_price, line_total)
+                VALUES (?, ?, 1, ?, ?)
+            ");
+            foreach ($itemised as $il) {
+                $lineIns->execute([$invoiceId, $il['description'], $il['amount'], $il['amount']]);
+            }
+        } else {
+            $db->prepare("
+                INSERT INTO invoice_line_items
+                    (invoice_id, description, quantity, unit_price, line_total)
+                VALUES (?, ?, 1, ?, ?)
+            ")->execute([$invoiceId, $lineDesc, $subtotal, $subtotal]);
+        }
 
         // ── 3e. Invoice contact — use the resolved billing email/contact so the
         //       view.php recipients table shows where it actually went.
