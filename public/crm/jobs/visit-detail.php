@@ -245,8 +245,6 @@ $activePage = 'jobs';
   <!-- ── LEFT COLUMN: Timeline + GPS + Photos ── -->
   <div class="col-lg-8">
 
-    <?php if ($isAdmin) include dirname(__DIR__) . '/includes/subcontract-panel.php'; ?>
-
     <!-- ── Timeline Card ──────────────────────────────────────────────── -->
     <div class="card mw-card mb-4">
       <div class="card-header"><h5 class="card-title mb-0"><i data-feather="clock" class="mr-2"></i>Visit Timeline</h5></div>
@@ -674,6 +672,9 @@ $activePage = 'jobs';
       </div>
     </div>
     <?php endif; ?>
+
+    <?php /* Subcontract sits last: "Open full visit" should land on the visit itself, not on an offer to hand it off. */ ?>
+    <?php if ($isAdmin) include dirname(__DIR__) . '/includes/subcontract-panel.php'; ?>
 
   </div><!-- /col-8 -->
 
