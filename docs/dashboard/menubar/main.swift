@@ -22,7 +22,9 @@ final class App: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         startServerIfNeeded()
-        item.button?.title = "Ittai"
+        item.button?.image = NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: "Ittai dashboard")
+        item.button?.imagePosition = .imageLeft
+        item.button?.title = ""
         item.button?.target = self
         item.button?.action = #selector(click(_:))
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -33,6 +35,14 @@ final class App: NSObject, NSApplicationDelegate {
         web.load(URLRequest(url: base))
         timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.poll() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.poll() }
+        // Show the window once at launch so the icon is findable; if the icon is not on screen at all
+        // (a full menu bar hides it), open the page in the browser instead so it is never silently lost.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            if let b = self.item.button, let w = b.window, w.occlusionState.contains(.visible), w.frame.minX > 0 {
+                self.popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
+                NSApp.activate(ignoringOtherApps: true)
+            } else { NSWorkspace.shared.open(base) }
+        }
     }
 
     func serverUp() -> Bool {
@@ -57,11 +67,11 @@ final class App: NSObject, NSApplicationDelegate {
     // Count of client items waiting on Tim, from the same /api/status the page uses. Never leaves the machine.
     func poll() {
         URLSession.shared.dataTask(with: base.appendingPathComponent("api/status")) { d, _, _ in
-            var title = "Ittai !"
+            var title = " !"
             if let d = d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                let tim = j["tim"] as? [[String: Any]] {
                 let n = tim.filter { ($0["client"] as? Bool) == true }.count
-                title = n > 0 ? "Ittai \(n)" : "Ittai"
+                title = n > 0 ? " \(n)" : ""
             }
             DispatchQueue.main.async { self.item.button?.title = title }
         }.resume()
