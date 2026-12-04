@@ -7,6 +7,7 @@ require_once dirname(__DIR__) . '/../loginAuth/auth.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
 require_once dirname(__DIR__) . '/includes/timeclock-functions.php';
 require_once APP_ROOT . '/Modules/Team/Services/OvertimeCalculator.php';
+require_once APP_ROOT . '/Modules/Team/Services/TimeclockRules.php';
 require_once APP_ROOT . '/Core/Csv.php';   // csvPut(): formula-safe cells (audit #18)
 require_once APP_ROOT . '/Modules/Operations/Services/BreakService.php';
 
@@ -104,7 +105,7 @@ foreach ($employees as $emp) {
     $rate = (float)($emp['hourly_rate'] ?? 0);
     // Days of the first Sunday–Saturday week before the range (already paid): counted toward the 40 h only.
     $priorDays = [];
-    $wkStart = date('Y-m-d', strtotime('-' . (int)date('w', strtotime($rangeStart)) . ' days', strtotime($rangeStart)));
+    $wkStart = TimeclockRules::overtimeWeekStart($rangeStart);
     if ($wkStart < $rangeStart) {
         $dayStmt->execute([$emp['id'], $wkStart, date('Y-m-d', strtotime($rangeStart . ' -1 day'))]);
         foreach ($dayStmt->fetchAll(PDO::FETCH_ASSOC) as $d) $priorDays[$d['day']] = max(0, (int)$d['day_min']);

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Put Ittai on your phone</title>
+<style>
+  :root { --brand:#233A5E; --page:#F4F5F3; --surface:#FFFFFF; --text:#131D17; --meta:#48534C; --line:#D9DFDA; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--text); font:16px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:24px 16px 40px; }
+  .card { background:var(--surface); border-radius:8px; padding:24px; }
+  .mark { color:var(--brand); font-size:22px; font-weight:600; letter-spacing:.5px; margin:0 0 16px; }
+  h1 { font-size:22px; line-height:1.25; margin:0 0 8px; }
+  p { margin:0 0 14px; }
+  .meta { color:var(--meta); font-size:15px; }
+  ol { list-style:none; margin:20px 0 0; padding:0; }
+  li { display:flex; gap:14px; padding:14px 0; border-top:1px solid var(--line); }
+  .n { flex:0 0 24px; color:var(--brand); font-weight:600; }
+  .t { font-weight:600; }
+  .d { color:var(--meta); font-size:15px; margin-top:4px; }
+  .btn { display:inline-block; background:var(--brand); color:#fff; text-decoration:none; padding:14px 22px; border-radius:6px; font-size:17px; min-height:48px; }
+  .btn:focus-visible, a:focus-visible { outline:3px solid #6E8CC4; outline-offset:2px; }
+  .note { background:#EEF1EE; border-radius:6px; padding:12px 14px; margin:14px 0 0; font-size:15px; }
+  footer { margin-top:20px; color:var(--meta); font-size:13px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <p class="mark">Ittai</p>
+    <h1>Put Ittai on your phone</h1>
+    <p class="meta" id="lead">Six steps, about five minutes. Have Wi-Fi or signal.</p>
+
+    <p id="notAndroid" class="note" hidden>This page installs Ittai on an Android phone. Open this link on your Android phone to continue.</p>
+
+    <div id="main">
+      <p><a class="btn" id="get" href="#" hidden>Get Ittai</a></p>
+      <p class="meta" id="version" hidden></p>
+      <p class="note" id="feedFail" hidden>We couldn't find the file just now. Check your signal and reload this page, or call (778) 846-9273.</p>
+      <p class="meta" id="model" hidden></p>
+      <ol id="steps"></ol>
+    </div>
+
+    <p class="meta" style="margin-top:18px">If anything looks wrong, call (778) 846-9273.</p>
+    <footer>Ittai &middot; built in Vancouver</footer>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var ua = navigator.userAgent || '';
+  // Support can open the page with ?phone=samsung (or pixel, other) when a phone won't say what it is; that also counts as Android.
+  var forced = (/[?&]phone=(samsung|pixel|other)\b/.exec(location.search) || [])[1] || '';
+  var isAndroid = /Android/i.test(ua) || forced !== '';
+
+  // Steps are plain data, so each phone maker gets only the steps that matter to it.
+  var STEPS = {
+    open: {t: 'Tap Get Ittai and let the file download', d: 'It is about 60 MB, so Wi-Fi is best. Your browser may say the file might be harmful. That is normal for an app we send you directly. Tap Download anyway.'},
+    tap: {t: 'Tap the file when it finishes', d: 'Your phone may say it can’t install apps from this source. Tap Settings. If you see a list of apps, find your browser (for example Chrome) and switch it on. Press Back. If you land on your downloads, tap the file again, then tap Install. This is normal for an app we send you directly.'},
+    play: {t: 'If Google Play Protect asks to scan the app, tap Scan app', d: 'Google checks apps that don’t come from the Play Store. This can take a few minutes, so please wait. When it says the app looks safe, tap Install (some phones say Install anyway). Do not tap Don’t install app.'},
+    samsungBlock: {t: 'Samsung phones: check Auto Blocker first', d: 'Open Settings, then Security and privacy, then Auto Blocker. If you don’t see it, or it is off, skip this step. If it is on, switch off Block software updates and Block installs from unauthorized sources. You can switch it back on afterwards.'},
+    setup: {t: 'Open Ittai and tap I already have an account', d: 'Sign in with the same email and password you use for the old Mowology app. Ittai finds your company by itself.'},
+    code: {t: 'Check your day', d: 'Your schedule should show. If it does not, call (778) 846-9273. Once it looks right, remove the old Mowology app: press and hold its icon and tap Uninstall.'},
+    updates: {t: 'Allow updates once', d: 'Tap the person icon at the top right, tap Update now, switch on Allow from this source and press Back. From then on new versions arrive on their own.'}
+  };
+
+  function plan(kind) {
+    var out = [];
+    if (kind === 'samsung') out.push(STEPS.samsungBlock);
+    out.push(STEPS.open, STEPS.tap);
+    out.push(STEPS.play);
+    out.push(STEPS.setup, STEPS.code, STEPS.updates);
+    return out;
+  }
+
+  function render(kind) {
+    var ol = document.getElementById('steps');
+    ol.innerHTML = '';
+    plan(kind).forEach(function (s, i) {
+      var li = document.createElement('li');
+      var n = document.createElement('div'); n.className = 'n'; n.textContent = String(i + 1);
+      var b = document.createElement('div');
+      var t = document.createElement('div'); t.className = 't'; t.textContent = s.t;
+      var d = document.createElement('div'); d.className = 'd'; d.textContent = s.d;
+      b.appendChild(t); b.appendChild(d); li.appendChild(n); li.appendChild(b); ol.appendChild(li);
+    });
+    var words = ['Zero','One','Two','Three','Four','Five','Six','Seven','Eight'];
+    var count = plan(kind).length;
+    document.getElementById('lead').textContent = (words[count] || String(count)) + ' steps, about five minutes. Have Wi-Fi or signal.';
+  }
+
+  function kindOf(maker, model) {
+    var s = (maker + ' ' + model + ' ' + ua).toLowerCase();
+    if (/samsung|sm-[a-z0-9]/.test(s)) return 'samsung';
+    if (/pixel|google/.test(s)) return 'pixel';
+    return 'other';
+  }
+
+  function show(kind, label) {
+    render(kind);
+    if (label) {
+      var m = document.getElementById('model');
+      m.textContent = 'Steps for your ' + label + '.';
+      m.hidden = false;
+    }
+  }
+
+  if (!isAndroid) {
+    document.getElementById('notAndroid').hidden = false;
+    document.getElementById('main').hidden = true;
+    return;
+  }
+
+  // Phone maker and model: Chrome and Samsung Internet on Android can report them (Client Hints).
+  // Where the browser won't say, fall back to the user-agent text, then to the general steps.
+  var initial = forced || kindOf('', '');
+  show(initial, initial === 'samsung' ? 'Samsung phone' : (initial === 'pixel' ? 'Pixel phone' : ''));
+  var uad = navigator.userAgentData;
+  if (!forced && uad && uad.getHighEntropyValues) {
+    uad.getHighEntropyValues(['model']).then(function (v) {
+      var model = (v && v.model) || '';
+      var maker = '';
+      (uad.brands || []).forEach(function (b) { maker += ' ' + b.brand; });
+      var k = kindOf(maker, model);
+      var label = k === 'samsung' ? 'Samsung phone' : (k === 'pixel' ? 'Pixel phone' : '');
+      if (k !== initial || label) show(k, label);
+    }).catch(function () {});
+  }
+
+  // The file comes from this business's own update feed, so the page never names a version.
+  fetch('/crm/downloads/app-version.ittai.json', {cache: 'no-store', credentials: 'omit'})
+    .then(function (r) { if (!r.ok) throw new Error('feed'); return r.json(); })
+    .then(function (j) {
+      var a = j && j.android ? j.android : {};
+      var url = typeof a.apk_url === 'string' ? a.apk_url : '';
+      // Only a file on this same site, under /crm/downloads/, ending .apk.
+      if (!/^\/crm\/downloads\/[A-Za-z0-9._-]+\.apk$/.test(url)) throw new Error('url');
+      var get = document.getElementById('get');
+      get.href = url; get.hidden = false;
+      if (a.version) {
+        var v = document.getElementById('version');
+        v.textContent = 'Version ' + String(a.version).replace(/[^0-9A-Za-z._-]/g, '');
+        v.hidden = false;
+      }
+    })
+    .catch(function () { document.getElementById('feedFail').hidden = false; });
+})();
+</script>
+</body>
+</html>

@@ -34,6 +34,7 @@ try {
     require_once CRM_INCLUDES . '/functions.php';
     require_once CRM_INCLUDES . '/timeclock-functions.php';
     require_once APP_ROOT . '/Modules/Team/Services/TimeEntryGuard.php';
+    require_once APP_ROOT . '/Modules/Team/Services/TimeEntryHistoryService.php';
 
     requireLogin();
     $actor = getCurrentUser();
@@ -128,6 +129,9 @@ try {
         $clockIn  = $body['clock_in']  ?? '';
         $clockOut = $body['clock_out'] ?? '';
         $notes    = trim($body['notes'] ?? '');
+        $reason   = trim($body['reason'] ?? '');
+
+        if ($reason === '') $reason = 'No reason given'; // TODO: make required once the edit forms ask for it (plan 2026-11-30-timesheet-approvals-and-edit-history, step 2)
 
         if (!$entryId || !$clockIn) {
             http_response_code(400);
@@ -174,9 +178,23 @@ try {
             UPDATE time_clock_entries
             SET clock_in = ?, clock_out = ?, total_minutes = ?,
                 notes = ?, status = ?, edited_by = ?, edited_at = NOW()
-            WHERE id = ?
+            WHERE id = ? AND status = ? AND clock_in = ? AND clock_out <=> ?
         ");
-        $stmt->execute([$clockIn, $clockOut, $totalMin, $notes ?: null, $status, $actor['id'], $entryId]);
+        $stmt->execute([$clockIn, $clockOut, $totalMin, $notes ?: null, $status, $actor['id'], $entryId, $entry['status'], $entry['clock_in'], $entry['clock_out']]);
+        if ($stmt->rowCount() === 0) {
+            // Nothing changed: either identical values (no history row needed) or someone changed the entry first (status moved).
+            $now = $db->prepare("SELECT status, clock_in, clock_out FROM time_clock_entries WHERE id = ?");
+            $now->execute([$entryId]);
+            $cur = $now->fetch(PDO::FETCH_ASSOC);
+            if (!$cur || (string)$cur['status'] !== (string)$entry['status'] || (string)$cur['clock_in'] !== (string)$entry['clock_in'] || (string)$cur['clock_out'] !== (string)$entry['clock_out']) {
+                http_response_code(409);
+                echo json_encode(['success' => false, 'error' => 'This entry was changed by someone else. Reload and try again.']);
+                exit;
+            }
+        } else TimeEntryHistoryService::record($db, $entryId, $userId, $entry, [
+            'clock_in' => $clockIn, 'clock_out' => $clockOut,
+            'total_minutes' => $totalMin, 'status' => $status,
+        ], (int)$actor['id'], 'edit', $reason);
 
         // Recalculate the week it left AND the week it landed in (an edit can move it across).
         $weekStart = TimeclockRules::weekStart($clockIn);
@@ -193,6 +211,8 @@ try {
     // ── VOID ─────────────────────────────────────────────────────────────────────
     if ($action === 'void') {
         $entryId = (int)($body['entry_id'] ?? 0);
+        $reason  = trim($body['reason'] ?? '');
+        if ($reason === '') $reason = 'No reason given'; // TODO: make required once the edit forms ask for it (plan 2026-11-30-timesheet-approvals-and-edit-history, step 2)
         if (!$entryId) {
             http_response_code(400);
             echo json_encode(['success' => false, 'error' => 'entry_id required']);
@@ -216,9 +236,17 @@ try {
         $stmt = $db->prepare("
             UPDATE time_clock_entries
             SET status = 'void', edited_by = ?, edited_at = NOW()
-            WHERE id = ?
+            WHERE id = ? AND status = ? AND clock_in = ? AND clock_out <=> ?
         ");
-        $stmt->execute([$actor['id'], $entryId]);
+        $stmt->execute([$actor['id'], $entryId, $entry['status'], $entry['clock_in'], $entry['clock_out']]);
+        if ($stmt->rowCount() === 0) {
+            _refuse(409, 'This entry was changed by someone else. Reload and try again.');
+        }
+
+        $newEntry = $entry;
+        $newEntry['status'] = 'void';
+        TimeEntryHistoryService::record($db, $entryId, (int)$entry['user_id'], $entry, $newEntry,
+            (int)$actor['id'], 'void', $reason);
 
         $userId    = (int)$entry['user_id'];
         $weekStart = date('Y-m-d', strtotime('monday this week', strtotime($entry['clock_in'])));

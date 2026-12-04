@@ -212,16 +212,27 @@ class OttoActionService
         }
         // An approved week is never changed silently (TimeEntryGuard, 2026-10-12).
         require_once APP_ROOT . '/Modules/Team/Services/TimeEntryGuard.php';
+        require_once APP_ROOT . '/Modules/Team/Services/TimeEntryHistoryService.php';
         if ($why = TimeEntryGuard::refusal($this->db, (int)$e['user_id'], [(string)$e['clock_in']])) {
             return ['ok' => false, 'message' => $why];
         }
         $minutes = TimeclockRules::minutesBetween((string)$e['clock_in'], date('Y-m-d H:i:s', $outTs));   // DST-safe
-        $this->db->prepare("
+        $update = $this->db->prepare("
             UPDATE time_clock_entries
             SET clock_out = ?, total_minutes = ?, status = 'edited', edited_by = ?, edited_at = NOW(),
                 notes = CONCAT(COALESCE(notes, ''), ' [clock-out set by the owner from Otto]')
             WHERE id = ? AND status IN ('active', 'completed', 'edited')
-        ")->execute([date('Y-m-d H:i:s', $outTs), $minutes, $actorId, (int)$e['id']]);
+        ");
+        $clockOut = date('Y-m-d H:i:s', $outTs);
+        $update->execute([$clockOut, $minutes, $actorId, (int)$e['id']]);
+        if ($update->rowCount() === 1) {
+            $newEntry = $e;
+            $newEntry['clock_out'] = $clockOut;
+            $newEntry['total_minutes'] = $minutes;
+            $newEntry['status'] = 'edited';
+            TimeEntryHistoryService::record($this->db, (int)$e['id'], (int)$e['user_id'], $e, $newEntry,
+                $actorId, 'otto', 'Clock-out set from Otto.');
+        }
         $this->recalcTimesheet((int)$e['user_id'], (string)$e['clock_in']);
         $sugTs = !empty($propose['clock_out']) ? strtotime((string)$propose['clock_out']) : null;
         $status = $sugTs ? OttoRules::keptOrEdited((int)round($sugTs / 60), (int)round($outTs / 60)) : 'edited';

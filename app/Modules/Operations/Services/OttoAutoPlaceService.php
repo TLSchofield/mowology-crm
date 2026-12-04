@@ -389,6 +389,46 @@ class OttoAutoPlaceService
     }
 
     /**
+     * Clear EVERY arrival border on a property, whoever made it (Otto's, drawn, kept, crew GPS), so the
+     * owner can start over (Tim, 2026-12-03: "clear arrival borders, ask Otto to redraw, or draw my own").
+     * Work zones are never touched. Also forgets that Otto was refused or failed on this property, so he may
+     * draw it again. Returns the borders removed.
+     */
+    public function clearArrivalBorders(int $propertyId): int
+    {
+        $s = $this->db->prepare("DELETE FROM job_geofences WHERE property_id = ? AND zone_type = 'arrival_border'");
+        $s->execute([$propertyId]);
+        $state = $this->state();
+        unset($state['border_refused'][$propertyId], $state['border_tried'][$propertyId], $state['border_reason'][$propertyId]);
+        $this->saveState($state);
+        return $s->rowCount();
+    }
+
+    /**
+     * "Ask Otto to redraw": clear the arrival borders, then have Otto draw one from the city lot map. If he cannot
+     * (no lot found, no pin), the old borders are put back exactly as they were, so a failed ask loses nothing.
+     */
+    public function redrawBorder(int $propertyId): array
+    {
+        $q = $this->db->prepare("SELECT * FROM job_geofences WHERE property_id = ? AND zone_type = 'arrival_border'");
+        $q->execute([$propertyId]);
+        $old = $q->fetchAll(PDO::FETCH_ASSOC);
+        $oldState = $this->state();
+        $this->clearArrivalBorders($propertyId);
+        $r = $this->borderOne($propertyId);
+        if (empty($r['ok']) && $old) {
+            foreach ($old as $row) {
+                $cols = array_keys($row);
+                $ins = $this->db->prepare('INSERT INTO job_geofences (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')');
+                $ins->execute(array_values($row));
+            }
+            $this->saveState($oldState);
+            $r['message'] = ($r['message'] ?? 'Otto could not draw it.') . ' Your existing border was kept.';
+        }
+        return $r;
+    }
+
+    /**
      * "Looks right": the owner has checked Otto's lot border. It becomes 'kept' (migration 1285: a border the owner said
      * is fine) so Otto's own clean-ups never remove it and "Not right? Remove it" no longer applies. Approval is only a
      * quality step: a 'parcel' border counts for arrival detection before and after it (Tim, 2026-11-20: a failsafe).
@@ -458,6 +498,31 @@ class OttoAutoPlaceService
             'not_found' => "The address wasn't found on the map — check it, or pin it by hand.",
             'no_address' => 'No address on file — add one.',
         ][$reason] ?? '';
+    }
+
+    /**
+     * One line for the "Draw Arrival Border" button on the quote workflow: why Otto did not draw
+     * the border himself. Only called when the property has no arrival border yet.
+     *
+     * @param array{pin_text?: ?string, border_text?: ?string, tried?: ?string} $status from status()
+     */
+    public static function borderNote(array $status, bool $hasPin, bool $switchOn): string
+    {
+        if (!$switchOn) {
+            return "Otto's automatic borders are switched off, so he didn't draw one. Draw it yourself.";
+        }
+        if (!$hasPin) {
+            $why = trim((string)($status['pin_text'] ?? ''));
+            return "Otto couldn't draw a border: this property has no map pin yet. "
+                . ($why !== '' ? $why : 'Pin it first, or draw the border yourself.');
+        }
+        $why = trim((string)($status['border_text'] ?? ''));
+        if ($why !== '') {
+            return "Otto couldn't draw this one. " . $why;
+        }
+        return empty($status['tried'])
+            ? "Otto hasn't looked at this property yet. He checks new requests regularly, or you can draw it now."
+            : "Otto looked at this property but didn't place a border. Draw it yourself.";
     }
 
     /** The lot under the pin; for a street pin, under the address's building (if near), the pin staying put. */

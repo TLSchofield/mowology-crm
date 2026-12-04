@@ -85,7 +85,7 @@ if optional != "1":
 open(path, "w").write(json.dumps(feed, indent=2, ensure_ascii=False) + "\n")
 PY
   done
-  printf 'APK=%s\nVERSION=%s\nBUILD=%s\nSHA=%s\nTENANTS=%s\n' "$DL/$name" "$version" "$build" "$sha" "${list[*]}" > "$STATE"
+  printf 'APK=%s\nVERSION=%s\nBUILD=%s\nSHA=%s\nTENANTS="%s"\n' "$DL/$name" "$version" "$build" "$sha" "${list[*]}" > "$STATE"
   say "prepared $name (version $version, build $build, sha256 $sha) for: ${list[*]}  [$([ "$optional" = 1 ] && echo optional || echo required) update]"
   say "next:  git add $DL/$name $(for t in "${list[@]}"; do printf '%s ' "$(feed_of "$t")"; done)&& git commit, then scripts/ittai-tenant-release.sh publish   (needs Tim's yes)"
 }

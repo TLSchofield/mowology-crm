@@ -200,6 +200,10 @@ foreach ($dueCtr as $ctr) {
             continue;
         }
 
+        // A multi-property contract: each property's share takes the increase too.
+        require_once dirname(__DIR__) . '/Services/ContractBundleService.php';
+        (new ContractBundleService($db))->rescaleToTotal($contractId, (float)$newAmount);
+
         // Recalculate plan prices from the new billing amount
         recalcContractPlanPrices($contractId, $newAmount, $billingCycle);
 

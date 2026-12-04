@@ -7115,6 +7115,12 @@ a.mw-clock-timer-nav:hover {
   border-bottom:1px solid #f1f5f9;
   align-items:center;
 }
+/* Quote workflow rows have no drag-handle cell (quotes/create.php does), so six tracks, not seven.
+   Without this the header labels shift one column left and "Service" is squeezed into 20px. */
+.mw-line-items-header.mw-wf-cols,
+.mw-line-item.mw-wf-cols {
+  grid-template-columns:2fr 2fr 80px 80px 90px 36px;
+}
 .mw-line-item input,.mw-line-item select {
   padding:6px 8px;
   border:1px solid #e2e8f0;
@@ -8687,6 +8693,7 @@ a.mw-clock-timer-nav:hover {
 }
 .mw-line-lock-btn.is-locked { background:var(--mw-light); border-color:var(--mw-green); }
 .mw-line-choice-form label { font-size:12px; color:var(--mw-dark); }
+
 .mw-line-items-table .mw-li-name-input {
   display:inline-block;
   width:auto;
@@ -42315,3 +42322,24 @@ body.mw-books {
 .mw-status-badge.mw-rpt-problem { background: var(--mw-light); color: var(--mw-dark); }
 .mw-rpt-current { border-color: var(--mw-green); }
 .mw-rpt-tabs { margin-bottom: 1rem; }
+
+/* Quote view: client notes edited in place */
+.mw-client-notes-text { white-space:pre-line; }
+.mw-client-notes-form[hidden], #clientNotesText[hidden], .mw-client-notes-edit[hidden] { display:none; }
+.mw-client-notes-form textarea { margin-top:6px; }
+.mw-client-notes-actions { display:flex; gap:8px; margin-top:10px; }
+
+/* Quote view: banner when Quote & Measure opened the existing draft */
+.mw-existing-draft { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; }
+.mw-existing-draft-new { font-weight:600; color:var(--mw-green); }
+
+/* Quote cover page: edit on the left, the real PDF on the right */
+.mw-cover-split { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:start; }
+.mw-cover-edit { margin:0; }
+.mw-cover-preview { margin:0; position:sticky; top:12px; }
+.mw-cover-preview iframe { width:100%; height:calc(100vh - 140px); min-height:560px; border:0; background:var(--mw-light); }
+.mw-cover-prop { border-top:1px solid var(--mw-light); padding:10px 0; }
+.mw-cover-prop-head { display:flex; gap:8px; align-items:center; font-weight:600; margin:0; }
+.mw-cover-prop-sub { font-size:12px; margin:2px 0 6px 24px; }
+.mw-cover-actions { display:flex; gap:12px; align-items:center; margin-top:16px; }
+@media (max-width: 991px) { .mw-cover-split { grid-template-columns:1fr; } .mw-cover-preview { position:static; } }

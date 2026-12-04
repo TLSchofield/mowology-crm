@@ -17,7 +17,7 @@ final class PdfStore
     /** Folders a PDF may be written to: the downloadable ones plus statements (emailed, never downloaded). */
     private static function folderAllowed(string $folder): bool
     {
-        return in_array($folder, StoredPdfPath::FOLDERS, true) || $folder === 'statements' || $folder === 'contracts';
+        return in_array($folder, StoredPdfPath::FOLDERS, true) || $folder === 'statements' || $folder === 'contracts' || $folder === 'covers';
     }
 
     /** '' for the default business, 't/<key>/' for any other. */

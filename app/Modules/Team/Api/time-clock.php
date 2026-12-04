@@ -405,6 +405,7 @@ try {
             }
             $voidUserId = (int)$input['user_id'];
             require_once APP_ROOT . '/Modules/Team/Services/TimeEntryGuard.php';
+            require_once APP_ROOT . '/Modules/Team/Services/TimeEntryHistoryService.php';
             if (!TimeclockRules::canEditTimeOf((string)$user['role'], (int)$user['id'], $voidUserId)) {
                 http_response_code(403);
                 echo json_encode(['error' => 'Only an admin can close their own shift this way.']);
@@ -415,6 +416,11 @@ try {
             if (!$voidEntry) {
                 http_response_code(404);
                 echo json_encode(['error' => 'No active clock entry for this user']);
+                exit;
+            }
+            if ($why = TimeEntryGuard::refusal($db, $voidUserId, [(string)$voidEntry['clock_in']])) {
+                http_response_code(409);
+                echo json_encode(['error' => $why]);
                 exit;
             }
             $autoHours = max(1, (int)getTimeClockSetting('auto_clock_out_hours', 10));
@@ -428,6 +434,11 @@ try {
                 WHERE id = ?
             ")->execute([$user['id'], $voidReason, $voidEntry['id']]);
             TimeEntryGuard::fixDst($db, 'time_clock_entries', (int)$voidEntry['id']);
+            $historyStmt = $db->prepare('SELECT * FROM time_clock_entries WHERE id = ?');
+            $historyStmt->execute([(int)$voidEntry['id']]);
+            $historyNew = $historyStmt->fetch(PDO::FETCH_ASSOC) ?: $voidEntry;
+            TimeEntryHistoryService::record($db, (int)$voidEntry['id'], $voidUserId, $voidEntry, $historyNew,
+                (int)$user['id'], 'void', $voidReason);
             try {   // a break still running ends at the forced clock-out
                 require_once APP_ROOT . '/Modules/Operations/Services/BreakService.php';
                 (new BreakService($db))->afterClockOut($voidUserId, (int)$voidEntry['id']);
