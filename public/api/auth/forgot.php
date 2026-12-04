@@ -26,6 +26,7 @@ require_once APP_ROOT . '/Core/config.php';
 require_once APP_ROOT . '/Core/Auth/auth.php';
 require_once APP_ROOT . '/Core/Auth/AttemptThrottle.php';
 require_once APP_ROOT . '/Core/Auth/JwtAuth.php';   // jwtSecret()
+require_once APP_ROOT . '/Services/BusinessIdentity.php';   // used below for the business name: left out, every reset request died here (2026-11-29/30)
 require_once APP_ROOT . '/Modules/Auth/Services/PasswordResetRequest.php';
 
 header('Content-Type: application/json; charset=utf-8');

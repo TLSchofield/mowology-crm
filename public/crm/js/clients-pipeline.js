@@ -298,74 +298,97 @@
                 .catch(function() {});
             }
 
-            // Client search functionality
+            // Client search: asks the server (the whole database), because the page itself only loads
+            // the pipeline. Property names and billing entities match too ("laburnum", "VR738").
             function setupClientSearch() {
               var searchInput = document.getElementById('mw-client-search');
               var searchClear = document.getElementById('mw-search-clear');
               var searchCount = document.getElementById('mw-search-count');
-              if (!searchInput) return;
+              var results = document.getElementById('mw-search-results');
+              if (!searchInput || !results) return;
+
+              var timer = null;
+              var seq = 0;   // only the newest response may draw
+
+              function showViews(show) {
+                if (show) {
+                  // Put the pipeline back the way the Kanban/List toggle says.
+                  var checked = document.querySelector('input[name="view_mode"]:checked');
+                  if (checked) checked.dispatchEvent(new Event('change'));
+                } else {
+                  ['kanban-view', 'list-view'].forEach(function(id) {
+                    var el = document.getElementById(id);
+                    if (el) el.style.display = 'none';
+                  });
+                }
+              }
+
+              function resultLink(href, name, tag, sub, prop) {
+                return '<a class="list-group-item list-group-item-action" href="' + href + '">' +
+                  '<strong>' + escHtml(name || '(no name)') + '</strong>' +
+                  (tag ? ' <span class="badge badge-secondary ml-1">' + escHtml(tag) + '</span>' : '') +
+                  (sub ? '<div class="small text-muted">' + escHtml(sub) + '</div>' : '') +
+                  (prop ? '<div class="small text-muted">Property: ' + escHtml(prop) + '</div>' : '') +
+                  '</a>';
+              }
+
+              function section(title, links) {
+                if (!links.length) return '';
+                return '<div class="card-header py-2"><strong>' + title + '</strong></div>' +
+                  '<div class="list-group list-group-flush">' + links.join('') + '</div>';
+              }
+
+              function render(data) {
+                var companies = (data.companies || []).map(function(c) {
+                  return resultLink('?action=view_company&id=' + parseInt(c.id, 10), c.name, c.stage, c.sub, c.property);
+                });
+                var people = (data.contacts || []).map(function(c) {
+                  return resultLink('?action=view_contact&id=' + parseInt(c.id, 10), c.name, '', c.sub, c.property);
+                });
+                var total = companies.length + people.length;
+                if (!total) {
+                  results.innerHTML = '<div class="card-body text-muted">No clients or contacts match.</div>';
+                  searchCount.classList.add('d-none');
+                  return;
+                }
+                results.innerHTML = section('Companies', companies) + section('People', people);
+                searchCount.textContent = total + ' result' + (total !== 1 ? 's' : '') +
+                  (data.truncated ? ' (showing the first matches — type more to narrow)' : '');
+                searchCount.classList.remove('d-none');
+              }
+
+              function runSearch(query) {
+                var mySeq = ++seq;
+                results.classList.remove('d-none');
+                results.innerHTML = '<div class="card-body text-muted">Searching…</div>';
+                fetch('api/client-search.php?action=directory&q=' + encodeURIComponent(query), { credentials: 'same-origin' })
+                  .then(function(r) { return r.json(); })
+                  .then(function(data) {
+                    if (mySeq !== seq) return;
+                    if (!data || !data.success) throw new Error((data && data.error) || 'Search failed');
+                    render(data);
+                  })
+                  .catch(function() {
+                    if (mySeq !== seq) return;
+                    results.innerHTML = '<div class="card-body text-danger">Search failed. Check your connection and try again.</div>';
+                    searchCount.classList.add('d-none');
+                  });
+              }
 
               searchInput.addEventListener('input', function() {
-                var query = this.value.toLowerCase().trim();
+                var query = this.value.trim();
                 searchClear.style.display = query ? 'flex' : 'none';
-
-                // Filter list view rows
-                var rows = document.querySelectorAll('.mw-client-row');
-                var visible = 0;
-                rows.forEach(function(row) {
-                  var data = row.getAttribute('data-search') || '';
-                  var props = (row.getAttribute('data-props') || '').split('|').filter(Boolean);
-                  var propHit = '';
-                  if (query) {
-                    for (var i = 0; i < props.length; i++) {
-                      if (props[i].indexOf(query) !== -1) { propHit = props[i]; break; }
-                    }
-                  }
-                  var match = !query || data.indexOf(query) !== -1 || propHit !== '';
-                  row.style.display = match ? '' : 'none';
-                  var note = row.querySelector('.mw-prop-match');
-                  if (note) {
-                    note.textContent = propHit ? 'Property: ' + propHit : '';
-                    note.classList.toggle('d-none', !propHit);
-                  }
-                  if (match) visible++;
-                });
-
-                // Filter kanban cards
-                var cards = document.querySelectorAll('.mw-kanban-card');
-                cards.forEach(function(card) {
-                  var name = (card.getAttribute('data-company-name') || '').toLowerCase();
-                  var text = (card.textContent || '').toLowerCase();
-                  var match = !query || name.indexOf(query) !== -1 || text.indexOf(query) !== -1 ||
-                    (card.getAttribute('data-props') || '').indexOf(query) !== -1;
-                  card.style.display = match ? '' : 'none';
-                });
-
-                // Update kanban column counts
-                document.querySelectorAll('.mw-kanban-column').forEach(function(col) {
-                  var visibleCards = col.querySelectorAll('.mw-kanban-card:not([style*="display: none"])').length;
-                  var badge = col.querySelector('.mw-kanban-header .badge');
-                  if (badge) badge.textContent = visibleCards;
-                });
-
-                // Show/hide standalone section header when filtered
-                var standaloneHeader = document.getElementById('mw-standalone-header');
-                var standaloneDesc = document.getElementById('mw-standalone-desc');
-                var standaloneTable = document.getElementById('mw-standalone-table');
-                if (standaloneTable) {
-                  var standaloneVisible = standaloneTable.querySelectorAll('.mw-client-row:not([style*="display: none"])').length;
-                  var showStandalone = !query || standaloneVisible > 0;
-                  if (standaloneHeader) standaloneHeader.style.display = showStandalone ? '' : 'none';
-                  if (standaloneDesc) standaloneDesc.style.display = showStandalone ? '' : 'none';
-                }
-
-                // Show result count
-                if (query) {
-                  searchCount.textContent = visible + ' result' + (visible !== 1 ? 's' : '') + ' found';
-                  searchCount.classList.remove('d-none');
-                } else {
+                clearTimeout(timer);
+                if (query.length < 2) {
+                  seq++;                                   // drop any search still in flight
+                  results.classList.add('d-none');
+                  results.innerHTML = '';
                   searchCount.classList.add('d-none');
+                  showViews(true);
+                  return;
                 }
+                showViews(false);
+                timer = setTimeout(function() { runSearch(query); }, 250);
               });
             }
 

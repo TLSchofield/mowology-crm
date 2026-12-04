@@ -1,6 +1,8 @@
 <?php
 require_once dirname(__DIR__, 3) . '/Services/Messaging/IdentityMail.php';
 require_once dirname(__DIR__, 3) . '/Core/Uploads.php';
+require_once dirname(__DIR__, 3) . '/Core/Tenant.php';
+require_once dirname(__DIR__, 3) . '/Core/TenantMailPolicy.php';
 
 /**
  * ReceiptArchiveService — reclaim live web-disk space used by expense receipt images.
@@ -524,6 +526,10 @@ class ReceiptArchiveService
         $settings = $this->loadSettings();
         if (!$settings['receipt_archive_enabled']) {
             return ['status' => 'disabled', 'archived' => 0];
+        }
+        // Only the AUTOMATIC run is held for a tenant: an owner who taps Export/Archive asked for it; review 2026-12-01.
+        if ($triggerType === 'cron' && !TenantMailPolicy::forCurrentBusiness($this->db)->ownerAutomationMailAllowed()) {
+            return ['status' => 'owner email off for this business', 'archived' => 0];
         }
 
         $afterDays  = $afterDaysOverride !== null ? max(0, $afterDaysOverride) : (int) $settings['receipt_archive_after_days'];

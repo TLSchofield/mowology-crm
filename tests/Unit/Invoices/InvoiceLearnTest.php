@@ -350,4 +350,11 @@ class InvoiceLearnTest extends TestCase
         $svc->discard(7, $id);
         $this->assertSame([], $svc->briefItems(), 'and goes when it is thrown away');
     }
+
+    public function test_may_use_is_admin_or_billing_edit_only(): void
+    {
+        $this->assertTrue(InvoiceLearnService::mayUse('admin', false));
+        $this->assertTrue(InvoiceLearnService::mayUse('office', true));
+        $this->assertFalse(InvoiceLearnService::mayUse('crew', false));
+    }
 }

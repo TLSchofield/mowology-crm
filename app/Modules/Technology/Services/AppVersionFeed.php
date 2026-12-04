@@ -13,6 +13,10 @@ declare(strict_types=1);
  * A business with no override file of its own gets the new-business feed (2026-11-28): every boolean
  * `native_*` switch on, except the ones in NEW_BUSINESS_ANDROID (GPS tracking and the quiz stay off
  * until the owner opts in). Version, build and the other keys stay as the shared file has them.
+ *
+ * New-business defaults (Tim, 2026-12-03): the quiz and the driver functions (the trip report) start OFF for a new client;
+ * and, when `app-version.ittai.json` exists beside the shared file, a new business is told ITTAI's release (version, build,
+ * minimum, download, hash, notes), never Mowology's: the two apps have separate build numbers and different packages.
  */
 final class AppVersionFeed
 {
@@ -21,7 +25,11 @@ final class AppVersionFeed
         'native_tracking_setup' => false,
         'native_tracking_v3' => false,
         'native_quiz' => false,
+        'native_trip_report' => false,   // the driver functions (declaration, pre/post trip): a new client turns them on
     ];
+
+    /** The release keys a new business takes from `app-version.ittai.json` when that file exists. */
+    public const RELEASE_KEYS = ['version', 'build', 'min_version', 'min_build', 'apk_url', 'apk_sha256', 'released', 'release_notes', 'force_update'];
 
     /** The override file for a business, or null for the original business or an unsafe key. */
     public static function overrideFile(string $dir, string $tenantKey, bool $isDefault): ?string
@@ -40,10 +48,23 @@ final class AppVersionFeed
         return $base;
     }
 
+    /** A release block worth pushing: a positive whole build, a download address and a 64-character sha256. A broken block is ignored, never half applied. */
+    public static function validRelease(array $r): bool
+    {
+        return isset($r['build']) && is_int($r['build']) && $r['build'] > 0
+            && isset($r['apk_url']) && is_string($r['apk_url']) && $r['apk_url'] !== ''
+            && isset($r['apk_sha256']) && is_string($r['apk_sha256']) && (bool)preg_match('/^[a-f0-9]{64}$/i', $r['apk_sha256']);
+    }
+
     /** The base with every boolean native_* switch on, bar those NEW_BUSINESS_ANDROID holds off. */
-    public static function newBusiness(array $base): array
+    public static function newBusiness(array $base, ?array $ittai = null): array
     {
         if (!isset($base['android']) || !is_array($base['android'])) return $base;
+        if (is_array($ittai) && isset($ittai['android']) && is_array($ittai['android']) && self::validRelease($ittai['android'])) {
+            foreach (self::RELEASE_KEYS as $k) {
+                if (array_key_exists($k, $ittai['android'])) $base['android'][$k] = $ittai['android'][$k];
+            }
+        }
         foreach ($base['android'] as $key => $value) {
             if (is_bool($value) && strpos((string)$key, 'native_') === 0) $base['android'][$key] = true;
         }
@@ -59,6 +80,9 @@ final class AppVersionFeed
         $file = self::overrideFile($dir, $tenantKey, $isDefault);
         if ($file === null) return $base;
         $override = is_file($file) ? json_decode((string)file_get_contents($file), true) : null;
-        return is_array($override) ? self::merge($base, $override) : self::newBusiness($base);
+        if (is_array($override)) return self::merge($base, $override);
+        $ittaiFile = rtrim($dir, '/') . '/app-version.ittai.json';
+        $ittai = is_file($ittaiFile) ? json_decode((string)file_get_contents($ittaiFile), true) : null;
+        return self::newBusiness($base, is_array($ittai) ? $ittai : null);
     }
 }

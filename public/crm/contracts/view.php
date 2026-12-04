@@ -501,6 +501,65 @@ if ($hasPropCoords && !$hasBorder) {
               </div>
           </div>
 
+          <?php
+          // One contract over several properties (contract_quotes): each property's share of the monthly amount.
+          require_once APP_ROOT . '/Modules/Contracts/Services/ContractBundleService.php';
+          $bundleRows = (new ContractBundleService($db))->rowsForContract((int)$contract['id']);
+          if (count($bundleRows) > 1):
+              $plansByQuote = [];
+              foreach ($plans as $bp) { $plansByQuote[(int)($bp['quote_id'] ?? 0)] = ($plansByQuote[(int)($bp['quote_id'] ?? 0)] ?? 0) + 1; }
+              $bundleSum = 0.0;
+          ?>
+          <div class="card mb-4" id="contract-properties">
+              <div class="card-header">
+                  <h5 class="card-title mb-0">
+                      <i data-feather="map-pin" style="width:16px;height:16px;vertical-align:-2px;"></i>
+                      Properties on this contract
+                  </h5>
+              </div>
+              <div class="card-body p-0">
+                  <table class="table table-sm mb-0">
+                      <thead>
+                          <tr>
+                              <th>Property</th>
+                              <th>Quote</th>
+                              <th class="text-right"><?php echo htmlspecialchars($billingCycleLabels[$contractCycle] ?? 'Monthly'); ?> (before GST)</th>
+                              <th></th>
+                          </tr>
+                      </thead>
+                      <tbody>
+                          <?php foreach ($bundleRows as $br): $bundleSum += (float)$br['monthly_amount']; ?>
+                          <tr>
+                              <td><?php echo htmlspecialchars(trim($br['property_address'] . ($br['property_city'] ? ', ' . $br['property_city'] : ''))); ?></td>
+                              <td><a href="../quotes/view.php?id=<?php echo (int)$br['quote_id']; ?>"><?php echo htmlspecialchars($br['quote_number']); ?></a></td>
+                              <td class="text-right">$<?php echo number_format((float)$br['monthly_amount'], 2); ?></td>
+                              <td class="text-right">
+                                  <?php if (empty($plansByQuote[(int)$br['quote_id']])): ?>
+                                      <a class="btn btn-sm btn-outline-primary" href="../jobs/create-from-quote.php?quote_id=<?php echo (int)$br['quote_id']; ?>&amp;contract_id=<?php echo (int)$contract['id']; ?>">Create plans</a>
+                                  <?php else: ?>
+                                      <span class="small text-muted"><?php echo (int)$plansByQuote[(int)$br['quote_id']]; ?> plan<?php echo $plansByQuote[(int)$br['quote_id']] === 1 ? '' : 's'; ?></span>
+                                  <?php endif; ?>
+                              </td>
+                          </tr>
+                          <?php endforeach; ?>
+                      </tbody>
+                      <tfoot>
+                          <tr>
+                              <th colspan="2" class="text-right">Contract total</th>
+                              <th class="text-right">$<?php echo number_format($bundleSum, 2); ?></th>
+                              <th></th>
+                          </tr>
+                      </tfoot>
+                  </table>
+                  <?php if (abs($bundleSum - $contractBilling) >= 0.01): ?>
+                      <p class="small text-danger px-3 py-2 mb-0">These amounts add to $<?php echo number_format($bundleSum, 2); ?> but the contract bills $<?php echo number_format($contractBilling, 2); ?>, so the invoice shows one line instead of one per property.</p>
+                  <?php else: ?>
+                      <p class="small text-muted px-3 py-2 mb-0">Each monthly invoice is one payment with a line for each property.</p>
+                  <?php endif; ?>
+              </div>
+          </div>
+          <?php endif; ?>
+
           <!-- ── Service Plans + Billing Summary ──────────────────────────────── -->
           <div class="row mb-4">
           <div class="col-md-8">

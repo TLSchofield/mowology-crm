@@ -24,10 +24,12 @@ function logEmailAttempt(
     string $subject,
     string $htmlBody,
     string $headers,
-    bool $result
+    bool $result,
+    ?float $handoffSeconds = null,
+    string $queueRef = ''
 ): void {
     try {
-        EmailLog::record($to, $subject, $headers, $result, strlen($htmlBody));
+        EmailLog::record($to, $subject, $headers, $result, strlen($htmlBody), null, null, $handoffSeconds, $queueRef);
     } catch (Throwable $e) {
         error_log("Email logger error: " . $e->getMessage());
     }

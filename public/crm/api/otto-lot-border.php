@@ -28,7 +28,7 @@ if ($jwt !== null) {
     $allowed = in_array('*', $perms, true) || in_array('clients.edit', $perms, true) || in_array('jobs.edit', $perms, true);
     // Crew adding a client in the field (jobs.create_field) may have Otto draw that border, nothing more.
     // Only a property made in the last 30 minutes (the client they are adding), so no one can walk other properties by id.
-    $crewDraw = !$allowed && in_array('jobs.create_field', $perms, true) && !in_array((string)($in['action'] ?? ''), ['remove', 'approve'], true);
+    $crewDraw = !$allowed && in_array('jobs.create_field', $perms, true) && !in_array((string)($in['action'] ?? ''), ['remove', 'approve', 'clear', 'redraw'], true);
     if ($crewDraw) {
         try {
             $q = getDB()->prepare('SELECT COUNT(*) FROM properties WHERE id = ? AND created_at >= (NOW() - INTERVAL 30 MINUTE)');
@@ -63,6 +63,11 @@ try {
     if (($in['action'] ?? '') === 'remove') {
         $svc->removeLotBorder($propertyId);
         echo json_encode(['ok' => true, 'message' => "Removed. Otto won't draw this one again — draw it in the zone editor."]);
+    } elseif (($in['action'] ?? '') === 'clear') {
+        $n = $svc->clearArrivalBorders($propertyId);
+        echo json_encode(['ok' => true, 'removed' => $n, 'message' => $n > 0 ? 'Arrival border cleared.' : 'There was no arrival border to clear.']);
+    } elseif (($in['action'] ?? '') === 'redraw') {
+        echo json_encode($svc->redrawBorder($propertyId));
     } elseif (($in['action'] ?? '') === 'approve') {
         $done = $svc->approveLotBorder($propertyId);
         echo json_encode(['ok' => $done, 'message' => $done ? 'Kept.' : 'There is no Otto border here to approve.']);

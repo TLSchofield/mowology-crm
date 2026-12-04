@@ -230,7 +230,7 @@ $bodyClass  = 'it-list'; // Ittai list skin (css/ittai-lists.css) — applies on
                     <div class="value currency"><?php echo formatCurrency($totalOutstanding); ?></div>
                 </div>
                 <div class="mw-stat-card sent">
-                    <h4>Sent</h4>
+                    <h4>Awaiting payment</h4>
                     <div class="value"><?php echo $currentUnpaid; ?></div>
                 </div>
                 <div class="mw-stat-card paid">

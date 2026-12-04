@@ -12,3 +12,9 @@
         Header set Content-Disposition "attachment"
     </FilesMatch>
 </IfModule>
+
+# Nothing in this folder is for search engines or archives (2026-12-02): the install page and the app files are shared by link only.
+<IfModule mod_headers.c>
+    Header set X-Robots-Tag "noindex, nofollow, noarchive"
+</IfModule>
+Options -Indexes

@@ -270,6 +270,11 @@ function applyVendorPstExempt(array $parsed, array $suggestions): array
     if (empty($suggestions['vendor_pst_exempt'])) {
         return $parsed;
     }
+    // A PST amount actually printed on the receipt always wins over a vendor flag.
+    $printedPst = isset($parsed['pst']) && is_numeric($parsed['pst']) && (float)$parsed['pst'] > 0 && empty($parsed['pst_estimated']);
+    if ($printedPst) {
+        return $parsed;
+    }
     $parsed['pst'] = '0.00';
     $parsed['pst_exempt'] = true;
     $gstDone = !empty($parsed['gst_exempt']) || (isset($parsed['gst']) && $parsed['gst'] !== null && $parsed['gst'] !== '' && empty($parsed['gst_estimated']));

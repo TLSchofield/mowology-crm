@@ -29,8 +29,23 @@ if (!defined('APP_ROOT')) {
  * @param array|null $rawResponse Full Vision API response (for position-aware line items)
  * @return array Parsed fields with values (null if not found)
  */
+/**
+ * "1,624.35" read as the money amount 1.62 (every amount pattern is \d{1,6}[.,]\d{2}, so the comma was taken for a decimal
+ * point): a $1,624.35 emailed invoice filed as $1.62 (expense 617, 2026-12-01). A thousands comma is a comma between digit
+ * groups of exactly three that is followed by ".dd": drop it. One group only (up to 999,999.99): the amount patterns below read at most six whole digits, so a 7-digit amount stays as printed rather than being cut to its last six (Codex 2026-12-02). A decimal comma ("1,62") and a bare "1,000" are left alone. Pure.
+ */
+function stripThousandsSeparators(string $text): string
+{
+    return (string)preg_replace_callback(
+        '/(?<![\d.,])(\d{1,3},\d{3})(?=\.\d{2}(?!\d))/',
+        static fn(array $m): string => str_replace(',', '', $m[1]),
+        $text
+    );
+}
+
 function parseReceiptText(string $ocrText, ?array $rawResponse = null, ?array $vendorProfile = null): array
 {
+    $ocrText = stripThousandsSeparators($ocrText);   // 1,624.35 -> 1624.35 before any amount pattern runs
     $result = [
         'total'          => null,
         'gst'            => null,
@@ -44,6 +59,9 @@ function parseReceiptText(string $ocrText, ?array $rawResponse = null, ?array $v
         'card_last4'     => null,
         'payment_method' => null,
         'line_items'     => [],
+        'invoice_number' => null,   // printed on accounting-software invoices ("INVOICE 1881")
+        'terms'          => null,   // "Due on receipt", "Net 30"
+        'due_date'       => null,   // ISO, same day/month order as 'date'
     ];
 
     // "G.S.T." / "P.S.T." / "H.S.T." (supplier invoices) read as GST / PST / HST, or the tax rules miss them and the 5% guess
@@ -239,6 +257,20 @@ function parseReceiptText(string $ocrText, ?array $rawResponse = null, ?array $v
         if (receiptItemsAddUp($invoiceTableItems, $invoiceTableSubtotal)) {
             $result['line_items'] = $invoiceTableItems;
             $result['line_items_source'] = 'invoice_table';
+        }
+    }
+
+    // Accounting-software invoice layout: invoice number, terms, due date and the dated activity table.
+    $result['invoice_number'] = extractInvoiceNumber($lines);
+    $result['terms']          = extractInvoiceTerms($lines);
+    $result['due_date']       = extractInvoiceDueDate($lines, $result['date_order'] ?? ($vendorProfile['date_order'] ?? null));
+    $activitySubtotal = invoiceTableSubtotal($lines, $result);
+    if ($activitySubtotal !== null && $activitySubtotal > 0
+        && !receiptItemsAddUp($result['line_items'] ?? [], $activitySubtotal)) {
+        $activityItems = extractInvoiceActivityItems($lines, $result['date_order'] ?? ($vendorProfile['date_order'] ?? null));
+        if (receiptItemsAddUp($activityItems, $activitySubtotal, 0.01)) {
+            $result['line_items'] = $activityItems;
+            $result['line_items_source'] = 'invoice_activity';
         }
     }
 
@@ -1358,6 +1390,129 @@ function extractInvoiceTableItems(array $lines): array
     return $items;
 }
 
+/** Invoice number from "INVOICE 1881" / "Invoice #1881" / "INVOICE NO. 1881"; null for the bare word. Pure. */
+function extractInvoiceNumber(array $lines): ?string
+{
+    foreach ($lines as $rawLine) {
+        if (preg_match('/^\s*(?:TAX\s+)?INVOICE\s*(?:NO\.?|NUMBER|NUM\.?|#)?\s*[:#]?\s*([A-Z0-9][A-Z0-9\-]*)\s*$/i', $rawLine, $m)
+            && preg_match('/\d/', $m[1])) {
+            return $m[1];
+        }
+    }
+    return null;
+}
+
+/** Payment terms printed as "TERMS Due on receipt" or on a line of their own ("Net 30"). Pure. */
+function extractInvoiceTerms(array $lines): ?string
+{
+    $known = '/^(?:Due\s+(?:on|upon)\s+\S.*|Net\s*\d{1,3}(?:\s*days?)?|\d{1,3}\s*days?|Cash\s+on\s+delivery|C\.?O\.?D\.?|Prepaid)$/i';
+    $isInvoice = extractInvoiceNumber($lines) !== null;
+    foreach ($lines as $rawLine) {
+        $line = trim($rawLine);
+        if (preg_match('/^(?:INVOICE|BILL\s+TO)\s*:?$/i', $line)) $isInvoice = true;
+    }
+    foreach ($lines as $rawLine) {
+        $line = trim($rawLine);
+        if (preg_match('/^TERMS\s*[:\-]?\s*(\S.*)$/i', $line, $m) && preg_match($known, trim($m[1]))) return trim($m[1]);
+        if ($isInvoice && preg_match($known, $line, $m)) return $m[0];
+    }
+    return null;
+}
+
+/** ISO due date from a "DUE DATE 29/11/2026" line, read in the receipt's day/month order. Pure. */
+function extractInvoiceDueDate(array $lines, ?string $order = null): ?string
+{
+    foreach ($lines as $rawLine) {
+        if (preg_match('/^\s*DUE\s+DATE\s*[:\-]?\s*(\S.*)$/i', $rawLine, $m)) {
+            return extractDate(trim($m[1]), $order);
+        }
+    }
+    return null;
+}
+
+/**
+ * Rows of a "DATE ACTIVITY QTY RATE AMOUNT" table: "DD/MM/YYYY Description [qty] [rate] amount".
+ * A following line with no amount continues the description. Stops at SUBTOTAL/TOTAL/tax. Pure.
+ *
+ * @param list<string> $lines
+ * @return array<int,array<string,mixed>>
+ */
+function extractInvoiceActivityItems(array $lines, ?string $order = null): array
+{
+    $items = [];
+    $inTable = false;
+    $money = '(?:(?:CA|C|US)\$|\$)?\s*(?<![\w.])(\d+\.\d{2})';   // a standalone token, never the tail of 604.555.1212
+    $datePart = '^(?:(\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4})\s+)?';
+    $qtyPattern = '/' . $datePart . '(.+?)\s+(\d+(?:\.\d{1,2})?)\s+' . $money . '\s+' . $money . '\s*$/i';
+    $simplePattern = '/' . $datePart . '(.+?)\s+' . $money . '\s*$/i';
+    $skipRow = '/^(?:balance|previous\s+balance|prior\s+balance|payments?|credit|discount|deposit)\b|\b(?:tax|gst|pst|hst|levy|surcharge|deposit|environmental)\b/i';
+    $hasQtyRate = false;
+    $skippedLast = false;
+
+    foreach ($lines as $rawLine) {
+        $line = trim(stripThousandsSeparators($rawLine));
+        if ($line === '') continue;
+
+        if (!$inTable) {
+            if (preg_match('/\b(?:ACTIVITY|DESCRIPTION)\b/i', $line) && preg_match('/\bAMOUNT\b/i', $line)
+                && preg_match('/\b(?:QTY|QUANTITY|RATE)\b/i', $line)) {
+                $inTable = true;
+                $hasQtyRate = (bool)preg_match('/\bQTY\b|\bQUANTITY\b/i', $line) && preg_match('/\bRATE\b/i', $line);
+            }
+            continue;
+        }
+        if (preg_match('/^(?:SUB\s*TOTAL|TOTAL|BALANCE\s+DUE|TAX|GST|PST|HST)\b/i', $line)) break;
+
+        // Qty and rate columns are read only when the header names both and qty x rate = amount.
+        $m = null;
+        if ($hasQtyRate && preg_match($qtyPattern, $line, $q)) {
+            // Printed unit prices are rounded, so allow half a cent per unit; a row that fails is not a purchase to guess at.
+            if (abs((float)$q[3] * (float)$q[4] - (float)$q[5]) > max(0.01, (float)$q[3] * 0.005) + 0.000000001) {
+                $skippedLast = true;
+                continue;
+            }
+            $m = [1 => $q[1], 2 => $q[2], 3 => $q[3], 4 => $q[4], 5 => '', 6 => $q[5]];
+        } elseif (preg_match($simplePattern, $line, $q)) {
+            $m = [1 => $q[1], 2 => $q[2], 3 => '', 4 => '', 5 => '', 6 => $q[3]];
+        }
+        if ($m !== null && preg_match($skipRow, trim($m[2]))) {   // balance / payment rows are not purchases
+            $skippedLast = true;
+            continue;
+        }
+        if ($m === null) {
+            if ($items && !$skippedLast && !preg_match('/\d+\.\d{2}/', $line)) {
+                $last = count($items) - 1;
+                $items[$last]['name'] .= ' ' . $line;
+            }
+            continue;
+        }
+        $skippedLast = false;
+        $name = trim($m[2]);
+        $amount = (float)$m[6];
+        $qty = 1.0;
+        $rate = $amount;
+        if (isset($m[3]) && $m[3] !== '') {
+            $qty = (float)$m[3];
+            $rate = (float)$m[4];
+        } elseif (isset($m[5]) && $m[5] !== '') {
+            $rate = (float)$m[5];
+        }
+        if ($name === '' || $qty <= 0) continue;
+        $items[] = [
+            'name' => $name,
+            'amount' => number_format($amount, 2, '.', ''),
+            'line_total' => number_format($amount, 2, '.', ''),
+            'quantity' => $qty == (int)$qty ? (int)$qty : $qty,
+            'unit_price' => round($rate, 2),
+            'sku_raw' => null,
+            'name_source' => 'invoice_activity',
+            'date' => (isset($m[1]) && $m[1] !== '') ? extractDate($m[1], $order) : null,
+        ];
+    }
+
+    return $items;
+}
+
 /** Printed invoice subtotal, else printed/result total less GST and PST. Pure. */
 function invoiceTableSubtotal(array $lines, array $parsed): ?float
 {
@@ -1508,6 +1663,7 @@ function dropTaxLineItems(array $items): array
 {
     return array_values(array_filter($items, fn($it) => !empty($it['is_bottle_deposit'])
         || !empty($it['is_deposit_adjustment']) || (!isTaxOrSummaryLabel((string)($it['name'] ?? ''))
+        && !preg_match('/\btax\s*:?$/i', trim((string)($it['name'] ?? '')))
         && !isTaxOrSummaryLabel((string)($it['ocr_name'] ?? ''))
         && !isColumnHeading((string)(($it['name'] ?? '') !== '' ? $it['name'] : ($it['ocr_name'] ?? ''))))));
 }

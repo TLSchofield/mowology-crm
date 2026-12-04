@@ -1072,3 +1072,13 @@ struct PennyReadResponse: Decodable {
         error = c.bkString(.error)
     }
 }
+
+/// A receipt whose total reads $0.00 (or did not read at all) must never offer "Looks right" as its primary button: the primary is
+/// "Fix the amount" and approving becomes a quiet "Looks right anyway" (decision-line brief, 2026-11; found on the iPhone 2026-12-04).
+enum ReceiptAmountGuard {
+    static func totalReadsZero(_ text: String) -> Bool {
+        let cleaned = text.replacingOccurrences(of: "$", with: "").replacingOccurrences(of: ",", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        return (Double(cleaned) ?? 0) == 0
+    }
+}

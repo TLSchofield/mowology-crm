@@ -33,6 +33,8 @@ require_once __DIR__ . '/../app/Modules/Accounting/Services/LedgerSyncService.ph
 require_once __DIR__ . '/../app/Modules/Accounting/Services/CapitalItemRule.php';
 require_once __DIR__ . '/../app/Modules/Accounting/Services/RulesEngine.php';
 require_once __DIR__ . '/../app/Modules/Money/Services/MoneyOverviewService.php';
+require_once __DIR__ . '/../app/Modules/AppReports/Services/AppReportService.php';
+require_once __DIR__ . '/../app/Modules/SnapCases/Services/SnapCaseService.php';
 require_once __DIR__ . '/../app/Modules/Accounting/Services/GstReportService.php';
 require_once __DIR__ . '/../app/Modules/Accounting/Services/TaxEngine.php';
 require_once __DIR__ . '/../app/Modules/Accounting/Services/AlertEngine.php';
@@ -45,11 +47,14 @@ require_once __DIR__ . '/../app/Modules/Accounting/Services/YardiEftInboxService
 require_once __DIR__ . '/../app/Modules/Accounting/Services/ClientCreditService.php';
 require_once __DIR__ . '/../app/Services/Messaging/EmailWrapper.php';
 require_once __DIR__ . '/../app/Services/Messaging/EmailLog.php';
+require_once __DIR__ . '/../app/Services/Messaging/EmailDeliveryHealth.php';
 
 // Quotes
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteService.php';
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteLineChoiceService.php';
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteRecipientService.php';
+require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteCoverService.php';
+require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteCoverDocumentService.php';
 require_once __DIR__ . '/../app/Modules/Quotes/Services/QuoteIntakeDetails.php';
 
 // Department heads — shared brain
@@ -111,6 +116,7 @@ require_once __DIR__ . '/../app/Modules/Sales/Services/QuoteViewNotifier.php';
 
 // Offline times from phones (clock in/out)
 require_once __DIR__ . '/../app/Modules/Team/Services/OfflineTime.php';
+require_once __DIR__ . '/../app/Modules/Team/Services/StartLocationRule.php';
 require_once __DIR__ . '/../app/Modules/Team/Services/VisitTimerStopPolicy.php';
 
 // Ada — head of Technology
@@ -255,6 +261,7 @@ require_once __DIR__ . '/../app/Modules/Operations/Services/TripSegmentService.p
 require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptFactsService.php';   // printed receipt facts (1227); StopEvidence uses its parser
 require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptParserScoreService.php';
 require_once __DIR__ . '/../app/Modules/Expenses/Services/ReceiptCatalogService.php';
+require_once __DIR__ . '/../app/Modules/Expenses/Services/LineProductLinkService.php';   // catalogue product -> own product (1472)
 require_once __DIR__ . '/../app/Modules/Operations/Services/StopEvidenceService.php';
 require_once __DIR__ . '/../app/Modules/Operations/Services/TripCostService.php';
 // Work with nothing scheduled + real visit lengths (migrations 1265 / 1266)
@@ -489,6 +496,7 @@ require_once __DIR__ . '/../app/Modules/Contacts/Services/OnsiteContactService.p
 require_once __DIR__ . '/../app/Modules/Contacts/Services/ContactTeamService.php';
 require_once __DIR__ . '/../app/Modules/Contacts/Services/ContactInvoiceService.php';
 require_once __DIR__ . '/../app/Modules/Contracts/Services/ContractBillingCompany.php';
+require_once __DIR__ . '/../app/Modules/Contracts/Services/ContractBundleService.php';
 require_once __DIR__ . '/../app/Modules/Contacts/Services/ContactTimelineService.php';
 require_once __DIR__ . '/../app/Modules/Contacts/Services/CompanyDeleteGuard.php';
 require_once __DIR__ . '/../app/Modules/Contacts/Services/ContactDuplicateFinder.php';
@@ -501,6 +509,8 @@ require_once __DIR__ . '/../app/Modules/Invoices/Services/InvoiceInsightsService
 // Clients (Client/Account model — Phase 0)
 require_once __DIR__ . '/../app/Modules/Clients/Services/BillToResolver.php';
 require_once __DIR__ . '/../app/Modules/Clients/Services/ClientPropertySearchIndex.php';
+require_once __DIR__ . '/../app/Modules/Clients/Services/ClientDirectorySearch.php';
+require_once __DIR__ . '/../app/Modules/Clients/Services/ClientPipelineLoader.php';
 require_once __DIR__ . '/../app/Modules/Clients/Services/RecipientDriftReport.php';
 require_once __DIR__ . '/../app/Modules/Clients/Services/ContactRosterSync.php';
 require_once __DIR__ . '/../app/Modules/Clients/Services/ContactRoster.php';
@@ -584,6 +594,10 @@ require_once __DIR__ . '/../app/Modules/Quiz/Services/PreshiftGate.php';
 
 // Jobs
 require_once __DIR__ . '/../app/Modules/Jobs/Services/VisitActivityService.php';
+
+// Settings
+require_once __DIR__ . '/../app/Modules/Settings/Services/BrandScrapeService.php';
+require_once __DIR__ . '/../app/Modules/Settings/Services/InvoiceWording.php';
 
 // Team
 require_once __DIR__ . '/../app/Modules/Team/Services/GeofenceService.php';

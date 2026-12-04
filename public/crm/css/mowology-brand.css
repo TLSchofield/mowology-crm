@@ -7115,6 +7115,12 @@ a.mw-clock-timer-nav:hover {
   border-bottom:1px solid #f1f5f9;
   align-items:center;
 }
+/* Quote workflow rows have no drag-handle cell (quotes/create.php does), so six tracks, not seven.
+   Without this the header labels shift one column left and "Service" is squeezed into 20px. */
+.mw-line-items-header.mw-wf-cols,
+.mw-line-item.mw-wf-cols {
+  grid-template-columns:2fr 2fr 80px 80px 90px 36px;
+}
 .mw-line-item input,.mw-line-item select {
   padding:6px 8px;
   border:1px solid #e2e8f0;
@@ -8687,6 +8693,7 @@ a.mw-clock-timer-nav:hover {
 }
 .mw-line-lock-btn.is-locked { background:var(--mw-light); border-color:var(--mw-green); }
 .mw-line-choice-form label { font-size:12px; color:var(--mw-dark); }
+
 .mw-line-items-table .mw-li-name-input {
   display:inline-block;
   width:auto;
@@ -42238,3 +42245,101 @@ body.mw-books {
     font-size: 16px !important;
   }
 }
+
+/* ============================================================
+   From your invoices (Snap an invoice, web) — products/from-invoices.php
+   ============================================================ */
+.mw-il-hidden { display: none !important; }
+.mw-il-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.mw-il-drop {
+  border: 2px dashed var(--mw-light);
+  border-radius: var(--mw-radius-md);
+  padding: var(--mw-space-4);
+  text-align: center;
+  background: var(--mw-light);
+  transition: border-color var(--mw-dur-fast) var(--mw-ease-out);
+}
+.mw-il-drop-on { border-color: var(--mw-green); }
+.mw-il-page { display: flex; align-items: center; justify-content: space-between; padding: 0.25rem 0; border-bottom: 1px solid var(--mw-light); }
+.mw-il-page-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mw-il-row {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem;
+  padding: 0.75rem 0; border-bottom: 1px solid var(--mw-light);
+}
+.mw-il-row-off { opacity: 0.5; }
+.mw-il-keep { margin: 0 0.25rem 0.4rem 0; min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
+.mw-il-keep-box { width: 1.25rem; height: 1.25rem; accent-color: var(--mw-green); }
+.mw-il-name-box { flex: 1 1 14rem; }
+.mw-il-price-box { flex: 0 0 7rem; }
+.mw-il-unit-box { flex: 0 0 7rem; }
+.mw-il-seen { flex: 1 0 100%; }
+.mw-il-wait { margin-bottom: 0.5rem; }
+.mw-il-actions .btn { min-height: 44px; margin-right: 0.5rem; }
+/* ==========================================================================
+   Invoice Template Test Bench (admin) — 50/50 form + live preview
+   ========================================================================== */
+.mw-itt-split { display: flex; gap: 20px; align-items: flex-start; }
+.mw-itt-form { flex: 1 1 50%; min-width: 0; }
+.mw-itt-preview { flex: 1 1 50%; min-width: 0; position: sticky; top: 70px; background: #fff; border: 1px solid var(--mw-light); border-radius: 6px; overflow: hidden; }
+.mw-itt-preview iframe { width: 100%; height: calc(100vh - 150px); border: 0; display: block; background: #fff; }
+.mw-itt-previewbar { padding: 6px 12px; font-size: 12px; color: var(--mw-dark); background: var(--mw-light); }
+.mw-itt-stage { background: #fff; border: 1px solid var(--mw-light); border-radius: 6px; padding: 14px 16px; margin-bottom: 12px; }
+.mw-itt-stage h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; color: var(--mw-forest); }
+.mw-itt-num { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--mw-green); color: #fff; font-size: 12px; margin-right: 6px; }
+.mw-itt-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.mw-itt-row .form-control { flex: 1 1 200px; }
+.mw-itt-msg { margin-top: 8px; font-size: 13px; color: var(--mw-dark); }
+.mw-itt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.mw-itt-grid label, .mw-itt-stage > label { font-size: 12px; color: rgba(0, 0, 0, .55); margin: 0 0 6px; display: block; }
+.mw-itt-wide { grid-column: 1 / -1; }
+.mw-itt-logos, .mw-itt-swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+.mw-itt-logo { border: 2px solid var(--mw-light); background: #fff; border-radius: 6px; padding: 6px; width: 120px; cursor: pointer; text-align: center; }
+.mw-itt-logo img { max-width: 100%; max-height: 56px; display: block; margin: 0 auto 4px; }
+.mw-itt-logo.on { border-color: var(--mw-green); }
+.mw-itt-swatch { width: 84px; height: 54px; border-radius: 6px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .2); cursor: pointer; color: #fff; text-shadow: 0 0 3px rgba(0,0,0,.6); }
+.mw-itt-swatch small { font-size: 11px; }
+@media (max-width: 991px) { .mw-itt-split { flex-direction: column; } .mw-itt-preview { position: static; width: 100%; } }
+.mw-itt-q { display: block; font-style: normal; font-size: 11px; margin-top: 2px; }
+.mw-itt-q-good { color: var(--mw-green); }
+.mw-itt-q-ok { color: var(--mw-orange); }
+.mw-itt-q-low { color: var(--mw-orange); font-weight: 600; }
+.mw-itt-advice { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--mw-orange); background: var(--mw-light); font-size: 13px; color: var(--mw-forest); }
+.mw-itt-hint { margin: -2px 0 8px; font-size: 12px; color: var(--mw-dark); }
+
+/* ══ PROBLEM REPORTS (.mw-rpt-*) — read-only triage list, Settings area ══════ */
+.mw-rpt-group { background: var(--mw-ink-0); border: 1px solid var(--mw-ink-200); border-radius: var(--mw-radius-md); margin-bottom: 0.75rem; }
+.mw-rpt-group > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; padding: 0.875rem 1.25rem; cursor: pointer; list-style: none; min-height: 44px; }
+.mw-rpt-group > summary::-webkit-details-marker { display: none; }
+.mw-rpt-group[open] > summary { border-bottom: 1px solid var(--mw-ink-200); }
+.mw-rpt-screen { font-weight: var(--mw-weight-semibold); color: var(--mw-ink-900); }
+.mw-rpt-count { font-weight: var(--mw-weight-bold); color: var(--mw-ink-900); }
+.mw-rpt-meta { font-size: var(--mw-text-xs); color: var(--mw-ink-500); }
+.mw-rpt-body { padding: 1rem 1.25rem; }
+.mw-rpt-frames { margin: 0.5rem 0 0; padding: 0.75rem; background: var(--mw-ink-100); border-radius: var(--mw-radius-sm); font-size: var(--mw-text-xs); color: var(--mw-ink-700); white-space: pre-wrap; word-break: break-word; }
+.mw-rpt-last { font-size: var(--mw-text-sm); color: var(--mw-ink-600); margin: 0 0 1rem; }
+.mw-rpt-note { font-size: var(--mw-text-xs); color: var(--mw-ink-500); margin-top: 1.5rem; }
+.mw-status-badge.mw-rpt-crash { background: var(--mw-color-danger-bg); color: var(--mw-ink-900); }
+.mw-status-badge.mw-rpt-problem { background: var(--mw-light); color: var(--mw-dark); }
+.mw-rpt-current { border-color: var(--mw-green); }
+.mw-rpt-tabs { margin-bottom: 1rem; }
+
+/* Quote view: client notes edited in place */
+.mw-client-notes-text { white-space:pre-line; }
+.mw-client-notes-form[hidden], #clientNotesText[hidden], .mw-client-notes-edit[hidden] { display:none; }
+.mw-client-notes-form textarea { margin-top:6px; }
+.mw-client-notes-actions { display:flex; gap:8px; margin-top:10px; }
+
+/* Quote view: banner when Quote & Measure opened the existing draft */
+.mw-existing-draft { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; }
+.mw-existing-draft-new { font-weight:600; color:var(--mw-green); }
+
+/* Quote cover page: edit on the left, the real PDF on the right */
+.mw-cover-split { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:start; }
+.mw-cover-edit { margin:0; }
+.mw-cover-preview { margin:0; position:sticky; top:12px; }
+.mw-cover-preview iframe { width:100%; height:calc(100vh - 140px); min-height:560px; border:0; background:var(--mw-light); }
+.mw-cover-prop { border-top:1px solid var(--mw-light); padding:10px 0; }
+.mw-cover-prop-head { display:flex; gap:8px; align-items:center; font-weight:600; margin:0; }
+.mw-cover-prop-sub { font-size:12px; margin:2px 0 6px 24px; }
+.mw-cover-actions { display:flex; gap:12px; align-items:center; margin-top:16px; }
+@media (max-width: 991px) { .mw-cover-split { grid-template-columns:1fr; } .mw-cover-preview { position:static; } }

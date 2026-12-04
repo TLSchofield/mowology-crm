@@ -38,6 +38,14 @@ final class ReceiptCameraModel: ObservableObject {
     private var focusSettled = false
     private var closed = false
     private var gotFrame = false
+    // Snap recorder (numbers only, shadow): see SnapRecorderLogic.swift. Read-only on everything above.
+    private var openedAt: TimeInterval?
+    private var lastKeptAt: TimeInterval?
+    private var snapIds: [String] = []
+    private var shotStartedAt: TimeInterval?
+    private var shotHint = "none"
+    private var lightByPerson = false
+    private var shotOutlineForRecord: [CGPoint]?
     /// While the "Discard?" question is up, nothing shoots behind it.
     var paused = false
 
@@ -47,6 +55,7 @@ final class ReceiptCameraModel: ObservableObject {
 
     func start() async {
         camera.flash = .off   // the light is already on; a flash on top only adds glare
+        if openedAt == nil { openedAt = CACurrentMediaTime() }
         camera.receiptFrames = { [weak self] buffer, settled in
             let found = Self.findOutline(buffer)
             let size = CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
@@ -98,6 +107,7 @@ final class ReceiptCameraModel: ObservableObject {
 
     func toggleLight() {
         lightOn.toggle()
+        lightByPerson = true
         camera.setReceiptLight(lightOn)
     }
 
@@ -126,6 +136,8 @@ final class ReceiptCameraModel: ObservableObject {
     func shoot(auto: Bool) {
         guard canShoot else { return }
         isChecking = true
+        shotStartedAt = CACurrentMediaTime()
+        shotHint = Self.hintWord(verdict.hint)
         let shotOutline = outline
         let measured = String(format: "rot %.3f acc %.3f angle %.0f", rotationRate, acceleration, camera.receiptCaptureAngle())
         camera.capturePhoto(location: nil, matchPreview: true) { [weak self] data in
@@ -164,6 +176,8 @@ final class ReceiptCameraModel: ObservableObject {
         }
         if let best = bestTry {
             taken.append(best.image)
+            shotOutlineForRecord = shotOutline
+            recordSnap(auto: auto, outlineFound: shotOutline != nil, sharpness: best.sharpness)
             showSaved(best.image)
         }
         bestTry = nil
@@ -175,6 +189,47 @@ final class ReceiptCameraModel: ObservableObject {
             verdict.shutterUnlocked = false
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    /// One number-only record per kept shot. Runs after the shot is judged, never before it; nothing here can fail the snap.
+    private func recordSnap(auto: Bool, outlineFound: Bool, sharpness: Double) {
+        let began = CACurrentMediaTime()
+        let shotAt = shotStartedAt ?? began
+        SnapRecorder.shared.warm()   // the queue file is read here, inside the measured overhead
+        let corners = shotOutlineForRecord.map { $0.map { (x: Double($0.x), y: Double($0.y)) } }
+        let since = lastKeptAt.map { Int(((shotAt - $0) * 1000).rounded()) }
+        // Auto: camera open to shot. Shutter: the press to the photo saved.
+        let timeMs = auto ? Int(((shotAt - (openedAt ?? shotAt)) * 1000).rounded()) : Int(((began - shotAt) * 1000).rounded())
+        var record = SnapRecordBuilder.snap(
+            at: Date(), auto: auto, timeMs: timeMs,
+            build: SnapRecorder.build, tablet: UIDevice.current.userInterfaceIdiom == .pad,
+            camera: frameSize == .zero ? nil : (Int(frameSize.width), Int(frameSize.height)),
+            outlineArea: corners.flatMap { SnapRecordBuilder.area(of: $0) }, hint: shotHint,
+            torchOn: lightOn, torchByPerson: lightByPerson, deviceModel: SnapRecorder.deviceModel, sincePrevMs: since)
+        record.recorderOverheadMs = min(max(Int(((CACurrentMediaTime() - began) * 1000).rounded()), 0), SnapVocabulary.overheadMax)
+        // A second shot within 10 s of the last kept one: the earlier snap was probably bad (best bad-shot signal).
+        if let prev = snapIds.last, let last = lastKeptAt, shotAt - last < 10 { SnapRecorder.shared.markRetaken(recordId: prev) }
+        snapIds.append(record.recordId)
+        lastKeptAt = shotAt
+        SnapRecorder.shared.begin(record)
+    }
+
+    /// Snap ids of everything `allPhotos()` returns, in the same order (nil for a shot still being retaken).
+    func allSnapIds() -> [String?] {
+        snapIds.map { Optional($0) } + (bestTry == nil ? [] : [nil])
+    }
+
+    /// The person discarded everything taken in this session.
+    func recordDiscardedAll() {
+        for id in snapIds { SnapRecorder.shared.recordDeleted(recordId: id) }
+        snapIds = []
+    }
+
+    private nonisolated static func hintWord(_ hint: ReceiptCameraHint) -> String {
+        switch hint {
+        case .moveCloser: return "move_closer"
+        case .holdStill, .focusing, .findingReceipt, .moveToNext: return "none"
+        }
     }
 
     /// Freezes the kept photo over the preview for a beat. The live view going straight back to "ready" read as no shot taken.
@@ -245,9 +300,13 @@ struct ReceiptCameraView: View {
         .confirmationDialog("Discard \(model.photoCount) \(model.photoCount == 1 ? "receipt" : "receipts")?",
                             isPresented: $confirmDiscard, titleVisibility: .visible) {
             Button("Save \(model.photoCount == 1 ? "it" : "them") and close") {
-                Task { onCapture(await model.allPhotosWhenSettled()) }
+                Task {
+                    let photos = await model.allPhotosWhenSettled()
+                    SnapRecorder.shared.stageCameraIds(model.allSnapIds())
+                    onCapture(photos)
+                }
             }
-            Button("Discard", role: .destructive) { onCancel() }
+            Button("Discard", role: .destructive) { model.recordDiscardedAll(); onCancel() }
             Button("Keep shooting", role: .cancel) {}
         }
     }
@@ -368,7 +427,11 @@ struct ReceiptCameraView: View {
 
             Spacer()
 
-            Button { onCapture(model.allPhotos()) } label: {
+            Button {
+                let photos = model.allPhotos()
+                SnapRecorder.shared.stageCameraIds(model.allSnapIds())
+                onCapture(photos)
+            } label: {
                 Text("Done").font(.headline).foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(Color.MW.green, in: Capsule())

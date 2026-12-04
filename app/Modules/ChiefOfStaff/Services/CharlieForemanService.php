@@ -14,6 +14,8 @@ require_once __DIR__ . '/CharlieInboxService.php';
 require_once __DIR__ . '/CharlieUrgentService.php';
 require_once __DIR__ . '/DeadlineService.php';
 require_once dirname(__DIR__, 3) . '/Services/HeadIdentity.php';
+require_once dirname(__DIR__, 3) . '/Core/Tenant.php';
+require_once dirname(__DIR__, 3) . '/Core/TenantMailPolicy.php';
 
 class CharlieForemanService
 {
@@ -72,6 +74,20 @@ class CharlieForemanService
         if (!$this->urgent->ready()) return ['sent' => 0, 'error' => null];
         $new = $this->urgent->unsent($this->urgent->find());
         if (!$new) return ['sent' => 0, 'error' => null];
+        if (!TenantMailPolicy::forCurrentBusiness($this->db)->ownerAutomationMailAllowed()) {
+            // Email is off. The original business's owner gets the urgent line as a push instead (Tim, 2026-12-02); tenants stay held.
+            if (Tenant::isDefault() && !empty($owner['id']) && class_exists('PushDispatcher')) {
+                try {
+                    $mail = CharlieUrgentService::email($new, CharlieVoice::firstName($owner), $baseUrl);
+                    PushDispatcher::notifyUser((int)$owner['id'], 'Needs you', mb_substr((string)$mail['subject'], 0, 180), ['screen' => 'kaname']);
+                    $this->urgent->record($new, null);
+                    return ['sent' => count($new), 'error' => null, 'via' => 'push'];
+                } catch (Throwable $e) {
+                    error_log('Charlie urgent push: ' . $e->getMessage());
+                }
+            }
+            return ['sent' => 0, 'error' => null, 'off' => true];
+        }
         $to = trim((string)($owner['email'] ?? ''));
         if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL) || !function_exists('sendEmail')) {
             return ['sent' => 0, 'error' => 'Owner has no valid email'];

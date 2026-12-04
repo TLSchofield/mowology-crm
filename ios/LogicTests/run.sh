@@ -28,6 +28,10 @@ run formreasons "$SRC/Core/Design/Ittai/FormReasonRules.swift" "$OUT/main.swift"
 cp "$ROOT/ios/LogicTests/ReceiptCompareTests.swift" "$OUT/main.swift"
 run receiptcompare "$SRC/Core/Models/BookkeeperModels.swift" "$OUT/main.swift"
 
+# Snap an invoice (2026-11-30): outcomes, proposals, confirm body and wording.
+cp "$ROOT/ios/LogicTests/InvoiceSnapTests.swift" "$OUT/main.swift"
+run invoicesnap "$SRC/Features/Invoices/InvoiceSnapLogic.swift" "$OUT/main.swift"
+
 # Receipts list: conservative detection of OCR text that is not a merchant name.
 cp "$ROOT/ios/LogicTests/ReceiptRowTests.swift" "$OUT/main.swift"
 run receiptrow "$SRC/Features/Receipts/ReceiptRowRules.swift" "$OUT/main.swift"
@@ -180,3 +184,7 @@ run onboardingbar "$SRC/Features/Onboarding/OnboardingBarLogic.swift" "$OUT/main
 # Kaname's onboarding-spine brain: persisted done count, completion face, motion phases and screenshot demo states.
 cp "$ROOT/ios/LogicTests/BrainOnSpineTests.swift" "$OUT/main.swift"
 run brainonspine "$SRC/Features/Onboarding/BusinessOnboardingLogic.swift" "$OUT/main.swift"
+
+# Snap recorder, numbers layer (2026-12-02): record content (no text, values or pictures), queue cap 200, batches of 50, offline back-off, resend, sign-out wipe.
+cp "$ROOT/ios/LogicTests/SnapRecorderTests.swift" "$OUT/main.swift"
+run snaprecorder "$SRC/Features/Camera/SnapRecorderLogic.swift" "$OUT/main.swift"

@@ -18,7 +18,11 @@ final class ResetPageSchemaTest extends TestCase
             $this->assertDoesNotMatchRegularExpression('/\btoken_hash\b|\bused_at\b/', $sql, $f);
         }
         $fp = (string)file_get_contents(__DIR__ . '/../../../public/forgot-password.php');
-        $this->assertStringContainsString('INSERT INTO password_reset_tokens (user_id, token, expires_at)', $fp);
+        // The insert lives in one place now: the reservation the web page and the phone path both call (2026-12-01).
+        $this->assertStringContainsString('PasswordResetRequest::reserveToken(', $fp);
+        $svc = (string)file_get_contents(__DIR__ . '/../../../app/Modules/Auth/Services/PasswordResetRequest.php');
+        $this->assertStringContainsString('INSERT INTO password_reset_tokens (user_id, token, expires_at)', $svc);
+        $this->assertDoesNotMatchRegularExpression('/\btoken_hash\b|\bused_at\b/', $svc);
         $rp = (string)file_get_contents(__DIR__ . '/../../../public/reset-password.php');
         $this->assertStringContainsString('WHERE  prt.token = ?', $rp);
         $this->assertStringContainsString('DELETE FROM password_reset_tokens WHERE user_id = ?', $rp);

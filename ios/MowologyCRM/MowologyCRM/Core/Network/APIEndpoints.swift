@@ -102,6 +102,9 @@ enum APIEndpoint {
     /// POST /crm/api/app-vitals.php — crash/hang/speed reports batch (VitalsUploader).
     case appVitals
 
+    /// POST /api/snaps/submit.php — snap recorder, numbers only (SnapRecorder).
+    case snapsSubmit
+
     /// POST /crm/api/pow-actions.php — PoW visit lifecycle (start/end/notes).
     case powActions
 
@@ -123,6 +126,10 @@ enum APIEndpoint {
     /// POST /api/expenses/label-upload — photo of a product bag / machine nameplate (JWT).
     /// Same OCR as a receipt but never an expense: Penny or Otto proposes it on the web.
     case labelUpload
+
+    /// GET /api/expenses/invoice-learn[?id=N] — what Penny read off photographed invoices, waiting for the owner (JWT, billing.edit).
+    /// POST (multipart pages[] + client_key, or JSON action=confirm|discard) is the same URL: the caller passes `method:`.
+    case invoiceLearn(id: Int? = nil)
 
     /// POST /api/expenses/label-accept — "Add it" on a product label photo (JWT, expenses.edit).
     case labelAccept
@@ -432,6 +439,9 @@ enum APIEndpoint {
         case .appVitals:
             return Server.url("/crm/api/app-vitals.php")
 
+        case .snapsSubmit:
+            return Server.url("/api/snaps/submit.php")
+
         case .powActions:
             return Server.url("/crm/api/pow-actions.php")
 
@@ -465,6 +475,11 @@ enum APIEndpoint {
 
         case .labelAccept:
             return URL(string: "\(baseURLString)/expenses/label-accept")
+
+        case .invoiceLearn(let id):
+            var components = URLComponents(string: "\(baseURLString)/expenses/invoice-learn")
+            if let id { components?.queryItems = [URLQueryItem(name: "id", value: String(id))] }
+            return components?.url
 
         case .equipmentOptions:
             return URL(string: "\(baseURLString)/team/equipment-mobile?mode=options")
@@ -802,6 +817,7 @@ enum APIEndpoint {
              .recommendationRecipients,
              .recommendationAskSend,
              .appVitals,
+             .snapsSubmit,
              .powActions,
              .powGpsSync,
              .scheduleJobs,
@@ -810,6 +826,7 @@ enum APIEndpoint {
              .receiptUpload,
              .labelUpload,
              .labelAccept,
+             .invoiceLearn,
              .equipmentOptions,
              .equipmentList,
              .equipmentAction,
@@ -969,10 +986,12 @@ enum APIEndpoint {
              .ownerSearch,
              .ownerSearchContact,
              .quizQuestion,
+             .invoiceLearn,
              .quizStatus: return "GET"
 
         case .quizAction,
              .appVitals,
+             .snapsSubmit,
              .recommendationCreate,
              .recommendationAskSend,
              .scheduleJobPhoto,

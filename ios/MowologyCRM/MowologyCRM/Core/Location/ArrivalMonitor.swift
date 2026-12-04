@@ -103,6 +103,15 @@ final class ArrivalMonitor {
         metrics        = nil
     }
 
+    /// Forget the previous visit entirely (site unknown for the next one).
+    func reset() {
+        siteCoordinate = nil
+        arrivalTime    = nil
+        jobStartTime   = nil
+        worstAccuracy  = 0
+        metrics        = nil
+    }
+
     // MARK: - Observe
 
     /// Called on every accepted GPS fix. Tracks worst accuracy and

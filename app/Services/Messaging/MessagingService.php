@@ -203,6 +203,7 @@ function _normaliseCcList(array $cc, string $to): array
 function _sendEmailMultiAttach(string $to, string $subject, string $htmlBody, array $files, string $fromName, array $cc = []): array
 {
     $mail = _createMailer();
+    $sendBegan = false;
     if ($mail) {
         try {
             $mail->setFrom(_idFromEmail(), _idFromName($fromName));
@@ -213,23 +214,46 @@ function _sendEmailMultiAttach(string $to, string $subject, string $htmlBody, ar
             $mail->Subject = $subject;
             $mail->isHTML(true);
             $mail->Body = $htmlBody;
+            $mail->AltBody = _plainTextOf($htmlBody);
             foreach ($files as $path => $name) {
                 $mail->addAttachment($path, $name);
             }
-            $ok = $mail->send();
+            $sendBegan = true;
+            $ok = _smtpSend($mail);
             logEmailAttempt($to, $subject, $htmlBody, 'PHPMailer SMTP (' . ($mail->Host ?? '') . ', ' . count($files) . ' attachments)', $ok);
             if ($ok) {
                 return ['success' => true, 'method' => 'PHPMailer SMTP', 'error' => null];
             }
             error_log('PHPMailer (multi-attach): send failed — ' . $mail->ErrorInfo);
+            if (!_mayFallBackToMail(true, (string)$mail->ErrorInfo)) {
+                return ['success' => false, 'method' => 'PHPMailer SMTP', 'error' => 'Not confirmed: ' . $mail->ErrorInfo];
+            }
         } catch (\Throwable $e) {
             error_log('PHPMailer (multi-attach) error: ' . $e->getMessage());
             logEmailAttempt($to, $subject, $htmlBody, 'PHPMailer SMTP (FAILED)', false);
+            if (!_mayFallBackToMail($sendBegan, $e->getMessage())) {   // after DATA: maybe queued, never send a second copy
+                return ['success' => false, 'method' => 'PHPMailer SMTP', 'error' => 'Not confirmed: ' . $e->getMessage()];
+            }
         }
     }
 
     $ok = _sendEmailWithAttachments($to, $subject, $htmlBody, $files, $fromName, $cc);
     return ['success' => $ok, 'method' => 'native mail()', 'error' => $ok ? null : 'mail() returned false'];
+}
+
+/**
+ * Make a text safe from carrier link filters (rule 11): nothing link-like may survive.
+ * - scheme:// and www. addresses are removed whole; bare IPv4 addresses lose their dots;
+ * - a dot between a letter or digit and a web-ending-shaped word (2-24 lowercase letters, 2-6 capitals, or a known ending in any case) becomes a space:
+ *   "Acme.ca", "shop.example.co" and "Acme.CA" are caught; prices ($1,240.50), "J.Smith" and sentence ends stay.
+ */
+function _smsStripLinkLike(string $message): string
+{
+    $message = (string)preg_replace('#\b[a-z][a-z0-9+.\-]*://\S*#i', '', $message);
+    $message = (string)preg_replace('#\bwww\.\S*#i', '', $message);
+    $message = (string)preg_replace_callback('/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)/', static fn($m) => str_replace('.', ' ', $m[0]), $message);
+    $message = (string)preg_replace('/(?<=[\p{L}\p{N}])\.(?=(?:(?:[a-z]{2,24}|[A-Z]{2,6}|(?i:ca|com|net|org|info|biz|io|co|app|us|uk|me|shop|store|site|online|xyz|dev|ai|edu|gov))(?![\p{L}\p{N}])|[\p{L}\p{N}-]+\.(?i:ca|com|net|org|info|biz|io|co|app|us|uk|me|shop|store|site|online|xyz|dev|ai|edu|gov)(?![\p{L}\p{N}])))/u', ' ', $message);
+    return trim((string)preg_replace('/ {2,}/', ' ', $message));
 }
 
 /**
@@ -278,7 +302,7 @@ function sendSms(
     // Carriers silently drop texts with anything link-like (rule 11). A business name such as "Acme.ca" can
     // arrive through any template, so every text is made safe here: a dot between a letter or digit and a
     // letter becomes a space ("Acme.ca" → "Acme ca"); prices ($1,240.50) and sentence ends are untouched.
-    $message = (string)preg_replace('/(?<=[\p{L}\p{N}])\.(?=(?:ca|com|net|org|info|biz|io|co|app|us|uk|me|shop|store|site|online|xyz)\b)/iu', ' ', $message);   // only real web endings: "J.Smith" stays (Codex 2026-10-23)
+    $message = _smsStripLinkLike($message);
 
     // Truncate to SMS limit
     if (strlen($message) > 160) {
@@ -289,6 +313,33 @@ function sendSms(
     $errors = [];
     $sentCarriers = [];
     $fromEmail = _idFromEmail();
+
+    // This shared service is also loaded from isolated endpoint harnesses that do not contain app/Core:
+    // load the tenant policy only when it exists, and treat "no policy" as allowed (as for the default business).
+    $smsAllowed = true;
+    $coreDir = dirname(__DIR__, 2) . '/Core';
+    if (is_file($coreDir . '/Tenant.php')) {
+        require_once $coreDir . '/Tenant.php';
+        if (is_file($coreDir . '/TenantMailPolicy.php')) {
+            require_once $coreDir . '/TenantMailPolicy.php';
+            try {
+                $smsAllowed = TenantMailPolicy::forCurrentBusiness(getDB())->smsAllowed();
+            } catch (Throwable $e) {
+                $smsAllowed = Tenant::isDefault();
+            }
+        } else {
+            $smsAllowed = Tenant::isDefault();   // policy file missing on a tenant install: fail closed (Codex 2026-12-02)
+        }
+    }
+    if (!$smsAllowed) {
+        logEmailAttempt('[masked]', 'SMS blocked by tenant policy', '', 'SMS gateway (blocked)', false);
+        return [
+            'success' => false,
+            'carrier' => null,
+            'attempts' => 0,
+            'errors' => ['SMS is disabled for this business'],
+        ];
+    }
 
     // Use native mail() for SMS gateways — NOT PHPMailer.
     // PHPMailer adds MIME headers (Content-Type, MIME-Version, Message-ID, etc.)
@@ -1174,6 +1225,8 @@ function _createMailer(): ?\PHPMailer\PHPMailer\PHPMailer
         $mail->CharSet    = 'UTF-8';
         $mail->Encoding   = '8bit';
         $mail->XMailer    = _idFromName() . ' CRM';
+        // PHPMailer waits 300 seconds by default: a stuck mail server froze the sign-up request for five minutes.
+        $mail->Timeout    = 6;   // per socket operation, not a total: _smtpSend() watches the total
 
         $mail->setFrom(_idFromEmail(), _idFromName());
         $mail->addReplyTo(_idReplyTo(), _idFromName());
@@ -1184,6 +1237,123 @@ function _createMailer(): ?\PHPMailer\PHPMailer\PHPMailer
         return null;
     }
 }
+
+/** True when an element's own attributes hide it from a reader (display:none, hidden, aria-hidden, zero size or opacity). */
+function _htmlElementHidden(\DOMElement $el): bool
+{
+    if ($el->hasAttribute('hidden') || strtolower($el->getAttribute('aria-hidden')) === 'true') return true;
+    $style = strtolower((string)preg_replace('/\s+/', '', $el->getAttribute('style')));
+    return (bool)preg_match('/display:none|visibility:hidden|opacity:0(?![.\d])|max-height:0(?![.\d])|font-size:0(?![.\d])/', $style);
+}
+
+/**
+ * Readable plain text from an HTML email: block ends become line breaks; tags, style/script/head and visually hidden
+ * elements are dropped. One deliberate preheader survives: the FIRST hidden element when no visible text came
+ * before it (it is the preview line the HTML mail itself shows in an inbox list).
+ */
+function _plainTextOf(string $html): string
+{
+    if (!class_exists('DOMDocument')) {
+        $t = preg_replace('#<(style|script|head)\b[^>]*>.*?</\1>#is', '', $html);
+        // no DOM extension: drop hidden elements (no preheader is kept; the HTML part still shows it)
+        $t = preg_replace('#<(\w+)\b[^>]*(?:display\s*:\s*none|visibility\s*:\s*hidden|aria-hidden\s*=\s*["\']true["\']|\shidden\b)[^>]*>.*?</\1>#is', '', (string)$t);
+        $t = preg_replace('#<\s*br\s*/?>|</(p|div|tr|h[1-6]|li)>#i', "\n", (string)$t);
+        $text = html_entity_decode(strip_tags((string)$t), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    } else {
+        $doc = new \DOMDocument();
+        $prev = libxml_use_internal_errors(true);
+        $doc->loadHTML('<?xml encoding="UTF-8">' . $html);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prev);
+        $state = ['seen' => false, 'preheader' => false];
+        $text = _plainTextWalk($doc->documentElement, $state);
+    }
+    $text = preg_replace("/[ \t\xC2\xA0]+/", ' ', (string)$text);
+    $text = preg_replace("/ *\n */", "\n", (string)$text);
+    return trim((string)preg_replace("/\n{3,}/", "\n\n", (string)$text));
+}
+
+function _plainTextWalk(?\DOMNode $node, array &$state): string
+{
+    if ($node === null) return '';
+    $out = '';
+    foreach ($node->childNodes as $c) {
+        if ($c instanceof \DOMText) {
+            $out .= $c->nodeValue;
+            if (trim((string)$c->nodeValue) !== '') $state['seen'] = true;
+        } elseif ($c instanceof \DOMElement) {
+            $tag = strtolower($c->nodeName);
+            if (in_array($tag, ['style', 'script', 'head', 'title'], true)) continue;
+            if (_htmlElementHidden($c)) {
+                if ($state['seen'] || $state['preheader']) continue;
+                $inner = trim(_plainTextWalk($c, $state));
+                if ($inner === '') continue;   // a hidden spacer or pixel is not the preheader
+                $state['preheader'] = true;    // the deliberate preview line
+                $out .= $inner . "\n\n";
+                continue;
+            }
+            $inner = _plainTextWalk($c, $state);
+            $out .= in_array($tag, ['p', 'div', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'table', 'br'], true) ? $inner . "\n" : $inner;
+        }
+    }
+    return $out;
+}
+
+/** True when a PHPMailer error means the connection or login failed before any message was accepted: a safe time for one fast retry. */
+function _smtpConnectFailed(string $message): bool
+{
+    return stripos($message, 'SMTP connect() failed') !== false
+        || stripos($message, 'Could not connect to SMTP host') !== false;   // not 'timed out': that can come after DATA was accepted
+}
+
+/**
+ * True when the mail server certainly did NOT accept the message (connect, TLS, login, sender or recipient refused,
+ * ; "data not accepted" and "recipients failed" are NOT listed: PHPMailer says both after DATA too, e.g. one Cc refused
+ * while the rest were queued), so the native mail() fallback cannot send a second copy. Anything else (a timeout or dropped
+ * connection after DATA, an unknown error) may have been accepted: report "not confirmed" and do not resend.
+ */
+function _smtpNotAccepted(string $message): bool
+{
+    return _smtpConnectFailed($message)
+        || stripos($message, 'Could not authenticate') !== false
+        || stripos($message, 'SMTP Error: The following from address failed') !== false
+        || stripos($message, 'Invalid address') !== false
+        || stripos($message, 'You must provide at least one recipient') !== false
+        || stripos($message, 'Extension missing') !== false;
+}
+
+/** May the native mail() fallback run? Yes when PHPMailer never started sending, or the server certainly refused. */
+function _mayFallBackToMail(bool $sendBegan, string $errorMessage): bool
+{
+    return !$sendBegan || _smtpNotAccepted($errorMessage);
+}
+
+/**
+ * Send with PHPMailer: one fast retry only when the connection itself failed (nothing was accepted yet, so no double
+ * send), and only while the hand-off is inside MW_SMTP_BUDGET_SECONDS. PHPMailer's Timeout is per socket operation, so
+ * the budget is enforced here between attempts and by capping the command time limit to the same value. Inside one
+ * attempt only the per-operation limits apply, so the 20 s is a target, not a hard ceiling.
+ */
+function _smtpSend(\PHPMailer\PHPMailer\PHPMailer $mail): bool
+{
+    $started = microtime(true);
+    $smtp = method_exists($mail, 'getSMTPInstance') ? $mail->getSMTPInstance() : null;
+    if ($smtp && property_exists($smtp, 'Timelimit')) $smtp->Timelimit = (int)$mail->Timeout;
+    try {
+        return $mail->send();
+    } catch (\PHPMailer\PHPMailer\Exception $first) {
+        if (!_smtpConnectFailed($first->getMessage()) || MW_SMTP_BUDGET_SECONDS - (microtime(true) - $started) < 4) throw $first;
+        error_log('PHPMailer: connect failed, retrying once - ' . $first->getMessage());
+        usleep(500000);
+        $left = MW_SMTP_BUDGET_SECONDS - (microtime(true) - $started);
+        $mail->Timeout = (int)max(2, min(6, floor($left)));
+        if ($smtp && property_exists($smtp, 'Timelimit')) $smtp->Timelimit = $mail->Timeout;
+        return $mail->send();
+    }
+}
+
+/** Seconds in which the whole SMTP hand-off (first try, pause, retry) must finish, so a 30 s PHP or proxy limit never kills a send half-way. */
+const MW_SMTP_BUDGET_SECONDS = 20;
 
 /**
  * Send via PHPMailer SMTP.
@@ -1203,6 +1373,7 @@ function _sendViaPhpMailer(
         return null; // PHPMailer not available
     }
 
+    $sendBegan = false;
     try {
         $mail->setFrom(_idFromEmail(), _idFromName($fromName));
         if ($replyTo !== null) {
@@ -1213,14 +1384,23 @@ function _sendViaPhpMailer(
         $mail->Subject = $subject;
         $mail->isHTML(true);
         $mail->Body = $htmlBody;
+        // A plain-text part beside the HTML: mail with HTML only is a common junk-filter signal (2026-11-30).
+        $mail->AltBody = _plainTextOf($htmlBody);
 
         if ($attachmentPath) {
             $mail->addAttachment($attachmentPath, basename($attachmentPath));
         }
 
-        $result = $mail->send();
+        $sendBegan = true;
+        $result = _smtpSend($mail);
 
-        logEmailAttempt($to, $subject, $htmlBody, 'PHPMailer SMTP (' . ($mail->Host ?? '') . ')', $result);
+        $handoff = isset($_SERVER['REQUEST_TIME_FLOAT']) ? max(0.0, microtime(true) - (float)$_SERVER['REQUEST_TIME_FLOAT']) : null;
+        $queueRef = '';
+        if ($result && method_exists($mail, 'getSMTPInstance')) {
+            $smtp = $mail->getSMTPInstance();
+            $queueRef = ($smtp && method_exists($smtp, 'getLastTransactionID')) ? (string)$smtp->getLastTransactionID() : '';
+        }
+        logEmailAttempt($to, $subject, $htmlBody, 'PHPMailer SMTP (' . ($mail->Host ?? '') . ')', $result, $handoff, $queueRef);
 
         if ($result) {
             error_log("PHPMailer: sent to {$to}");
@@ -1230,12 +1410,18 @@ function _sendViaPhpMailer(
 
         return ['success' => $result, 'error' => $result ? null : $mail->ErrorInfo];
 
-    } catch (\PHPMailer\PHPMailer\Exception $e) {
-        error_log("PHPMailer Exception: " . $e->getMessage());
-        logEmailAttempt($to, $subject, $htmlBody, 'PHPMailer SMTP (FAILED)', false);
+    } catch (\Throwable $e) {
+        $isMailer = $e instanceof \PHPMailer\PHPMailer\Exception;
+        error_log(($isMailer ? 'PHPMailer Exception: ' : 'PHPMailer unexpected error: ') . $e->getMessage());
+        logEmailAttempt($to, $subject, $htmlBody, $isMailer ? 'PHPMailer SMTP (FAILED)' : 'PHPMailer (ERROR)', false);
 
-        // Fall back to native mail()
-        error_log("Falling back to native mail() after PHPMailer error");
+        // The native mail() fallback only when the mail server certainly did not take the message. After DATA a
+        // timeout or dropped line may still mean "queued": a second copy would be a duplicate code or invoice.
+        if (!_mayFallBackToMail($sendBegan, $e->getMessage())) {
+            error_log('PHPMailer: delivery not confirmed after the message was sent to the server - not resending');
+            return ['success' => false, 'error' => 'Not confirmed: ' . $e->getMessage()];
+        }
+        error_log('Falling back to native mail() after PHPMailer error');
         if ($attachmentPath) {
             $fallbackResult = _sendEmailWithAttachment($to, $subject, $htmlBody, $attachmentPath, $fromName);
         } else {
@@ -1245,21 +1431,6 @@ function _sendViaPhpMailer(
         return [
             'success' => $fallbackResult,
             'error' => $fallbackResult ? null : ('PHPMailer failed: ' . $e->getMessage() . '; mail() fallback also failed'),
-        ];
-
-    } catch (\Throwable $e) {
-        error_log("PHPMailer unexpected error: " . $e->getMessage());
-        logEmailAttempt($to, $subject, $htmlBody, 'PHPMailer (ERROR)', false);
-
-        if ($attachmentPath) {
-            $fallbackResult = _sendEmailWithAttachment($to, $subject, $htmlBody, $attachmentPath, $fromName);
-        } else {
-            $fallbackResult = _sendSimpleHtmlEmail($to, $subject, $htmlBody, $fromName, $replyTo);
-        }
-
-        return [
-            'success' => $fallbackResult,
-            'error' => $fallbackResult ? null : ('Error: ' . $e->getMessage()),
         ];
     }
 }

@@ -106,4 +106,74 @@ final class AppVersionFeedTest extends TestCase
             $this->assertFalse($a['native_quiz']);
         });
     }
+
+    public function testNewBusinessStartsWithTheQuizAndTheDriverFunctionsOff(): void
+    {
+        $this->withDir(function (string $dir) {
+            $a = AppVersionFeed::forTenant($this->feed(), $dir, 'newco', false)['android'];
+            $this->assertFalse($a['native_quiz']);
+            $this->assertFalse($a['native_trip_report']);
+            $this->assertTrue($a['native_receipts']);   // the rest of the app stays on
+        });
+    }
+
+    public function testNewBusinessIsToldIttaisReleaseNotMowologysWhenTheIttaiFileExists(): void
+    {
+        $this->withDir(function (string $dir) {
+            file_put_contents($dir . '/app-version.ittai.json', json_encode(['android' => [
+                'version' => '2.2.37', 'build' => 69, 'min_version' => '2.2.37', 'min_build' => 69,
+                'apk_url' => '/crm/downloads/ittai-crew-2.2.37.apk', 'apk_sha256' => str_repeat('c', 64), 'released' => '2026-12-03',
+                'release_notes' => 'n', 'force_update' => false, 'native_quiz' => true]]));
+            $base = $this->feed();
+            $a = AppVersionFeed::forTenant($base, $dir, 'newco', false)['android'];
+            $this->assertSame('2.2.37', $a['version']);
+            $this->assertSame(69, $a['build']);
+            $this->assertSame('/crm/downloads/ittai-crew-2.2.37.apk', $a['apk_url']);
+            $this->assertNotSame($base['android']['apk_url'], $a['apk_url']);
+            $this->assertFalse($a['native_quiz'], 'a switch in the Ittai release file must not turn the quiz on for a new business');
+            $this->assertTrue($a['native_receipts']);
+        });
+    }
+
+    public function testATenantWithItsOwnFileIsNotTouchedByTheIttaiFile(): void
+    {
+        $this->withDir(function (string $dir) {
+            file_put_contents($dir . '/app-version.ittai.json', json_encode(['android' => ['version' => '9.9.9', 'build' => 999]]));
+            file_put_contents($dir . '/app-version.heritage.json', json_encode(['android' => ['version' => '2.2.35', 'build' => 67]]));
+            $a = AppVersionFeed::forTenant($this->feed(), $dir, 'heritage', false)['android'];
+            $this->assertSame('2.2.35', $a['version']);
+            $this->assertSame(67, $a['build']);
+        });
+    }
+
+    public function testAnUnreadableIttaiFileFallsBackToTheSharedRelease(): void
+    {
+        $this->withDir(function (string $dir) {
+            file_put_contents($dir . '/app-version.ittai.json', '{nope');
+            $base = $this->feed();
+            $a = AppVersionFeed::forTenant($base, $dir, 'newco', false)['android'];
+            $this->assertSame($base['android']['version'], $a['version']);
+            $this->assertFalse($a['native_quiz']);
+        });
+    }
+
+    public function test_a_broken_ittai_release_block_is_ignored_not_pushed_as_a_required_update(): void
+    {
+        $base = ['android' => ['version' => '2.2.24', 'build' => 130, 'min_build' => 130, 'apk_url' => '/m.apk', 'apk_sha256' => str_repeat('a', 64)]];
+        $good = str_repeat('b', 64);
+        // no hash, lower build than a positive integer, no url, a build that is not a number: all ignored
+        foreach ([
+            ['build' => 120, 'force_update' => true, 'apk_sha256' => ''],
+            ['build' => 'x', 'apk_url' => '/i.apk', 'apk_sha256' => $good],
+            ['build' => 70, 'apk_url' => '', 'apk_sha256' => $good],
+            ['build' => 70, 'apk_url' => '/i.apk', 'apk_sha256' => 'not-a-hash'],
+        ] as $bad) {
+            $out = AppVersionFeed::newBusiness($base, ['android' => $bad]);
+            $this->assertSame('2.2.24', $out['android']['version'], 'a broken block must not replace the release');
+            $this->assertSame('/m.apk', $out['android']['apk_url']);
+        }
+        $ok = AppVersionFeed::newBusiness($base, ['android' => ['version' => '2.2.37', 'build' => 69, 'min_build' => 69, 'apk_url' => '/i.apk', 'apk_sha256' => $good]]);
+        $this->assertSame('2.2.37', $ok['android']['version']);
+        $this->assertSame(69, $ok['android']['build']);
+    }
 }

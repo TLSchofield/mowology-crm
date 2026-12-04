@@ -50,6 +50,7 @@ try {
     }
 
     require_once APP_ROOT . '/Modules/Team/Services/TrackingIngestService.php';
+    require_once APP_ROOT . '/Modules/Team/Services/TrackingConsentService.php';
 
     $input  = json_decode(file_get_contents('php://input'), true) ?? [];
     $nowTs  = time();
@@ -69,6 +70,7 @@ try {
     // and is told so, which is how a server-side clock-out reaches the phone.
     $flags      = $ingest->userFlags($userId);
     $consentOk  = $ingest->consentOk($userId);
+    $consentWithdrawn = (new TrackingConsentService($db))->withdrawnAt($userId) !== null;
     $clockedIn  = (bool)getActiveClockEntry($userId);
     $mayCollect = $flags['active'] && $flags['tracking'] && $consentOk;
 
@@ -141,7 +143,7 @@ try {
         'policy'       => TrackingIngestService::policy(
             $flags['active'], $flags['tracking'], $consentOk, $clockedIn,
             $activeTimer ? (int)$activeTimer['visit_id'] : null,
-            $ingest->onBreak($userId)
+            $ingest->onBreak($userId), $consentWithdrawn
         ),
     ]);
 

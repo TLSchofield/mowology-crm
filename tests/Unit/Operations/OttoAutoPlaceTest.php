@@ -26,6 +26,30 @@ class OttoAutoPlaceTest extends TestCase
         };
     }
 
+    public function test_border_note_says_why_otto_did_not_draw_the_border(): void
+    {
+        $none = ['pin_text' => null, 'border_text' => null, 'tried' => null];
+
+        $this->assertStringContainsString('switched off', OttoAutoPlaceService::borderNote($none, true, false));
+
+        $noPin = OttoAutoPlaceService::borderNote($none, false, true);
+        $this->assertStringContainsString('no map pin', $noPin);
+        $this->assertStringContainsString('Pin it first', $noPin);
+        $this->assertStringContainsString(
+            'pin it by hand',
+            OttoAutoPlaceService::borderNote(['pin_text' => OttoAutoPlaceService::pinReasonText('not_found')] + $none, false, true)
+        );
+
+        $recorded = OttoAutoPlaceService::borderNote(
+            ['border_text' => OttoAutoPlaceService::reasonText('too_big'), 'tried' => '2026-12-02'], true, true
+        );
+        $this->assertStringContainsString("Otto couldn't draw this one.", $recorded);
+        $this->assertStringContainsString('over 20,000', $recorded);
+
+        $this->assertStringContainsString("hasn't looked", OttoAutoPlaceService::borderNote($none, true, true));
+        $this->assertStringContainsString("didn't place a border", OttoAutoPlaceService::borderNote(['tried' => '2026-12-02'] + $none, true, true));
+    }
+
     public function test_strata_units_with_one_outline_become_one_lot(): void
     {
         $f = self::lotFeature('Building Strata', 'BCS914');

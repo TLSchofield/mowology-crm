@@ -745,5 +745,5 @@ Penny reads an invoice the owner already has (a supplier's, or one they issued) 
 `InvoiceReader` (Sonnet; `ops_settings.invoice_reader_model` to change) reads 1-6 photo/PDF pages; `InvoiceLearnService` stores one
 pending row in `invoice_learn_batches` (migration 1465; pages in the deny-all `uploads/invoice-learn` folder; `client_key` makes a
 retried upload one row) and, on confirm, adds only the kept rows through `ProductQuickAddService`. It never creates an invoice, a
-payment or income. API `POST/GET /api/expenses/invoice-learn` (JWT, `billing.edit`). Android: Add > Snap an invoice. Owed: iPhone,
-a web "From your invoices" page, the emailed-invoice route, unit inference, and a check on photographed paper invoices.
+payment or income. API `POST/GET /api/expenses/invoice-learn` (Bearer JWT for the phones, or the CRM web session + `csrf_token` on POST; `billing.edit` either way, 2026-11-30). Android: Add > Snap an invoice.
+Web: `/crm/products/from-invoices.php` ("From your invoices", linked from Products & Services; `invoice-learn.js`, `.mw-il-*` in `mowology-brand.css`): pick 1-6 pages, Penny reads (10-40 s, retried with the same `client_key`), the owner unticks or edits name/price/unit and adds; earlier unreviewed batches are listed at the top. Unavailable offline (says so). The web session is released before the read so other tabs keep working. Owed: iPhone, the emailed-invoice route, unit inference, and a check on photographed paper invoices.

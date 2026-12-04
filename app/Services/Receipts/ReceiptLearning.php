@@ -244,7 +244,7 @@ function addCategoryLesson(PDO $db, int $vendorId, ?string $vendorName, string $
     if ($existing) {
         $db->prepare("UPDATE receipt_parse_lessons SET times_seen = times_seen + 1, updated_at = NOW() WHERE id = ?")
            ->execute([$existing['id']]);
-        if ((int)$existing['times_seen'] >= 2) {
+        if ((int)$existing['times_seen'] >= 1) {
             $db->prepare("
                 INSERT INTO vendor_parse_profiles (vendor_id, learned_accounting_category, category_correction_count)
                 VALUES (?, ?, 1)

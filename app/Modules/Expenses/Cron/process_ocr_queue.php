@@ -89,11 +89,13 @@ ftruncate($lockHandle, 0);
 fwrite($lockHandle, (string)getmypid());
 fflush($lockHandle);
 register_shutdown_function(function () use ($lockHandle, $lockPath) {
+    // Remove the file while the lock is still held, then release: unlocking first let a second worker lock the
+    // old file and a third create a fresh one at the same path (Codex nightly 2026-12-01).
+    @unlink($lockPath);
     if (is_resource($lockHandle)) {
         flock($lockHandle, LOCK_UN);
         fclose($lockHandle);
     }
-    @unlink($lockPath);
 });
 
 // ── Logger ────────────────────────────────────────────────────────────

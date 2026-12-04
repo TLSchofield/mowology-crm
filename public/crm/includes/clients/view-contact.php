@@ -265,6 +265,9 @@
                         <a href="quote-workflow.php?contact_id=<?php echo (int)$clientId; ?>&property_id=<?php echo (int)$contactProperties[0]['id']; ?>" class="btn btn-sm btn-outline-success">
                           <i data-feather="file-text"></i> New Quote
                         </a>
+                        <a href="quotes/cover.php?contact_id=<?php echo (int)$clientId; ?>" class="btn btn-sm btn-outline-secondary ml-1" title="A cover page with your logo and each property's notes, to put in front of the quotes">
+                          <i data-feather="file"></i> Cover PDF
+                        </a>
                       <?php endif; ?>
                     </div>
                   </div>

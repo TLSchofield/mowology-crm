@@ -25,6 +25,8 @@ require_once APP_ROOT . '/Core/config.php';
 require_once APP_ROOT . '/Core/Auth/auth.php';
 require_once APP_ROOT . '/Core/Auth/AttemptThrottle.php';
 require_once APP_ROOT . '/Core/Auth/ResetCaptcha.php';
+require_once APP_ROOT . '/Services/BusinessIdentity.php';
+require_once APP_ROOT . '/Modules/Auth/Services/PasswordResetRequest.php';
 require_once APP_ROOT . '/Services/Messaging/MessagingService.php'; // sendCrmEmail(): SMTP + fallback + logging (was the legacy mail()-only EmailHelper)
 
 // ── Handle POST ───────────────────────────────────────────────────────────
@@ -49,37 +51,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $row = $user->fetch(PDO::FETCH_ASSOC);
 
         if ($row) {
+            // Mowology's own address keeps its short link; any other business's mail names that business and links to ITS page.
+            $isMowology = Tenant::isDefault();
+            // No line breaks in the business name: it goes into the Subject header.
+            $bizName  = $isMowology ? 'Mowology'
+                : (trim((string)preg_replace('/[\r\n\x00-\x1F]+/', ' ', (string)(BusinessIdentity::get()['name'] ?? ''))) ?: 'Ittai');
+            $bizHtml  = htmlspecialchars($bizName, ENT_QUOTES, 'UTF-8');
+            $siteUrl  = $isMowology ? 'https://mowology.ca' : (rtrim(Tenant::appUrl(), '/') ?: Tenant::ownAddress());
+            if ($siteUrl === '') {
+                // No registered address means no safe link: send nothing, say the same thing as any other request.
+                error_log('Web password reset: no registered address for this business - no link sent');
+            } else {
             // Generate a cryptographically secure token
             $rawToken  = bin2hex(random_bytes(32));           // 64 hex chars
             $tokenHash = hash('sha256', $rawToken);
 
-            // Same table shape as the working loginAuth flow (2026-10-12): production's
-            // password_reset_tokens has `token` (the sha256 of the raw token), no token_hash/used_at —
-            // this page used to fatal on every request. One live link per user; used = deleted.
-            $db->prepare("DELETE FROM password_reset_tokens WHERE user_id = ?")
-               ->execute([(int)$row['id']]);
-
-            // Store the hash (never the raw token). Expiry in MySQL time, compared with NOW() on use.
-            $db->prepare("INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 1 HOUR))")
-               ->execute([(int)$row['id'], $tokenHash]);
+            // Same table shape as the working loginAuth flow (2026-10-12): production's password_reset_tokens has `token`
+            // (the sha256 of the raw token). One live link per user; the reservation (row-locked, before anything is sent)
+            // retires the older ones and refuses a second request that arrives within moments of the first.
+            try {
+            if (PasswordResetRequest::reserveToken($db, (int)$row['id'], $tokenHash)) {
             $expiresAt = (string)$db->query("SELECT DATE_ADD(NOW(), INTERVAL 1 HOUR)")->fetchColumn();
 
-            // Build reset URL
-            $resetUrl = 'https://mowology.ca/reset-password?token=' . urlencode($rawToken);
+            $resetUrl = $isMowology
+                ? 'https://mowology.ca/reset-password?token=' . urlencode($rawToken)
+                : $siteUrl . '/loginAuth/reset_password.php?token=' . urlencode($rawToken);
+            $footer   = $isMowology ? 'Mowology Landscaping · Vancouver, BC · (778) 846-9273' : $bizHtml . ' · Ittai';
+            $accountName = $isMowology ? 'Mowology Field Manager' : $bizHtml;
             $name     = htmlspecialchars($row['full_name'] ?? 'there');
 
-            $subject  = 'Reset your Mowology password';
+            $subject  = $isMowology ? 'Reset your Mowology password' : 'Reset your password - ' . $bizName;
             $body     = <<<HTML
             <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;">
               <div style="text-align:center;margin-bottom:28px;">
                 <div style="display:inline-block;background:#2D8659;border-radius:50%;width:56px;height:56px;line-height:56px;text-align:center;">
                   <span style="color:#fff;font-size:28px;">🌿</span>
                 </div>
-                <h2 style="color:#1A5F4A;margin:12px 0 0;">Mowology</h2>
+                <h2 style="color:#1A5F4A;margin:12px 0 0;">{$bizHtml}</h2>
               </div>
               <h3 style="color:#1a1a1a;margin:0 0 12px;">Reset your password</h3>
               <p style="color:#444;line-height:1.6;margin:0 0 24px;">Hi {$name},<br><br>
-                We received a request to reset the password for your Mowology Field Manager account.
+                We received a request to reset the password for your {$accountName} account.
                 Click the button below to choose a new password. This link expires in <strong>1 hour</strong>.
               </p>
               <div style="text-align:center;margin:24px 0;">
@@ -95,12 +107,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               </p>
               <hr style="border:none;border-top:1px solid #eee;margin:24px 0;">
               <p style="color:#aaa;font-size:12px;text-align:center;margin:0;">
-                Mowology Landscaping · Vancouver, BC · (778) 846-9273
+                {$footer}
               </p>
             </div>
 HTML;
 
-            sendCrmEmail($email, $subject, $body);
+            if (!sendCrmEmail($email, $subject, $body)) {
+                // Nothing went out: give the reservation back so a retry a moment later is not taken for a duplicate.
+                try { $db->prepare('DELETE FROM password_reset_tokens WHERE user_id = ? AND token = ?')->execute([(int)$row['id'], $tokenHash]); } catch (Throwable $e) { /* expires in an hour anyway */ }
+            }
+            }   // reserved
+            } catch (Throwable $e) {
+                // A database error or a failed send must look like any other request, and must not leave an unsent link blocking a retry.
+                error_log('Web password reset error: ' . get_class($e));
+                try { $db->prepare('DELETE FROM password_reset_tokens WHERE user_id = ? AND token = ?')->execute([(int)$row['id'], $tokenHash]); } catch (Throwable $e2) { /* expires in an hour anyway */ }
+            }
+            }   // has an address
         }
 
         // Always show success — avoids email enumeration
