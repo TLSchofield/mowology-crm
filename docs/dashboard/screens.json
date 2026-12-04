@@ -1,0 +1,14 @@
+{
+  "_comment": "The gallery's screen list, in review order. Add a screen here and drop <area>/<screen>-ios.png and -android.png into screens/. The area key is the folder name.",
+  "areas": [
+    {"key": "onboarding", "title": "Onboarding", "screens": [["welcome", "Welcome"], ["sign-in", "Sign in"], ["create-business", "Create the business"], ["company", "Company step"], ["location", "Location question"], ["messages", "Messages consent"]]},
+    {"key": "schedule", "title": "Schedule", "screens": [["day", "Day, with stops"], ["day-empty", "Day, no jobs"], ["map", "Map"], ["visit", "Visit"], ["work-record", "Work record"]]},
+    {"key": "time-clock", "title": "Time clock", "screens": [["clock-in", "Clock in"], ["break", "Break"], ["clock-out", "Clock out"]]},
+    {"key": "trip-gate", "title": "Trip gate", "screens": [["driving-question", "Are you driving today?"], ["pre-trip", "Pre-trip report"], ["post-trip", "Post-trip report"], ["offline", "Gate offline"]]},
+    {"key": "receipts", "title": "Receipts", "screens": [["capture", "Capture"], ["review", "Review"], ["list", "List"]]},
+    {"key": "add-menu", "title": "Add menu", "screens": [["menu", "Add menu"], ["greyed-item", "Greyed item answer"]]},
+    {"key": "kaname-heads", "title": "Kaname heads", "screens": [["kaname", "Kaname"], ["penny", "Penny"], ["otto", "Otto"], ["sam", "Sam"], ["mia", "Mia"], ["yui", "Yui"], ["ada", "Ada"]]},
+    {"key": "money", "title": "Money", "screens": [["overview", "Overview"], ["gst", "GST"], ["accountant", "Accountant step"]]},
+    {"key": "account", "title": "Account", "screens": [["account", "Account"], ["switch-business", "Switch business"], ["notifications", "Notifications"]]}
+  ]
+}

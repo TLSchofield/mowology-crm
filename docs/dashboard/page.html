@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ittai dashboard</title>
+<style>
+  :root { --page:#F4F5F3; --surface:#fff; --sunk:#EEF1EE; --line:#D9DFDA; --text:#131D17; --meta:#48534C;
+          --indigo:#233A5E; --gold:#A8843A; --pass:#1A5A39; --fail:#A33A2B; --warn:#8A6A1F; --idle:#9AA39D; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--text); font:16px/1.45 -apple-system,"Inter","Segoe UI",sans-serif; }
+  header { background:var(--indigo); color:#fff; padding:22px 32px; border-bottom:4px solid var(--gold); display:flex; align-items:baseline; gap:20px; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:24px; font-weight:650; letter-spacing:-.01em; }
+  header span { opacity:.8; font-size:14px; }
+  nav { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+  nav a { color:#fff; text-decoration:none; font-size:13px; padding:5px 10px; border:1px solid rgba(255,255,255,.35); border-radius:999px; }
+  main { max-width:1240px; margin:0 auto; padding:24px 28px 70px; display:grid; gap:24px; }
+  section { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:20px 22px; scroll-margin-top:12px; }
+  h2 { margin:0 0 14px; font-size:18px; display:flex; gap:10px; align-items:baseline; }
+  h2 i { font-style:normal; color:var(--gold); font-weight:700; }
+  h2 small { font-weight:400; color:var(--meta); font-size:13px; margin-left:auto; }
+  .meta { color:var(--meta); font-size:14px; }
+  ul.need { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+  ul.need li { padding:10px 12px; border:1px solid var(--line); border-left:4px solid var(--indigo); border-radius:8px; }
+  ul.need li.client { border-left-color:var(--fail); background:#FBF3F1; }
+  ul.need b { display:block; } ul.need .why { color:var(--meta); font-size:14px; }
+  .tag { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; padding:2px 7px; border-radius:999px; background:var(--sunk); color:var(--meta); margin-right:6px; vertical-align:2px; }
+  .tag.client { background:var(--fail); color:#fff; } .tag.paid { background:var(--gold); color:#fff; } .tag.wait { background:var(--warn); color:#fff; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--meta); padding:6px 8px; border-bottom:1px solid var(--line); }
+  td { padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  tr.paid td { background:#FBF8EF; } td.num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .tablewrap { overflow-x:auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; }
+  .stage { border:1px solid var(--line); border-radius:10px; padding:10px 12px; border-top:5px solid var(--idle); }
+  .stage.pass { border-top-color:var(--pass); } .stage.fail { border-top-color:var(--fail); }
+  .stage b { font-size:13px; } .stage .st { font-weight:700; font-size:13px; } .stage.pass .st { color:var(--pass); } .stage.fail .st { color:var(--fail); } .stage.notrun .st { color:var(--meta); }
+  .stage .n { color:var(--meta); font-size:12px; }
+  .dev { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .dev b { font-size:15px; } .dev .id { color:var(--meta); font:12px ui-monospace,Menlo,monospace; word-break:break-all; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:var(--idle); } .dot.ok { background:var(--pass); } .dot.bad { background:var(--fail); }
+  .area { margin-top:18px; } .area h3 { margin:0 0 8px; font-size:15px; color:var(--indigo); border-bottom:2px solid var(--gold); padding-bottom:4px; display:flex; }
+  .area h3 small { margin-left:auto; color:var(--meta); font-weight:400; }
+  .shots { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
+  .shot { border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .shot .t { font-weight:600; font-size:14px; margin-bottom:6px; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .cell { text-align:center; font-size:11px; color:var(--meta); }
+  .cell img { width:100%; aspect-ratio:9/19; object-fit:cover; object-position:top; border-radius:8px; border:1px solid var(--line); background:var(--sunk); display:block; cursor:zoom-in; }
+  .cell .ph { width:100%; aspect-ratio:9/19; border-radius:8px; border:1.5px dashed var(--line); background:var(--sunk); display:grid; place-items:center; color:var(--idle); font-size:12px; }
+  ul.find { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+  ul.find li { border:1px solid var(--line); border-radius:8px; padding:9px 12px; } ul.find li.trapped { border-left:4px solid var(--fail); }
+  ul.find a { color:var(--indigo); font-size:13px; } ul.find .d { color:var(--meta); font-size:14px; }
+  .act { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  .act button { font:inherit; font-size:13px; padding:5px 11px; border:1px solid var(--line); background:var(--surface); border-radius:999px; cursor:pointer; color:var(--text); }
+  .act button:hover { border-color:var(--indigo); } .act button.on { background:var(--indigo); color:#fff; border-color:var(--indigo); }
+  .act input { font:inherit; font-size:13px; padding:5px 10px; border:1px solid var(--field,#78827B); border-radius:8px; flex:1; min-width:180px; }
+  .chip { font-size:12px; padding:2px 9px; border-radius:999px; background:var(--sunk); color:var(--meta); }
+  .chip.open { background:#F3E9CC; color:var(--warn); } .chip.routed { background:#DCE5F3; color:var(--indigo); } .chip.done { background:#D9EBDF; color:var(--pass); } .chip.question { background:#F4D9D3; color:var(--fail); }
+  .hint { color:var(--meta); font-size:12px; margin:0 0 10px; }
+  #zoom { position:fixed; inset:0; background:rgba(19,29,23,.88); display:none; place-items:center; z-index:9; cursor:zoom-out; }
+  #zoom img { max-height:94vh; max-width:94vw; border-radius:10px; } #zoom.on { display:grid; }
+  @media (max-width:760px){ header{padding:16px} main{padding:14px 12px 50px} }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ittai dashboard</h1><span id="upd">loading…</span>
+  <nav><a href="#s1">Needs Tim</a><a href="#s2">Clients</a><a href="#s3">Test bench</a><a href="#s4">Walk</a><a href="#s5">Screens</a><a href="#s6">Findings</a></nav>
+</header>
+<main>
+  <section id="s1"><h2><i>1</i> Needs Tim <small id="c1"></small></h2><p class="hint">Buttons tell the steward chat what you decided. Anything that publishes or deploys still needs your typed yes in that chat.</p><ul class="need" id="b1"></ul></section>
+  <section id="s2"><h2><i>2</i> Clients and releases <small>Android feed served now; sign-in is from notes, not live</small></h2><div class="tablewrap" id="b2"></div></section>
+  <section id="s3"><h2><i>3</i> Test bench <small>from bench.json</small></h2><div class="grid" id="b3"></div></section>
+  <section id="s4"><h2><i>4</i> Walk status <small>fixed order, stages 0 to 12</small></h2><div class="grid" id="b4"></div></section>
+  <section id="s5"><h2><i>5</i> Screens <small id="c5">iPhone is the design reference; Android beside it</small></h2><div id="b5"></div></section>
+  <section id="s6"><h2><i>6</i> Findings <small id="c6">newest first</small></h2><ul class="find" id="b6"></ul></section>
+</main>
+<div id="zoom"><img alt=""></div>
+<script>
+const $ = id => document.getElementById(id);
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function add(p, ...kids) { kids.forEach(k => k && p.appendChild(k)); return p; }
+const docLink = (f, label) => { const a = el('a', '', label || f.split('/').pop()); a.href = '/doc/' + f.replace(/^docs\//, 'docs/'); a.target = '_blank'; return a; };
+
+const VERBS = [['approve', 'Approve'], ['hold', 'Hold'], ['not-now', 'Not now'], ['next', 'Do next'], ['answer', 'Answer…']];
+const LABEL = { approve: 'you approved', hold: 'you said hold', 'not-now': 'you said not now', next: 'you said do next', answer: 'you answered' };
+async function send(id, title, verb, text) {
+  const r = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, title, verb, text }) });
+  if (!r.ok) { alert('Could not record that (' + r.status + ')'); return; } load();
+}
+function actionBar(id, title, st) {
+  const bar = el('div', 'act');
+  if (st) { const note = { open: 'waiting for the steward', routed: 'sent on', done: 'done', question: 'the steward has a question' }[st.status] || st.status;
+    bar.appendChild(el('span', 'chip ' + st.status, (LABEL[st.verb] || 'decided') + ' · ' + note + (st.note ? ': ' + st.note : ''))); if (st.text) bar.appendChild(el('span', 'meta', '“' + st.text + '”')); }
+  VERBS.forEach(([v, label]) => { const b = el('button', st && st.verb === v ? 'on' : '', label);
+    b.onclick = () => { if (v !== 'answer') return send(id, title, v, ''); b.disabled = true; const i = el('input'); i.placeholder = 'Your answer, then Enter'; i.maxLength = 1000;
+      i.onkeydown = e => { if (e.key === 'Enter' && i.value.trim()) send(id, title, 'answer', i.value.trim()); }; bar.appendChild(i); i.focus(); };
+    bar.appendChild(b); });
+  return bar;
+}
+function render(d) {
+  if (document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.closest('.act')) return;  // do not wipe a half-typed answer
+  const A = d.actions || {};
+  $('upd').textContent = 'read from the repo ' + d.updated + ' · refreshes every 30 s';
+  // 1
+  $('c1').textContent = d.tim.length + ' items';
+  $('b1').replaceChildren(...d.tim.map(i => { const li = el('li', i.client ? 'client' : '');
+    const b = el('b'); if (i.client) b.appendChild(el('span', 'tag client', 'client')); b.appendChild(document.createTextNode(i.title));
+    return add(li, b, i.why ? el('span', 'why', i.why) : null, actionBar(i.id, i.title, A[i.id])); }));
+  if (!d.tim.length) $('b1').appendChild(el('li', '', 'Nothing in docs/dashboard/tim.md.'));
+  // 2
+  const t = el('table'); t.appendChild(add(el('thead'), add(el('tr'), ...['Business', 'Android version', 'Build', 'Min build', 'Signed in?', 'Note'].map(h => el('th', '', h)))));
+  const tb = el('tbody');
+  d.clients.tenants.forEach(c => {
+    const tr = el('tr', c.paying ? 'paid' : ''); const n = el('td'); n.appendChild(el('b', '', c.name));
+    if (c.paying) n.appendChild(el('span', 'tag paid', 'paying · ' + c.who));
+    if (c.own) n.appendChild(el('span', 'tag', 'own'));
+    n.appendChild(el('div', 'meta', c.feed));
+    const si = el('td'); if (c.waiting) si.appendChild(el('span', 'tag wait', 'waiting on first sign-in')); else si.textContent = c.signed_in;
+    add(tr, n, el('td', 'num', c.version), el('td', 'num', c.build), el('td', 'num', c.min_build + (c.force ? ' (forced)' : '')), si, el('td', 'meta', c.note)); tb.appendChild(tr); });
+  t.appendChild(tb); $('b2').replaceChildren(t);
+  $('b2').appendChild(el('p', 'meta', 'A business with no feed file is told: ' + d.clients.default.version + ' (build ' + d.clients.default.build + ', min ' + d.clients.default.min_build + ').'));
+  // 3
+  $('b3').replaceChildren(...d.bench.map(v => { const x = el('div', 'dev'); const ok = /on adb|fine|ok|connected/i.test(v.state), bad = /not on|offline|down/i.test(v.state);
+    const h = el('b'); h.appendChild(el('span', 'dot ' + (ok ? 'ok' : bad ? 'bad' : ''))); h.appendChild(document.createTextNode(v.name));
+    return add(x, h, el('div', 'id', v.id), el('div', '', v.app + ' · ' + v.build), el('div', 'meta', 'business: ' + v.business), el('div', 'meta', v.state + (v.checked ? ' (checked ' + v.checked + ')' : ' (never checked)')), el('div', 'meta', v.note)); }));
+  // 4
+  $('b4').replaceChildren(...d.walk.map(w => { const x = el('div', 'stage ' + w.state);
+    const lab = { pass: '✓ pass', fail: '✗ fail', notrun: '– not run' }[w.state];
+    add(x, el('div', 'n', 'Stage ' + w.n), el('b', '', w.title), el('div', 'st', lab + (w.date ? ' · ' + w.date : '')));
+    if (w.note) x.appendChild(el('div', 'meta', w.note)); if (w.file) x.appendChild(docLink(w.file)); return x; }));
+  // 5
+  $('c5').textContent = d.screens.have + ' of ' + d.screens.total + ' screenshots saved · iPhone is the design reference; Android beside it';
+  const g = $('b5'); g.replaceChildren();
+  d.screens.areas.forEach(a => { const box = el('div', 'area'); const got = a.screens.reduce((n, s) => n + !!s.ios + !!s.android, 0);
+    box.appendChild(add(el('h3', '', a.title), el('small', '', got + ' / ' + a.screens.length * 2)));
+    const row = el('div', 'shots');
+    a.screens.forEach(s => { const c = el('div', 'shot'); c.appendChild(el('div', 't', s.title)); const pair = el('div', 'pair');
+      [['ios', 'iPhone'], ['android', 'Android']].forEach(([k, label]) => { const cell = el('div', 'cell');
+        if (s[k]) { const im = el('img'); im.src = s[k]; im.loading = 'lazy'; im.alt = s.title + ' ' + label; im.onclick = () => { $('zoom').firstElementChild.src = s[k]; $('zoom').classList.add('on'); }; cell.appendChild(im); }
+        else cell.appendChild(el('div', 'ph', 'not saved yet'));
+        cell.appendChild(document.createTextNode(label)); pair.appendChild(cell); });
+      c.appendChild(pair); row.appendChild(c); });
+    box.appendChild(row); g.appendChild(box); });
+  // 6
+  $('c6').textContent = d.findings.length + ' open · newest first';
+  $('b6').replaceChildren(...d.findings.map(f => { const li = el('li', f.trapped ? 'trapped' : ''); const b = el('b', '', f.title);
+    return add(li, b, el('div', 'd', f.detail), add(el('div'), el('span', 'meta', f.date + ' · '), docLink(f.file, f.doc)), actionBar(f.id, f.title, A[f.id])); }));
+  if (!d.findings.length) $('b6').appendChild(el('li', '', 'No findings parsed from docs/reviews/*2026-12-0*.md.'));
+}
+$('zoom').onclick = () => $('zoom').classList.remove('on');
+async function load() { try { render(await (await fetch('/api/status')).json()); } catch (e) { $('upd').textContent = 'could not read the repo files: ' + e; } }
+load(); setInterval(load, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "_comment": "Static notes per business: who it is, and whether the account has EVER signed in. Written from notes, never from a live login. Update the 'signed_in' line when a note says it changed. Feeds are read from public/crm/downloads/ on every request.",
+  "tenants": [
+    {"key": "heritage", "name": "Heritage Tree", "who": "Sam", "paying": true, "feed": "app-version.heritage.json", "signed_in": "never", "note": "Waiting on first sign-in. Unclaimed owner row, no phone registered (production check 2026-12-02). Install email held until the fixed build is published."},
+    {"key": "ferntree", "name": "Fern Tree Gardens", "who": "Claudia", "paying": true, "feed": "app-version.ferntree.json", "signed_in": "never", "note": "Waiting on first sign-in. Same state as Heritage (production check 2026-12-02). Install email held."},
+    {"key": "qatest", "name": "QA business", "paying": false, "feed": "app-version.qatest.json", "signed_in": "test only", "note": "QA driver on the Samsung A32 walks the Nigel-readiness set; carries the 2.2.38 self-update test build."},
+    {"key": "rehearsal", "name": "Rehearsal", "paying": false, "feed": "app-version.rehearsal.json", "signed_in": "test only", "note": "Claudia dress rehearsal business; walks use it."},
+    {"key": "rehearsal2", "name": "Rehearsal 2", "paying": false, "feed": "app-version.rehearsal2.json", "signed_in": "test only", "note": "Claudia walk 2 business."},
+    {"key": "samtest", "name": "samtest", "paying": false, "feed": "app-version.samtest.json", "signed_in": "test only", "note": "Heritage rehearsal: receipts and ledger scope only."},
+    {"key": "testcompany", "name": "testcompany", "paying": false, "feed": "app-version.testcompany.json", "signed_in": "test only", "note": "Ittai test business, fully native."},
+    {"key": "sparrow", "name": "sparrow", "paying": false, "feed": "app-version.sparrow.json", "signed_in": "unknown", "note": "No feed file: it is told what a business with no file is told (the Ittai release)."},
+    {"key": "mowology", "name": "Mowology", "paying": false, "own": true, "feed": "app-version.json", "signed_in": "yes, daily", "note": "Tim's own business; the crew use it daily (Android 2.2.23 in the field, 2.2.24 is the served build)."}
+  ],
+  "default_feed": "app-version.ittai.json"
+}
