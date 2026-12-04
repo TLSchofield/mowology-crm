@@ -1448,7 +1448,8 @@ if ($apiKey) {
                       <button type="button" data-m="cards" class="on">Cards</button>
                       <button type="button" data-m="timeline">Timeline</button>
                       <?php endif; ?>
-                      <a href="?view=day&date=<?php echo $mwSegMapDate . $filterQueryStr; ?>">Map</a>
+                      <?php /* layout=cards: the map lives on the Cards board; without it a saved Timeline layout (localStorage mw_cal_mode) re-hides it and Map just reloads the same page. */ ?>
+                      <a href="?view=day&date=<?php echo $mwSegMapDate . $filterQueryStr; ?>&layout=cards">Map</a>
                       <a href="?view=list&start=<?php echo htmlspecialchars($weekStart) . $filterQueryStr; ?>"<?php echo $listMode ? ' class="on"' : ''; ?>>List</a>
                   </div>
                   <a href="index.php" class="btn btn-secondary btn-sm">Job Plans</a>
