@@ -771,20 +771,21 @@ class QuoteService
                 return ['ok' => false, 'message' => 'This quote can no longer be changed. Its services are locked.'];
             }
 
+            // The Contract Pathway switch rides along only when the caller sent it (the Quote & Measure edit form does).
+            $setContract = array_key_exists('is_contract', $fields);
             $this->db->prepare("
                 UPDATE quotes SET
                     title = ?, service_type = ?, valid_until = ?, terms = ?,
-                    notes_customer = ?, notes_internal = ?, updated_at = NOW()
+                    notes_customer = ?, notes_internal = ?," . ($setContract ? ' is_contract = ?,' : '') . " updated_at = NOW()
                 WHERE id = ?
-            ")->execute([
+            ")->execute(array_merge([
                 trim((string)($fields['title'] ?? '')),
                 $fields['service_type'] ?? 'landscaping',
                 !empty($fields['valid_until']) ? $fields['valid_until'] : null,
                 trim((string)($fields['terms'] ?? '')),
                 trim((string)($fields['notes_customer'] ?? '')),
                 trim((string)($fields['notes_internal'] ?? '')),
-                $quoteId,
-            ]);
+            ], $setContract ? [!empty($fields['is_contract']) ? 1 : 0] : [], [$quoteId]));
 
             $this->syncLines($quoteId, $lineItems);
             $this->refreshTotals($quoteId, $quote);

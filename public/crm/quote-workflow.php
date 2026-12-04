@@ -162,6 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 'terms'          => $_POST['terms'] ?? '',
                 'notes_customer' => $_POST['notes_customer'] ?? '',
                 'notes_internal' => $_POST['notes_internal'] ?? '',
+                'is_contract'    => !empty($_POST['is_contract']) ? 1 : 0,
             ], json_decode($_POST['line_items'] ?? '[]', true) ?: [], (int)$user['id']);
             if ($editRes['ok']) {
                 header("Location: quotes/view.php?id={$editQuoteId}&quote_edited=1");
@@ -205,14 +206,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                             quote_number, property_id, title, service_type, amount,
                             subtotal, tax_rate, tax_amount, valid_until, terms,
                             notes_customer, notes_internal, access_token,
-                            token_expires_at, created_by, status
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY), ?, ?)
+                            token_expires_at, created_by, status, is_contract
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY), ?, ?, ?)
                     ");
                     $stmt->execute([
                         $quoteNumber, $propertyId, $title, $serviceType, $totals['total'],
                         $totals['subtotal'], $totals['tax_rate'], $totals['tax_amount'],
                         $validUntil ?: null, $terms, $notesCustomer, $notesInternal,
-                        $accessToken, $user['id'], $status
+                        $accessToken, $user['id'], $status, !empty($_POST['is_contract']) ? 1 : 0
                     ]);
                     $quoteId = $db->lastInsertId();
 
@@ -508,6 +509,7 @@ if ($editQuote) {
         'terms'          => $justPosted ? (string)($_POST['terms'] ?? '') : (string)$editQuote['terms'],
         'notes_customer' => $justPosted ? (string)($_POST['notes_customer'] ?? '') : (string)$editQuote['notes_customer'],
         'notes_internal' => $justPosted ? (string)($_POST['notes_internal'] ?? '') : (string)$editQuote['notes_internal'],
+        'is_contract'    => $justPosted ? !empty($_POST['is_contract']) : !empty($editQuote['is_contract']),
     ];
     if ($justPosted) {
         $editLinesJs = json_decode($_POST['line_items'] ?? '[]', true) ?: [];
@@ -822,26 +824,16 @@ $extraHead = '<script src="/crm/js/map-draw/map-draw-tool.js?v=' . $mdtVer . '">
                                             </div>
                                         </div>
 
-                                        <!-- Measurement Auto-Fill + Service Picker -->
-                                        <div class="card mb-2 mw-measurement-summary" id="wfMeasurementPanel" style="display:none;">
-                                            <div class="card-header d-flex justify-content-between align-items-center py-2">
-                                                <strong class="small mb-0">Property Measurements</strong>
-                                                <span class="badge badge-info small" id="wfMeasurementBadge"></span>
-                                            </div>
-                                            <div class="card-body py-2">
-                                                <!-- No measurements message -->
-                                                <div id="wfNoMeasurementsMsg" style="display:none;" class="text-center py-2">
-                                                    <p class="mb-1 text-muted small">This property hasn't been measured yet.</p>
-                                                    <p class="mb-0 small text-muted">Use the Measure Tool on the right to draw areas, then click "Save Measurements to Property".</p>
-                                                </div>
-                                                <!-- Has measurements content -->
-                                                <div id="wfHasMeasurementsContent" style="display:none;">
-                                                    <div id="wfMeasurementSummary" class="small text-muted mb-2"></div>
-                                                    <div id="wfServicePickerContainer"></div>
-                                                    <button type="button" class="btn btn-sm btn-success mw-autofill-btn" id="wfAddSelectedServicesBtn" onclick="wfAddSelectedServices()" style="display:none;">
-                                                        Select services above
-                                                    </button>
-                                                </div>
+                                        <div class="mw-form-group mb-3">
+                                            <div class="mw-contract-toggle">
+                                                <label class="mw-contract-toggle-label">
+                                                    <input type="checkbox" name="is_contract" id="isContractToggle" value="1"<?php echo (($editForm && !empty($editForm['is_contract'])) || (!$editForm && !empty($_POST['is_contract']))) ? ' checked' : ''; ?>>
+                                                    <span class="mw-contract-toggle-track"></span>
+                                                    <span class="mw-contract-toggle-text">
+                                                        <strong>Contract Pathway</strong>
+                                                        <small>Accepted quote will generate a formal contract with billing terms. Several properties? Make one quote per property and switch this on for the ones that belong on the contract; once they are accepted you put them on one contract.<?php echo $editQuote ? ' Once this is on and saved, the quote&rsquo;s services are locked, so finish any changes first.' : ''; ?></small>
+                                                    </span>
+                                                </label>
                                             </div>
                                         </div>
 
@@ -944,8 +936,31 @@ Work to be completed weather permitting.'; ?></textarea>
 
                         </div><!-- /leftPanel -->
 
-                        <!-- RIGHT PANEL: Territory Map + Measure Tool -->
+                        <!-- RIGHT PANEL: Suggested services + prices, Territory Map, Measure Tool -->
                         <div class="col-lg-5" id="rightPanel">
+
+                                <!-- Suggested services and prices: on the right, beside the quote (Tim, 2026-12-03) -->
+                                <div class="card mw-measurement-summary" id="wfMeasurementPanel" style="display:none;">
+                                    <div class="card-header d-flex justify-content-between align-items-center py-2">
+                                        <strong class="small mb-0">Property Measurements</strong>
+                                        <span class="badge badge-info small" id="wfMeasurementBadge"></span>
+                                    </div>
+                                    <div class="card-body py-2">
+                                        <!-- No measurements message -->
+                                        <div id="wfNoMeasurementsMsg" style="display:none;" class="text-center py-2">
+                                            <p class="mb-1 text-muted small">This property hasn't been measured yet.</p>
+                                            <p class="mb-0 small text-muted">Use the Measure Tool below to draw areas, then click "Save Measurements to Property".</p>
+                                        </div>
+                                        <!-- Has measurements content -->
+                                        <div id="wfHasMeasurementsContent" style="display:none;">
+                                            <div id="wfMeasurementSummary" class="small text-muted mb-2"></div>
+                                            <div id="wfServicePickerContainer"></div>
+                                            <button type="button" class="btn btn-sm btn-success mw-autofill-btn" id="wfAddSelectedServicesBtn" onclick="wfAddSelectedServices()" style="display:none;">
+                                                Select services above
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
 
                             <!-- Territory Map -->
                             <div class="card">
