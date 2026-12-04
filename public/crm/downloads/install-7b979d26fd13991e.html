@@ -59,9 +59,9 @@
 
   // Steps are plain data, so each phone maker gets only the steps that matter to it.
   var STEPS = {
-    open: {t: 'Tap Get Ittai and let the file download', d: 'It is about 60 MB, so Wi-Fi is best.'},
-    tap: {t: 'Tap the file when it finishes', d: 'Your phone may say it can’t install apps from this source. Tap Settings, switch on Allow from this source, press Back, then tap Install. This is normal for an app we send you directly.'},
-    play: {t: 'If Play Protect shows a notice, tap Install anyway', d: 'Play Protect checks apps that don’t come from the Play Store. Ittai is safe to install.'},
+    open: {t: 'Tap Get Ittai and let the file download', d: 'It is about 60 MB, so Wi-Fi is best. Your browser may say the file might be harmful. That is normal for an app we send you directly. Tap Download anyway.'},
+    tap: {t: 'Tap the file when it finishes', d: 'Your phone may say it can’t install apps from this source. Tap Settings. If you see a list of apps, find your browser (for example Chrome) and switch it on. Press Back. If you land on your downloads, tap the file again, then tap Install. This is normal for an app we send you directly.'},
+    play: {t: 'If Google Play Protect asks to scan the app, tap Scan app', d: 'Google checks apps that don’t come from the Play Store. Wait for the result, then tap Install (some phones say Install anyway). Do not tap Don’t install app.'},
     samsungBlock: {t: 'Samsung phones: check Auto Blocker first', d: 'Open Settings, then Security and privacy, then Auto Blocker. If you don’t see it, or it is off, skip this step. If it is on, switch off Block software updates and Block installs from unauthorized sources. You can switch it back on afterwards.'},
     setup: {t: 'Open Ittai and tap Set up my business', d: 'Use the email address we wrote to you. When Ittai offers a password, tap Use this password. You never have to remember it.'},
     code: {t: 'Type the 6-digit code', d: 'It arrives by email within a minute. Check Junk if you don’t see it.'},
@@ -72,7 +72,7 @@
     var out = [];
     if (kind === 'samsung') out.push(STEPS.samsungBlock);
     out.push(STEPS.open, STEPS.tap);
-    if (kind !== 'samsung') out.push(STEPS.play);
+    out.push(STEPS.play);
     out.push(STEPS.setup, STEPS.code, STEPS.updates);
     return out;
   }
@@ -88,7 +88,9 @@
       var d = document.createElement('div'); d.className = 'd'; d.textContent = s.d;
       b.appendChild(t); b.appendChild(d); li.appendChild(n); li.appendChild(b); ol.appendChild(li);
     });
-    document.getElementById('lead').textContent = 'Six steps, about five minutes. Have Wi-Fi or signal.';
+    var words = ['Zero','One','Two','Three','Four','Five','Six','Seven','Eight'];
+    var count = plan(kind).length;
+    document.getElementById('lead').textContent = (words[count] || String(count)) + ' steps, about five minutes. Have Wi-Fi or signal.';
   }
 
   function kindOf(maker, model) {
