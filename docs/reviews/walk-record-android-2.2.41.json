@@ -1,0 +1,40 @@
+{
+  "platform": "android",
+  "version": "2.2.41",
+  "build": 73,
+  "commit": "b150d9b64ee0685422098bbea62cc7b060ad180a",
+  "artifact_sha256": "55abd37bb113b222038cc8329c4077dcc3b32b62dcbc3fd414b19ebb1f5e589a",
+  "device": "RFCT703BPCK (Samsung A32)",
+  "business": "qatest",
+  "date": "2026-12-04",
+  "lane": "critical",
+  "stages": {
+    "0": "ok",
+    "1": "ok",
+    "2": "skip:not run for this critical fix, full walk due 2026-12-05",
+    "3": "ok",
+    "4": "skip:not run for this critical fix, full walk due 2026-12-05",
+    "5": "skip:not run for this critical fix, full walk due 2026-12-05",
+    "6": "skip:not run for this critical fix, full walk due 2026-12-05",
+    "7": "skip:not run for this critical fix, full walk due 2026-12-05",
+    "8": "skip:not run for this critical fix, full walk due 2026-12-05",
+    "9": "skip:not run for this critical fix, full walk due 2026-12-05",
+    "10": "skip:not run for this critical fix, full walk due 2026-12-05",
+    "11": "skip:not run for this critical fix, full walk due 2026-12-05",
+    "12": "skip:not run for this critical fix, full walk due 2026-12-05"
+  },
+  "critical": {
+    "stages_run": [
+      0,
+      1,
+      3
+    ],
+    "make_up_by": "2026-12-05"
+  },
+  "tests_passed": true,
+  "codex": {
+    "required": true,
+    "review_file": "docs/reviews/codex-android-2.2.41.md"
+  },
+  "_note": "Critical fix (Tim 2026-12-04, 'release now'): Mowology staff could not sign in through the Ittai directory, sign-in said Ittai twice. Stage 0 install over 2.2.40/2.2.41 with data kept and version checked; stage 1 sign-in screen (one wordmark) and a real QA-driver sign-in through the directory; stage 3 online clock in, driving question (No left, Yes right), clock in recorded on the server, clock out recorded on the server. NOT run: offline, quiz, receipts, schedule actions, kaname/heads, accessibility, self-update, tablet. NOT proven: a real Mowology login (Nigel's first sign-in). Full 0-12 walk owed within 24 hours; next standard release blocked until it is green."
+}
