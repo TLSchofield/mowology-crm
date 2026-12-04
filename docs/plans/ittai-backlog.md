@@ -941,3 +941,5 @@ Tim: "items must go into the catalogue as well, improves OCR and product costing
 
 - Contract Pathway: add a one-click switch on the quote page itself (not only in the edit form), and a way to switch a contract-flagged quote back off while it is still unsent (Tim, 2026-12-03: asked where the toggle is; a contract-flagged quote's services are locked, so a mistaken tick is stuck today).
 - Cover page email: send the same email to the property manager as a visible recipient option, and let the cover carry accepted quotes too (today only open quotes: draft, sent, viewed) (2026-12-03).
+
+- (2026-12-04) `UnbilledWorkFinder` line text "(crew on site HH:MM–HH:MM)" comes from the timer; when `SitePresence` shows far more time than the timer, use the GPS window (or drop the clause) so a 13-second timer never reaches the customer. Also: Ada check for a truck tablet silent more than 2 days.
