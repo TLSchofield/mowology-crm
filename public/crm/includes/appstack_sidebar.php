@@ -318,6 +318,15 @@ if (!empty($itShell)):
             </li>
             <?php endif; ?>
 
+            <?php if (!function_exists('userHasPermission') || userHasPermission('users.manage')): ?>
+            <li class="sidebar-item<?php echo ($activePage === 'helpers') ? ' active' : ''; ?>">
+                <a class="sidebar-link" href="/crm/helpers_appstack.php">
+                    <i class="align-middle" data-feather="users"></i>
+                    <span class="align-middle">Your helpers</span>
+                </a>
+            </li>
+            <?php endif; ?>
+
             <?php if (!function_exists('userHasPermission') || userHasPermission('settings.edit')): ?>
             <li class="sidebar-item<?php echo ($activePage === 'settings') ? ' active' : ''; ?>">
                 <a class="sidebar-link" href="/crm/settings.php">

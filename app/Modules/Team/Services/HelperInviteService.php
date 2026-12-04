@@ -60,6 +60,7 @@ class HelperInviteService
         $g = HelperGrants::normalise($groups);
         if ($g['error'] !== null) throw new InvalidArgumentException($g['error']);
         $this->requireOwner($invitedBy);
+        $this->requireHelperRole();
 
         $own = !$this->db->inTransaction();
         if ($own) $this->db->beginTransaction();
@@ -148,14 +149,28 @@ class HelperInviteService
         return true;
     }
 
-    /** Only the owner: the account the claim recorded as owner (business_settings.owner_user_id) when there is one, otherwise an active admin. */
+    /** On MySQL the login's role is an ENUM: until migration 1475 has run for this business a helper cannot be saved. Say so instead of failing. */
+    private function requireHelperRole(): void
+    {
+        if ($this->db->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') return;
+        $t = (string)$this->db->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'role'")->fetchColumn();
+        if (stripos($t, 'enum(') === 0 && stripos($t, "'helper'") === false) {
+            throw new InvalidArgumentException('Helpers are not switched on for this business yet. Try again in a few minutes.');
+        }
+    }
+
+    /** Only the owner: the account the claim recorded as owner (ops_settings.owner_user_id) when there is one, otherwise an active admin. */
     public function requireOwner(int $userId): void
     {
         $st = $this->db->prepare("SELECT role FROM users WHERE id = ? AND is_active = 1");
         $st->execute([$userId]);
         if (strtolower((string)$st->fetchColumn()) !== 'admin') throw new InvalidArgumentException('Only the owner can do this.');
         $recorded = 0;
-        try { $recorded = (int)$this->db->query("SELECT owner_user_id FROM business_settings ORDER BY id ASC LIMIT 1")->fetchColumn(); } catch (Throwable $e) { $recorded = 0; }
+        try {
+            $q = $this->db->prepare("SELECT setting_value FROM ops_settings WHERE setting_key = ? LIMIT 1");   // written by the claim (SignUpService)
+            $q->execute(['owner_user_id']);
+            $recorded = (int)$q->fetchColumn();
+        } catch (Throwable $e) { $recorded = 0; }
         if ($recorded > 0 && $recorded !== $userId) throw new InvalidArgumentException('Only the owner can do this.');
     }
 

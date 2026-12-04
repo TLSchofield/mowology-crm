@@ -138,8 +138,8 @@ final class HelperInviteServiceTest extends TestCase
 
     public function testWhenTheClaimRecordedAnOwnerOnlyThatPersonIsTheOwner(): void
     {
-        $this->db->exec("CREATE TABLE business_settings (id INTEGER PRIMARY KEY, owner_user_id INTEGER)");
-        $this->db->exec("INSERT INTO business_settings (id, owner_user_id) VALUES (1, 1)");
+        $this->db->exec("CREATE TABLE ops_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT)");
+        $this->db->exec("INSERT INTO ops_settings (setting_key, setting_value) VALUES ('owner_user_id', '1')");
         $this->db->exec("INSERT INTO users (email, full_name, role, is_active) VALUES ('admin2@x.test', 'Second Admin', 'admin', 1)");
         $this->svc()->invite('A One', 'a@x.test', 1, ['schedule'], 'https://a.ittai.ca');          // the recorded owner: fine
         $this->expectException(InvalidArgumentException::class);
@@ -161,6 +161,16 @@ final class HelperInviteServiceTest extends TestCase
         $this->db->exec("INSERT INTO user_roles (user_id, role_id) VALUES ($z, $roleId)");
         $this->expectException(RuntimeException::class);
         $this->svc()->updateGrants($a['user_id'], ['books'], 1);
+    }
+
+    public function testThePagePostsThenRedirectsSoARefreshCannotInviteTwice(): void
+    {
+        $src = (string)file_get_contents(dirname(__DIR__, 3) . '/public/crm/helpers_appstack.php');
+        $this->assertStringContainsString("header('Location: /crm/helpers_appstack.php')", $src);
+        $this->assertStringContainsString("\$_SESSION['helpers_flash']", $src);
+        $this->assertStringContainsString('verifyCSRFToken', $src);
+        $this->assertStringContainsString('requirePermission(\'users.manage\')', $src);
+        $this->assertGreaterThan(strpos($src, "header('Location"), strpos($src, '$csrfToken = generateCSRFToken();'));
     }
 }
 

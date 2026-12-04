@@ -154,6 +154,7 @@ if (!function_exists('mwIttaiNavBlocks')) {
             ['privacy', 'Privacy & Data', 'lock', '/crm/privacy_appstack.php', $can('settings.edit')],
             ['sites', 'Tenant Sites', 'globe', '/crm/sites_appstack.php', $can('database.manage') && class_exists('Tenant') && Tenant::isDefault()],
             ['users', 'Users & Roles', 'user-plus', '/crm/users_appstack.php', $can('users.manage')],
+            ['helpers', 'Your helpers', 'users', '/crm/helpers_appstack.php', $can('users.manage')],
             ['settings', 'Settings', 'settings', '/crm/settings.php', $can('settings.edit')],
             ['system-health', 'System Health', 'activity', '/crm/ada_appstack.php', $admin],
             ['agents', 'Agent Studio', 'users', '/crm/agents_appstack.php', $admin],
