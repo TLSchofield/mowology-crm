@@ -21,6 +21,18 @@ if (!empty($crewTimeVisitId)) {
     }
 }
 $crewTimeClass = $crewTimeClass ?? 'mb-3';
+
+// Where the GPS pings say people were (already recorded; never feeds the timer or pay). A failed lookup draws nothing.
+require_once APP_ROOT . '/Modules/Invoices/Services/SitePresence.php';
+$sitePresence = null;
+if (!empty($crewTimeVisitId)) {
+    try {
+        $sitePresence = (new SitePresence($db))->forVisit((int)$crewTimeVisitId);
+    } catch (Throwable $e) {
+        error_log('[invoice-site-presence] visit ' . (int)$crewTimeVisitId . ': ' . $e->getMessage());
+        $sitePresence = null;
+    }
+}
 ?>
 <?php if ($crewTime !== null): ?>
 <?php $crewTimeShort = $crewTime !== null && $crewTime['has_time'] && $crewTime['on_site_minutes'] !== null && (int)$crewTime['on_site_minutes'] < 5 && empty($crewTime['running']); ?>
@@ -56,6 +68,35 @@ $crewTimeClass = $crewTimeClass ?? 'mb-3';
         <?php if ($crewTime['source'] === 'visit'): ?><span class="mw-crew-time-flag">From the visit record, no timers</span><?php endif; ?>
     <?php else: ?>
         <div class="mw-crew-time-main mw-crew-time-none">No crew time recorded for this visit.</div>
+    <?php endif; ?>
+    <?php if ($sitePresence !== null && ($sitePresence['has_presence'] || (int)$sitePresence['photos']['count'] > 0)): ?>
+    <div class="mw-crew-time-presence">
+        <?php if ($sitePresence['has_presence']): ?>
+            <div class="mw-crew-time-main">On the property by GPS <?php echo htmlspecialchars(date('g:i a', strtotime($sitePresence['arrived'])) . ' – ' . date('g:i a', strtotime($sitePresence['left'])) . ' · ' . InvoiceCrewTime::formatMinutes((int)$sitePresence['span_minutes'])); ?></div>
+            <div class="mw-crew-time-people"><?php
+                $presencePeople = [];
+                foreach ($sitePresence['people'] as $person) {
+                    $presencePeople[] = $person['name'] . ' ' . InvoiceCrewTime::formatMinutes((int)$person['minutes']);
+                }
+                echo htmlspecialchars(implode(' · ', $presencePeople));
+            ?></div>
+        <?php endif; ?>
+        <?php if ((int)$sitePresence['photos']['count'] > 0): ?>
+            <div class="mw-crew-time-people"><?php
+                echo htmlspecialchars((int)$sitePresence['photos']['count'] > 1
+                    ? 'Before/after photos saved ' . date('g:i a', strtotime($sitePresence['photos']['first'])) . ' – ' . date('g:i a', strtotime($sitePresence['photos']['last']))
+                    : 'Photo saved ' . date('g:i a', strtotime($sitePresence['photos']['first'])));
+            ?></div>
+        <?php endif; ?>
+        <?php
+        $presenceTimerMin = $crewTime['has_time'] ? (int)($crewTime['on_site_minutes'] ?? 0) : 0;
+        if ($sitePresence['has_presence'] && empty($crewTime['running']) && SitePresence::timerFallsShort((int)$sitePresence['span_minutes'], $presenceTimerMin)): ?>
+            <span class="mw-crew-time-flag mw-crew-time-warn">GPS puts people at the property much longer than the timer shows. Check before pricing from time</span>
+        <?php endif; ?>
+        <?php if ($sitePresence['has_presence'] && $sitePresence['method'] === 'radius'): ?>
+            <span class="mw-crew-time-flag">Approximate: no arrival border, counted within <?php echo (int)$sitePresence['radius_m']; ?> m</span>
+        <?php endif; ?>
+    </div>
     <?php endif; ?>
 </div>
 <?php endif; ?>

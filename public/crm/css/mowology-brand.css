@@ -42212,6 +42212,8 @@ body.mw-books {
 /* Crew time: a visit under 5 minutes is a warning, not good news */
 .mw-crew-time-short { border-left-color: var(--mw-orange); background: #fff7ed; }
 .mw-crew-time-warn { color: var(--mw-orange); font-weight: 600; }
+/* Crew time: where GPS says people were, set apart from the timer line above it */
+.mw-crew-time-presence { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--mw-light); }
 /* Sam's card */
 .mw-invsam { border: 1px solid var(--mw-light); border-left: 4px solid var(--mw-green); border-radius: var(--mw-radius-md); background: var(--mw-ink-0); padding: 12px 14px; margin: 0 0 14px; }
 .mw-invsam[hidden] { display: none; }
