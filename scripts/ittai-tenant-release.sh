@@ -92,6 +92,7 @@ PY
 
 cmd_publish() {
   [ -f "$STATE" ] || die "run prepare first"; . "$STATE"
+  . scripts/lib/walk-gate.sh; walk_gate android "$APK" "$VERSION" || die "release gate: the build has no green walk record (nothing was uploaded)"
   [ -z "$(git status --porcelain -- "$APK" $(for t in $TENANTS; do feed_of "$t"; done))" ] || die "commit the APK and the feeds first"
   scripts/prod-pull.sh "$APK" >/dev/null 2>&1 || true          # records that the APK is new on the server
   scripts/deploy-safe.sh "$APK"                                # the file first ...

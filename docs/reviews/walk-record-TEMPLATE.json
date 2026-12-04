@@ -1,0 +1,15 @@
+{
+  "platform": "android",
+  "version": "2.2.41",
+  "build": 73,
+  "commit": "<git sha the build was made from>",
+  "artifact_sha256": "<sha256 of the exact APK or IPA that was walked>",
+  "device": "RFCT703BPCK",
+  "business": "qatest",
+  "date": "YYYY-MM-DD",
+  "lane": "standard",
+  "stages": {"0": "ok", "1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok", "6": "ok", "7": "ok", "8": "ok", "9": "ok", "10": "ok", "11": "ok", "12": "ok"},
+  "critical": {"stages_run": [], "make_up_by": "YYYY-MM-DD"},
+  "codex": {"required": false, "review_file": null},
+  "_note": "Stage values: ok | fail:<why> | skip:<why>. Standard lane needs all 13 ok. The critical block applies to lane=critical only. Check with: php tools/walk-record-check.php <record> <platform> <version> <file> <commit> <tests_passed yes|no> <sensitive yes|no> [codex_file]"
+}

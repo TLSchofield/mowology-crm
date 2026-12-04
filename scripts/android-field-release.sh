@@ -101,6 +101,7 @@ PY
 
 cmd_publish() {
   [ -f "$STATE" ] || die "run build and prepare first"; . "$STATE"
+  . scripts/lib/walk-gate.sh; walk_gate android "$APK" "${VERSION:?}" || die "release gate: the build has no green walk record (nothing was uploaded)"
   [ -z "$(git status --porcelain -- "$APK" "$FEED" public/.htaccess)" ] || die "commit $APK, $FEED and public/.htaccess first"
   scripts/prod-pull.sh "$APK" >/dev/null 2>&1 || true            # records that the file is new on the server
   # The APK first, the link next, the feed last: the feed is what tells installed apps to update.
