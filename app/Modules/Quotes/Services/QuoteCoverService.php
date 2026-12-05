@@ -26,10 +26,15 @@ class QuoteCoverService
             $st->execute([$contactId]);
             $props = $st->fetchAll(PDO::FETCH_ASSOC);
         } elseif ($companyId) {
+            // Same rule as the company page: properties linked through company_properties, plus the ones whose
+            // site contact is the company's primary or billing contact.
             $st = $this->db->prepare("SELECT p.id, p.property_name, p.address, p.city, p.province
-                FROM properties p JOIN company_properties cp ON cp.property_id = p.id
-                WHERE cp.company_id = ? GROUP BY p.id ORDER BY p.address");
-            $st->execute([$companyId]);
+                FROM properties p
+                WHERE p.id IN (SELECT cp.property_id FROM company_properties cp WHERE cp.company_id = ?)
+                   OR p.site_contact_id IN (SELECT c.primary_contact_id FROM companies c WHERE c.id = ? AND c.primary_contact_id IS NOT NULL
+                                            UNION SELECT c2.billing_contact_id FROM companies c2 WHERE c2.id = ? AND c2.billing_contact_id IS NOT NULL)
+                ORDER BY p.address");
+            $st->execute([$companyId, $companyId, $companyId]);
             $props = $st->fetchAll(PDO::FETCH_ASSOC);
         }
         if (!$props) {
