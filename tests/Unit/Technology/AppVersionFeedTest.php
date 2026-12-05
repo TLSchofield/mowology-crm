@@ -33,6 +33,13 @@ final class AppVersionFeedTest extends TestCase
         $this->assertArrayNotHasKey('web', $out);
     }
 
+    public function testNewBusinessReportsCrashesUnlessTheSharedFileSaysOtherwise(): void
+    {
+        $this->assertTrue(AppVersionFeed::newBusiness($this->base)['android']['vitals_upload']);
+        $held = $this->base; $held['android']['vitals_upload'] = false;
+        $this->assertFalse(AppVersionFeed::newBusiness($held)['android']['vitals_upload']);
+    }
+
     private function withDir(callable $fn): void
     {
         $dir = sys_get_temp_dir() . '/avf-' . bin2hex(random_bytes(4));

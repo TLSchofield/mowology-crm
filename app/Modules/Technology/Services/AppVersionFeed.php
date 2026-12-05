@@ -68,6 +68,9 @@ final class AppVersionFeed
         foreach ($base['android'] as $key => $value) {
             if (is_bool($value) && strpos((string)$key, 'native_') === 0) $base['android'][$key] = true;
         }
+        // Crash and health reports are on for a new business unless the shared file says otherwise (2026-12-05: with the key
+        // missing the phone stored "off" and 2.2.41 on the QA business never uploaded a single event).
+        if (!array_key_exists('vitals_upload', $base['android'])) $base['android']['vitals_upload'] = true;
         return array_replace($base, ['android' => array_replace($base['android'], self::NEW_BUSINESS_ANDROID)]);
     }
 
