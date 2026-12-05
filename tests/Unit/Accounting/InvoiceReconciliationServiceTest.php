@@ -343,6 +343,32 @@ class InvoiceReconciliationServiceTest extends TestCase
         $this->assertFalse(InvoiceReconciliationService::payerMatchesWords('', ['john']));
     }
 
+    public function testAPlaceNameAloneDoesNotNameAPayer(): void
+    {
+        // 2026-12-04: a Vancouver Coastal Health cheque was offered 70% to a Vancouver Management invoice on "vancouver".
+        $vch = InvoiceReconciliationService::bankMemoWords('CHEQUE DEPOSIT - BRANCH (VANCOUVER COASTAL HEALTH)');
+        $vml = InvoiceReconciliationService::bankMemoWords('CHEQUE DEPOSIT - BRANCH (VANCOUVER MANAGEMENT LTD)');
+        $this->assertFalse(InvoiceReconciliationService::payerMatchesWords('VANCOUVER MANAGEMENT LTD', $vch));
+        $this->assertTrue(InvoiceReconciliationService::payerMatchesWords('VANCOUVER MANAGEMENT LTD', $vml));
+        $this->assertTrue(InvoiceReconciliationService::payerMatchesWords('VANCOUVER MANAGEMENT LTD',
+            InvoiceReconciliationService::bankMemoWords('Cheque deposit-branch VANCOUVER MANAGEMENT LTD IN TRUST')));
+        // The real payer still matches on its distinctive words.
+        $this->assertTrue(InvoiceReconciliationService::payerMatchesWords('Vancouver Coastal Health Authority', $vch));
+        // A different "Vancouver ..." payer with its own distinctive words is not named by a bare "vancouver".
+        $this->assertFalse(InvoiceReconciliationService::payerMatchesWords('Vancouver Park Board', $vml));
+        // A number in the payer's name can't be seen in the memo words (numbers are dropped), so it doesn't block a match.
+        $this->assertTrue(InvoiceReconciliationService::payerMatchesWords('1355183 Vancouver Holdings', ['vancouver']));
+    }
+
+    public function testScoreDepositDoesNotOfferACoastalHealthChequeToVancouverManagement(): void
+    {
+        $svc = new InvoiceReconciliationService($this->createMock(PDO::class));
+        $deposit = ['transaction_date' => '2026-11-18', 'amount' => 1235.44, 'description' => 'Cheque deposit-branch VANCOUVER COASTAL HEALTH - 358723'];
+        $invoice = ['invoice_number' => 'INV-2026-0508', 'total' => 210.58, 'balance_due' => 210.58, 'invoice_date' => '2026-11-04',
+                    'due_date' => '2026-12-19', 'company_name' => 'VANCOUVER MANAGEMENT LTD', 'contact_name' => 'Alena Radosovska', 'property_name' => ''];
+        $this->assertNull($svc->scoreDeposit($deposit, $invoice));
+    }
+
     public function testLinkRecordedPaymentsLinksSamePayerAllocationsThatSumToDeposit(): void
     {
         // $302.40 deposit; six unlinked $50.40 e-Transfer allocations from John Hughes
