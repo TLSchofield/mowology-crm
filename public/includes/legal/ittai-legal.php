@@ -7,6 +7,6 @@ declare(strict_types=1);
 if (!defined('TERMS_VERSION')) {
     define('TERMS_VERSION', '2026-11-14');
     define('TERMS_EFFECTIVE', 'November 14, 2026');
-    define('ITTAI_PRIVACY_EFFECTIVE', 'November 14, 2026');
+    define('ITTAI_PRIVACY_EFFECTIVE', 'December 5, 2026');
     define('ITTAI_LEGAL_ENTITY', 'Mowology Lawns &amp; Landscapes Ltd');
 }

@@ -33,6 +33,8 @@ try {
     if (!is_array($input)) { http_response_code(400); echo json_encode(['error' => 'JSON body required']); exit; }
 
     $result = (new AppVitalsService(getDB()))->ingest(Tenant::key(), $userId, $input, gmdate('Y-m-d H:i:s'));
+    // The 90 days the privacy policy promises: nothing else calls purge(), so about one batch in 200 does (cheap, no cron).
+    if (random_int(1, 200) === 1) { try { (new AppVitalsService(getDB()))->purge(gmdate('Y-m-d H:i:s')); } catch (Throwable $e) { error_log('app-vitals purge: ' . $e->getMessage()); } }
     echo json_encode($result + ['success' => true]);
 } catch (Throwable $e) {
     error_log('app-vitals: ' . $e->getMessage());
