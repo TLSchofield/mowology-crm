@@ -776,13 +776,33 @@ class InvoiceReconciliationService
         $parts = array_values(array_filter($parts, fn($p) => $p !== ''));
         $firstLast = count($parts) >= 2 ? $parts[0] . end($parts) : ($parts[0] ?? '');
         $joined    = implode('', $parts);
+        $placeHit = false;
         foreach ($words as $w) {
             $w = strtolower((string)$w);
             if (strlen($w) < 3) continue;
-            if (in_array($w, $parts, true)) return true;
             if ($w === $firstLast || $w === $joined) return true;
+            if (!in_array($w, $parts, true)) continue;
+            // A place name is where a payer is, not who it is: "Vancouver Coastal Health" is not
+            // "Vancouver Management Ltd" (a 70% match offered 2026-12-04). Judged below.
+            if (in_array($w, self::PLACE_WORDS, true)) { $placeHit = true; continue; }
+            return true;
         }
-        return false;
+        if (!$placeHit) return false;
+        // Only a place name matched. It still counts when the memo says nothing else about who paid
+        // ("VANCOUVER MANAGEMENT LTD" reads as just ['vancouver'] once "management"/"ltd" are dropped)
+        // and the payer has no other distinctive word the memo lacks.
+        $generic = array_merge(self::NAME_STOPWORDS, self::PLACE_WORDS);
+        foreach ($words as $w) {
+            $w = strtolower((string)$w);
+            if (strlen($w) < 3 || in_array($w, $generic, true) || in_array($w, self::MEMO_FILLER_WORDS, true)) continue;
+            if (!in_array($w, $parts, true)) return false;
+        }
+        foreach ($parts as $p) {
+            // Numbers can't be checked: bankMemoWords() drops numeric tokens.
+            if (strlen($p) < 3 || is_numeric($p) || in_array($p, $generic, true)) continue;
+            if (!in_array($p, array_map('strtolower', $words), true)) return false;
+        }
+        return true;
     }
 
     /**
@@ -1389,6 +1409,15 @@ class InvoiceReconciliationService
      * Generic banking / business-suffix words that must NOT count as a name match —
      * otherwise "...PROPERTY MANAGEMENT" in a memo falsely matches "Smith Property".
      */
+    /** Places: shared by many unrelated payers, so never enough on their own to name one. */
+    private const PLACE_WORDS = [
+        'vancouver','burnaby','richmond','surrey','delta','langley','coquitlam','victoria','kelowna',
+        'north','south','east','west','bc','bcca','canada','british','columbia',
+    ];
+
+    /** Cheque-memo extras that say nothing about who paid. */
+    private const MEMO_FILLER_WORDS = ['trust','yardi','rent','rents','eft'];
+
     private const NAME_STOPWORDS = [
         'property','properties','management','mgmt','branch','deposit','transfer',
         'payment','cheque','cheq','chq','check','interac','etransfer','holdings',
