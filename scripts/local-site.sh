@@ -6,7 +6,8 @@
 #   scripts/local-site.sh reset    drop the local database, reload the schema, run local-only
 #                                  migrations, seed fake data (keeps servers running)
 #   scripts/local-site.sh status   show what is running
-#   scripts/local-site.sh smoke    run the Playwright smoke test (scripts/local/smoke.py)
+#   scripts/local-site.sh smoke    run the Playwright smoke test (scripts/local/smoke.py), then the design rules
+#                                  (scripts/design-rules/check-buttons.mjs: a ratchet, see docs/design/buttons/BUTTONS.md)
 #   scripts/local-site.sh mail     tail the captured-mail log
 #
 # Site: http://localhost:8000   Docs: docs/LOCAL_SITE.md
@@ -189,7 +190,13 @@ case "${1:-}" in
   stop)   stop_php; stop_mysql ;;
   reset)  reset_db; echo "Reset done." ;;
   status) status ;;
-  smoke)  shift; python3 "$ROOT/scripts/local/smoke.py" "$@" ;;
+  smoke)  shift
+    # Two halves of the walk: the smoke test, then the design rules (docs/design/buttons/BUTTONS.md) measured in real Chrome.
+    # The design check prints "NOT RUN: why" when it cannot run (exit 2): that is loud, but it does not fail the smoke test.
+    smoke_rc=0; python3 "$ROOT/scripts/local/smoke.py" "$@" || smoke_rc=$?
+    design_rc=0; node "$ROOT/scripts/design-rules/check-buttons.mjs" --base "http://localhost:$PORT" || design_rc=$?
+    [ "$smoke_rc" -ne 0 ] && exit "$smoke_rc"
+    case "$design_rc" in 0|2) exit 0 ;; *) exit 1 ;; esac ;;   # 2 = NOT RUN (printed loudly); anything else is a failure
   php)    shift; php_run "$@" ;;   # run a PHP script with the local site's php.ini, socket and mail log (MW_TENANT=<key> for a second business)
   mail)   touch "$STATE/mail.log"; tail -n 80 -f "$STATE/mail.log" ;;
   *) sed -n '2,13p' "$0"; exit 1 ;;

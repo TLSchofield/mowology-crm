@@ -1,0 +1,127 @@
+/* Ittai buttons: the one button language for the office CRM (docs/design/buttons/BUTTONS.md).
+   Scope: body.it-shell only (the "Try the new design" switch). The old CRM keeps its AppStack buttons.
+   Flat: no shadows on buttons (Tim, 2026-12-04). Brand navy, never the tenant colour (Tim, 2026-11-14).
+   Maps the Bootstrap classes the pages already use onto the spec; pages do not change.
+   Enforced by scripts/guardian/rules.py (source) and scripts/local/smoke.py (rendered). */
+
+body.it-shell { --it-target-dense: 36px; }   /* belongs in the token source (docs/design/ittai-v1.2) when that is next regenerated */
+
+/* ── Base: size, shape, label ─────────────────────────────────────────────── */
+body.it-shell .btn:not(.btn-link) {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--it-space-2);
+  min-height: var(--it-target-desktop); padding: 0 var(--it-space-4);
+  border-width: var(--it-stroke-hairline); border-style: solid; border-radius: var(--it-radius-md);
+  font-family: var(--it-font-sans); font-size: var(--it-body-14-size); font-weight: 600; line-height: 20px;
+  text-decoration: none; white-space: nowrap; cursor: pointer; box-shadow: none;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+}
+body.it-shell .btn svg { width: 16px; height: 16px; flex: none; }
+body.it-shell .btn-block { display: flex; width: 100%; }
+
+/* Joined groups keep their square inner corners (Bootstrap's own rules lose to the base radius above). Lists that space their group with a gap re-round it in ittai-lists.css. */
+body.it-shell .btn-group > .btn:not(:last-child):not(.dropdown-toggle),
+body.it-shell .btn-group > .btn-group:not(:last-child) > .btn,
+body.it-shell .input-group-prepend > .btn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+body.it-shell .btn-group > .btn:not(:first-child),
+body.it-shell .btn-group > .btn-group:not(:first-child) > .btn,
+body.it-shell .input-group-append > .btn { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+
+/* Dense: row actions in desktop tables. Back to the full target on touch (below). */
+body.it-shell .btn-sm:not(.btn-link),
+body.it-shell .btn-xs:not(.btn-link) { min-height: var(--it-target-dense); padding: 0 12px; font-size: 13px; }
+
+/* ── Primary: the one filled button. Success actions are primary too (one filled button per decision). ── */
+body.it-shell .btn-primary,
+body.it-shell .btn-success,
+body.it-shell .mw-btn-green,
+body.it-shell .mw-btn-primary { background: var(--it-brand); border-color: var(--it-brand); color: var(--it-on-tenant); }
+body.it-shell .btn-primary:not(:disabled):not(.disabled):hover,
+body.it-shell .btn-success:not(:disabled):not(.disabled):hover,
+body.it-shell .mw-btn-green:not(:disabled):not(.disabled):hover,
+body.it-shell .mw-btn-primary:not(:disabled):not(.disabled):hover { background: color-mix(in srgb, var(--it-brand) 86%, var(--it-text)); border-color: color-mix(in srgb, var(--it-brand) 86%, var(--it-text)); color: var(--it-on-tenant); }
+body.it-shell .btn-primary:not(:disabled):not(.disabled):active,
+body.it-shell .btn-primary:not(:disabled):not(.disabled).active,
+body.it-shell .btn-success:not(:disabled):not(.disabled):active,
+body.it-shell .btn-success:not(:disabled):not(.disabled).active,
+body.it-shell .mw-btn-green:not(:disabled):not(.disabled):active,
+body.it-shell .mw-btn-primary:not(:disabled):not(.disabled):active { background: color-mix(in srgb, var(--it-brand) 72%, var(--it-text)); border-color: color-mix(in srgb, var(--it-brand) 72%, var(--it-text)); color: var(--it-on-tenant); }
+
+/* ── Outline, neutral (the default for everything that is not the one action): a quiet line, drawn in the 3:1 field-border token so the button's edge is visible (the hairline --it-line is only 1.35:1) ── */
+body.it-shell .btn-secondary,
+body.it-shell .btn-outline-secondary,
+body.it-shell .btn-outline-primary,
+body.it-shell .btn-outline-success,
+body.it-shell .btn-outline-warning,
+body.it-shell .btn-warning,
+body.it-shell .btn-outline-info,
+body.it-shell .btn-info,
+body.it-shell .btn-light { background: var(--it-surface); border-color: var(--it-field-border); color: var(--it-text); }
+body.it-shell .btn-secondary:not(:disabled):not(.disabled):hover,
+body.it-shell .btn-outline-secondary:not(:disabled):not(.disabled):hover,
+body.it-shell .btn-outline-primary:not(:disabled):not(.disabled):hover,
+body.it-shell .btn-outline-success:not(:disabled):not(.disabled):hover,
+body.it-shell .btn-outline-warning:not(:disabled):not(.disabled):hover,
+body.it-shell .btn-warning:not(:disabled):not(.disabled):hover,
+body.it-shell .btn-outline-info:not(:disabled):not(.disabled):hover,
+body.it-shell .btn-info:not(:disabled):not(.disabled):hover,
+body.it-shell .btn-light:not(:disabled):not(.disabled):hover { background: var(--it-selected); border-color: var(--it-field-border); color: var(--it-text); }
+body.it-shell .btn-secondary:not(:disabled):not(.disabled):active,
+body.it-shell .btn-secondary:not(:disabled):not(.disabled).active,
+body.it-shell .btn-outline-secondary:not(:disabled):not(.disabled):active,
+body.it-shell .btn-outline-primary:not(:disabled):not(.disabled):active,
+body.it-shell .btn-outline-success:not(:disabled):not(.disabled):active,
+body.it-shell .btn-outline-warning:not(:disabled):not(.disabled):active,
+body.it-shell .btn-warning:not(:disabled):not(.disabled):active,
+body.it-shell .btn-outline-info:not(:disabled):not(.disabled):active,
+body.it-shell .btn-info:not(:disabled):not(.disabled):active,
+body.it-shell .btn-light:not(:disabled):not(.disabled):active { background: var(--it-sunk); border-color: var(--it-field-border); color: var(--it-text); }
+
+/* ── Outline, brand: only when it sits next to the filled button (e.g. "Not driving" beside "Send") ── */
+body.it-shell .btn-outline-brand { background: transparent; border-color: var(--it-brand); color: var(--it-brand); }
+body.it-shell .btn-outline-brand:not(:disabled):not(.disabled):hover { background: color-mix(in srgb, var(--it-brand) 9%, transparent); }
+body.it-shell .btn-outline-brand:not(:disabled):not(.disabled):active { background: color-mix(in srgb, var(--it-brand) 18%, transparent); }
+
+/* ── Ghost: "Not now", "Cancel" ── */
+body.it-shell .btn-ghost { background: transparent; border-color: transparent; color: var(--it-meta); font-weight: 500; }
+body.it-shell .btn-ghost:not(:disabled):not(.disabled):hover { background: var(--it-selected); color: var(--it-text); }
+body.it-shell .btn-ghost:not(:disabled):not(.disabled):active { background: var(--it-sunk); color: var(--it-text); }
+
+/* ── Danger: solid only on the confirm step; a delete on a table row is the outline ── */
+body.it-shell .btn-danger { background: var(--it-status-blocked); border-color: var(--it-status-blocked); color: var(--it-on-tenant); }
+body.it-shell .btn-danger:not(:disabled):not(.disabled):hover { background: color-mix(in srgb, var(--it-status-blocked) 86%, var(--it-text)); border-color: color-mix(in srgb, var(--it-status-blocked) 86%, var(--it-text)); color: var(--it-on-tenant); }
+body.it-shell .btn-danger:not(:disabled):not(.disabled):active { background: color-mix(in srgb, var(--it-status-blocked) 72%, var(--it-text)); border-color: color-mix(in srgb, var(--it-status-blocked) 72%, var(--it-text)); color: var(--it-on-tenant); }
+body.it-shell .btn-outline-danger { background: var(--it-surface); border-color: var(--it-status-blocked); color: var(--it-status-blocked); }
+body.it-shell .btn-outline-danger:not(:disabled):not(.disabled):hover { background: color-mix(in srgb, var(--it-status-blocked) 9%, var(--it-surface)); border-color: var(--it-status-blocked); color: var(--it-status-blocked); }
+body.it-shell .btn-outline-danger:not(:disabled):not(.disabled):active { background: color-mix(in srgb, var(--it-status-blocked) 18%, var(--it-surface)); border-color: var(--it-status-blocked); color: var(--it-status-blocked); }
+
+/* ── Disabled: a sunk fill with meta text, never opacity (opacity fails the 7:1 rule and says nothing about why) ── */
+body.it-shell .btn:disabled,
+body.it-shell .btn.disabled,
+body.it-shell .btn[aria-disabled="true"],
+body.it-shell .btn:disabled:hover,
+body.it-shell .btn.disabled:hover,
+body.it-shell .btn[aria-disabled="true"]:hover { background: var(--it-sunk); border-color: var(--it-line); color: var(--it-meta); opacity: 1; cursor: not-allowed; }
+
+/* ── Loading: the label is hidden and a spinner shows; the width is locked by the caller (see mw-btn-loading) ── */
+body.it-shell .btn[aria-busy="true"] { cursor: progress; }
+
+/* ── Focus: a visible 2px ring, 2px away. Bootstrap's glow is removed in every state. ── */
+body.it-shell .btn:focus,
+body.it-shell .btn:not(:disabled):not(.disabled):focus,
+body.it-shell .btn:not(:disabled):not(.disabled):active,
+body.it-shell .btn:not(:disabled):not(.disabled):active:focus,
+body.it-shell .btn:not(:disabled):not(.disabled).active:focus { box-shadow: none; }
+body.it-shell .btn:focus-visible { outline: var(--it-stroke-focus) solid var(--it-focus); outline-offset: 2px; }
+
+/* ── Touch and narrow screens: every button is a full target ── */
+@media (max-width: 1023px), (pointer: coarse) {
+  body.it-shell .btn:not(.btn-link),
+  body.it-shell .btn-sm:not(.btn-link),
+  body.it-shell .btn-xs:not(.btn-link) { min-height: var(--it-target-phone); }
+}
+
+@media (prefers-reduced-motion: reduce) { body.it-shell .btn { transition: none; } }
+@media (forced-colors: active) {
+  body.it-shell .btn-primary, body.it-shell .btn-success, body.it-shell .btn-danger { border: 2px solid ButtonText; }
+  body.it-shell .btn:focus-visible { outline-color: Highlight; }
+}

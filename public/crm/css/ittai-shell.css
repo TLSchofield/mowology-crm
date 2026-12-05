@@ -539,7 +539,7 @@ body.it-shell:has(.sidebar.collapsed) .it-ws { --it-gap: 32px; }
 .it-job .it-btn span { grid-column: 2; font-size: 12px; line-height: 16px; font-weight: 400; }
 .it-job .it-btn-fill { background: var(--it-brand); border-color: var(--it-brand); color: var(--it-on-tenant); }   /* the one action is the brand indigo, whatever the tenant colour (Tim, 2026-11-21) */
 .it-job .it-btn-line { background: var(--it-surface); border-color: var(--it-brand); color: var(--it-brand); }
-.it-job .it-btn:disabled { opacity: 0.6; cursor: default; }
+.it-job .it-btn:disabled { background: var(--it-sunk); border-color: var(--it-line); color: var(--it-meta); cursor: not-allowed; }   /* a sunk fill, never opacity (BUTTONS.md section 5) */
 .it-job-anchor { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 48px; margin: 0 4px; font-size: 13px; line-height: 18px; color: var(--it-meta); text-decoration: none; }
 .it-job-anchor:hover { color: var(--it-text); text-decoration: none; }
 span.it-job-anchor:hover { color: var(--it-meta); }   /* an end of line that is not a link (Otto's compass) */

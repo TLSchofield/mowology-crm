@@ -1,0 +1,53 @@
+{
+ "_about": "Design-rules ratchet: existing button-rule violations per page and width. Counts may only go DOWN (node scripts/design-rules/check-buttons.mjs --tighten). Never raise a number to make a check pass.",
+ "counts": {
+  "dashboard@1440": {
+   "one-filled": 2
+  },
+  "dashboard@1024": {
+   "one-filled": 2
+  },
+  "dashboard@768": {
+   "one-filled": 2
+  },
+  "dashboard@390": {
+   "one-filled": 2
+  },
+  "schedule@1440": {},
+  "schedule@1024": {},
+  "schedule@768": {},
+  "schedule@390": {},
+  "quotes@1440": {},
+  "quotes@1024": {},
+  "quotes@768": {},
+  "quotes@390": {},
+  "invoices@1440": {},
+  "invoices@1024": {},
+  "invoices@768": {},
+  "invoices@390": {},
+  "clients@1440": {},
+  "clients@1024": {},
+  "clients@768": {},
+  "clients@390": {},
+  "settings@1440": {
+   "filled-not-last": 1
+  },
+  "settings@1024": {
+   "filled-not-last": 1
+  },
+  "settings@768": {
+   "filled-not-last": 1
+  },
+  "settings@390": {
+   "filled-not-last": 1
+  },
+  "users@1440": {},
+  "users@1024": {},
+  "users@768": {},
+  "users@390": {},
+  "supplier price lists@1440": {},
+  "supplier price lists@1024": {},
+  "supplier price lists@768": {},
+  "supplier price lists@390": {}
+ }
+}

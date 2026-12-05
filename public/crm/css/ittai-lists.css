@@ -28,19 +28,8 @@ body.it-shell.it-list .mw-page-title { font-family: var(--it-font-sans); font-si
 body.it-shell.it-list .mw-page-subtitle { color: var(--it-meta); font-size: var(--it-meta-13-size); line-height: var(--it-meta-13-line); margin: var(--it-space-1) 0 0; }
 body.it-shell.it-list .mw-page-actions { display: flex; flex-wrap: wrap; gap: var(--it-space-2); }
 
-/* ── Buttons: the page action is the one filled button; the rest are outlined ── */
-body.it-shell.it-list main.content .btn { min-height: var(--it-target-desktop); display: inline-flex; align-items: center; justify-content: center; gap: var(--it-space-2); padding: 0 var(--it-space-4); border-radius: var(--it-radius-md); font-family: var(--it-font-sans); font-size: var(--it-body-14-size); font-weight: 500; box-shadow: none; text-decoration: none; }
-body.it-shell.it-list main.content .btn-primary { background: var(--it-tenant); border: var(--it-stroke-hairline) solid var(--it-tenant); color: var(--it-on-tenant); font-weight: 600; }
-body.it-shell.it-list main.content .btn-primary:hover { background: var(--it-tenant); color: var(--it-on-tenant); filter: brightness(0.92); }
-body.it-shell.it-list main.content .btn-outline-secondary,
-body.it-shell.it-list main.content .btn-outline-primary,
-body.it-shell.it-list main.content .btn-secondary,
-body.it-shell.it-list main.content .btn-light { background: var(--it-surface); border: var(--it-stroke-hairline) solid var(--it-line); color: var(--it-text); }
-body.it-shell.it-list main.content .btn-outline-secondary:hover,
-body.it-shell.it-list main.content .btn-outline-primary:hover,
-body.it-shell.it-list main.content .btn-secondary:hover,
-body.it-shell.it-list main.content .btn-light:hover { background: var(--it-selected); color: var(--it-text); }
-body.it-shell.it-list main.content .btn svg { width: 16px; height: 16px; }
+/* ── Buttons: styled once for every office page in ittai-buttons.css (docs/design/buttons/BUTTONS.md). Not here. ── */
+body.it-shell.it-list main.content .btn-group > .btn { border-radius: var(--it-radius-md); }   /* the lists space their groups with a gap, so each button keeps its own full radius */
 
 /* ── Stat cards: a quiet row of figures, not four loud cards ─────────────── */
 body.it-shell.it-list .mw-stats-row { gap: var(--it-space-3); margin-bottom: var(--it-space-6); }

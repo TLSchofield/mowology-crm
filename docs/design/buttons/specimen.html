@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Button specimen (draft, v1.2 flat)</title>
+<style>
+:root{--page:#F4F5F3;--surface:#FFFFFF;--sunk:#EEF1EE;--selected:#E8ECE9;--line:#D9DFDA;--text:#131D17;--meta:#56635B;--brand:#233A5E;--on-brand:#FFFFFF;--danger:#A12C1F;--on-danger:#FFFFFF;--focus:#2F5E8C;--ok:#1B5F3C;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]):not([data-mode="field"]){--page:#0F1512;--surface:#161E1A;--sunk:#222D27;--selected:#1F2A24;--line:#2C3832;--text:#E9EEEA;--meta:#A3AFA8;--brand:#A9B9DA;--on-brand:#0F1512;--danger:#EC8B7D;--on-danger:#0F1512;--focus:#8DB3DE;--ok:#5AB080;color-scheme:dark}}
+:root[data-theme="dark"]:not([data-mode="field"]){--page:#0F1512;--surface:#161E1A;--sunk:#222D27;--selected:#1F2A24;--line:#2C3832;--text:#E9EEEA;--meta:#A3AFA8;--brand:#A9B9DA;--on-brand:#0F1512;--danger:#EC8B7D;--on-danger:#0F1512;--focus:#8DB3DE;--ok:#5AB080;color-scheme:dark}
+:root[data-mode="field"]{--page:#FFFFFF;--surface:#FFFFFF;--sunk:#F1F3F1;--selected:#E6EAE7;--line:#A9B2AD;--text:#0F1512;--meta:#33413A;--brand:#233A5E;--on-brand:#FFFFFF;--danger:#8A2418;--on-danger:#FFFFFF;--focus:#24507A;--ok:#1B5F3C;color-scheme:light}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:400 16px/24px Inter,system-ui,sans-serif}
+.wrap{max-width:860px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;line-height:28px;margin:0 0 4px;font-weight:600}
+h2{font-size:14px;line-height:20px;margin:0 0 4px;font-weight:600}
+p{margin:0;color:var(--meta);font-size:14px;line-height:20px}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;margin-bottom:24px}
+.themes{display:flex;gap:4px}
+section{background:var(--surface);border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:20px 16px;margin-top:16px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:12px}
+.note{font-size:13px;color:var(--meta);margin-top:8px}
+.reason{font-size:13px;color:var(--meta)}
+.status{font-size:13px;min-height:20px;margin-top:8px;color:var(--text)}
+label.chk{display:inline-flex;gap:8px;align-items:center;font-size:14px;min-height:44px}
+label.chk input{width:20px;height:20px;accent-color:var(--brand)}
+
+.btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border:1px solid transparent;border-radius:10px;font:600 14px/20px Inter,system-ui,sans-serif;white-space:nowrap;cursor:pointer;text-decoration:none;user-select:none;-webkit-tap-highlight-color:transparent;transition:background-color .12s ease,border-color .12s ease,color .12s ease}
+.btn:focus-visible,.btn.is-focus{outline:2px solid var(--focus);outline-offset:2px}
+.btn-primary{background:var(--brand);color:var(--on-brand)}
+.btn-primary:hover,.btn-primary.is-hover{background:color-mix(in srgb,var(--brand) 86%,var(--text))}
+.btn-primary:active,.btn-primary.is-pressed{background:color-mix(in srgb,var(--brand) 72%,var(--text))}
+.btn-outline{background:transparent;color:var(--brand);border-color:var(--brand)}
+.btn-outline:hover,.btn-outline.is-hover{background:color-mix(in srgb,var(--brand) 9%,transparent)}
+.btn-outline:active,.btn-outline.is-pressed{background:color-mix(in srgb,var(--brand) 18%,transparent)}
+.btn-ghost{background:transparent;color:var(--meta);font-weight:500}
+.btn-ghost:hover,.btn-ghost.is-hover{background:var(--selected);color:var(--text)}
+.btn-ghost:active,.btn-ghost.is-pressed{background:var(--sunk);color:var(--text)}
+.btn-danger{background:var(--danger);color:var(--on-danger)}
+.btn-danger:hover,.btn-danger.is-hover{background:color-mix(in srgb,var(--danger) 86%,var(--text))}
+.btn-danger:active,.btn-danger.is-pressed{background:color-mix(in srgb,var(--danger) 72%,var(--text))}
+.btn-dense{height:36px;padding:0 12px;font-size:13px;border-radius:8px}
+.btn-icon{width:44px;padding:0}
+.btn-block{width:100%}
+.btn[aria-disabled="true"]{background:var(--sunk);border-color:var(--line);color:var(--meta);cursor:not-allowed}
+.btn[aria-disabled="true"]:hover,.btn[aria-disabled="true"]:active{background:var(--sunk);color:var(--meta)}
+.btn[aria-busy="true"]{cursor:progress}
+.btn[aria-busy="true"] .lbl{visibility:hidden}
+.spin{position:absolute;inset:0;margin:auto;width:18px;height:18px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:none;animation:r .7s linear infinite}
+.btn[aria-busy="true"] .spin{display:block}
+@keyframes r{to{transform:rotate(360deg)}}
+.btn svg{width:18px;height:18px;flex:none}
+.pair{display:flex;gap:8px;align-items:center}
+.decide{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.btn-decide{flex-direction:column;height:auto;min-height:96px;padding:16px 12px;gap:4px;white-space:normal;text-align:center;border-radius:14px}
+.btn-decide svg{width:28px;height:28px;margin-bottom:4px}
+.btn-decide b{font-weight:600;font-size:16px;line-height:24px}
+.btn-decide span{font-weight:400;font-size:13px;line-height:18px}
+.btn-decide[aria-busy="true"] svg,.btn-decide[aria-busy="true"] b,.btn-decide[aria-busy="true"] span{visibility:hidden}
+@media (max-width:1023px),(pointer:coarse){.btn{height:48px}.btn-dense{height:48px}.btn-icon{width:48px}}
+@media (max-width:600px){.main-phone{width:100%;height:56px;font-size:16px}.decide{grid-template-columns:1fr}.pair{flex-direction:column;align-items:stretch;width:100%}.pair .btn{width:100%}}
+@media (prefers-reduced-motion:reduce){.btn{transition:none}.spin{animation-duration:1.6s}}
+@media (forced-colors:active){.btn-primary,.btn-danger{border:2px solid ButtonText}.btn:focus-visible{outline-color:Highlight}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Button specimen</h1>
+      <p>Draft on the v1.2 flat foundation. Everything here is live: hover, press, tab to it, click it.</p>
+    </div>
+    <div class="themes" role="group" aria-label="Theme">
+      <button class="btn btn-outline btn-dense" data-theme-btn="auto" aria-pressed="true">Auto</button>
+      <button class="btn btn-outline btn-dense" data-theme-btn="light" aria-pressed="false">Light</button>
+      <button class="btn btn-outline btn-dense" data-theme-btn="dark" aria-pressed="false">Dark</button>
+      <button class="btn btn-outline btn-dense" data-theme-btn="field" aria-pressed="false">Field</button>
+    </div>
+  </div>
+
+  <section>
+    <h2>Variants</h2>
+    <p>Primary is the one dominant action. The rest step down.</p>
+    <div class="row">
+      <button class="btn btn-primary" type="button">Save quote</button>
+      <button class="btn btn-outline" type="button">Preview</button>
+      <button class="btn btn-ghost" type="button">Cancel</button>
+      <button class="btn btn-danger" type="button">Delete quote</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>One primary, one way out</h2>
+    <p>A decision has a single solid button. The alternative is quiet.</p>
+    <div class="row">
+      <div class="pair">
+        <button class="btn btn-ghost" type="button">Not now</button>
+        <button class="btn btn-primary" type="button">Approve follow-up</button>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Decision buttons (from the Android trip gate)</h2>
+    <p>When a choice has a consequence, the button says what will happen: icon, action, one line of result. The filled one is on the right. The way out underneath is quiet.</p>
+    <div class="decide">
+      <button class="btn btn-outline btn-decide" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+        <b>Not driving</b><span>Records that you are not driving</span>
+      </button>
+      <button class="btn btn-primary btn-decide" type="button" id="trip-send">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" opacity=".18"/><path d="M7.5 12.5l3 3 6-6.5"/></svg>
+        <b>Send</b><span>Saves it to your trip log</span>
+      </button>
+    </div>
+    <div class="row" style="justify-content:center"><button class="btn btn-ghost" type="button">Manager override</button></div>
+  </section>
+
+  <section>
+    <h2>States, pinned so you can compare</h2>
+    <p>Rest, hover, pressed, keyboard focus. Press and focus are fills and a ring only: no shadow, no movement.</p>
+    <div class="row">
+      <button class="btn btn-primary" type="button" tabindex="-1">Rest</button>
+      <button class="btn btn-primary is-hover" type="button" tabindex="-1">Hover</button>
+      <button class="btn btn-primary is-pressed" type="button" tabindex="-1">Pressed</button>
+      <button class="btn btn-primary is-focus" type="button" tabindex="-1">Focus</button>
+      <button class="btn btn-primary" type="button" aria-disabled="true" tabindex="-1">Disabled</button>
+    </div>
+    <div class="row">
+      <button class="btn btn-outline" type="button" tabindex="-1">Rest</button>
+      <button class="btn btn-outline is-hover" type="button" tabindex="-1">Hover</button>
+      <button class="btn btn-outline is-pressed" type="button" tabindex="-1">Pressed</button>
+      <button class="btn btn-outline is-focus" type="button" tabindex="-1">Focus</button>
+      <button class="btn btn-outline" type="button" aria-disabled="true" tabindex="-1">Disabled</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Loading keeps its width</h2>
+    <p>Click Save quote. The button locks its width, shows a spinner, ignores a second tap, then says what happened.</p>
+    <div class="row">
+      <button class="btn btn-primary" type="button" id="save"><span class="lbl">Save quote</span><span class="spin" aria-hidden="true"></span></button>
+    </div>
+    <div class="status" id="save-status" role="status" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>When it fails, say so and offer the retry</h2>
+    <p>Send quote always fails here, like a crew phone with no signal. Nothing says "sent" unless it was.</p>
+    <div class="row">
+      <button class="btn btn-primary" type="button" id="send"><span class="lbl">Send quote</span><span class="spin" aria-hidden="true"></span></button>
+    </div>
+    <div class="status" id="send-status" role="status" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>Disabled says why</h2>
+    <p>The button stays focusable. Tap it while unavailable and it tells you what is missing. No tooltip needed, so it works on touch.</p>
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="has-service"> The quote has a service</label>
+    </div>
+    <div class="row">
+      <button class="btn btn-primary" type="button" id="issue" aria-disabled="true" aria-describedby="issue-why">Issue quote</button>
+      <span class="reason" id="issue-why">Add at least one service to issue this quote.</span>
+    </div>
+    <div class="status" id="issue-status" role="status" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>Sizes</h2>
+    <p>Default is 44px on desktop and 48px under 1024px or on touch. Dense (36px) is for desktop tables and returns to 48px on touch. The main action on a phone is 56px and full width.</p>
+    <div class="row">
+      <button class="btn btn-primary" type="button">Default</button>
+      <button class="btn btn-primary btn-dense" type="button">Dense</button>
+      <button class="btn btn-outline btn-dense" type="button">Edit</button>
+      <button class="btn btn-ghost btn-dense" type="button">Remove</button>
+      <button class="btn btn-outline btn-icon" type="button" aria-label="Add a photo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </div>
+    <div class="row">
+      <button class="btn btn-primary main-phone" type="button">Clock in at 14 Oak Street</button>
+    </div>
+    <p class="note">Narrow your window under 600px to see the 56px full-width main action.</p>
+  </section>
+
+  <section>
+    <h2>Labels say the action</h2>
+    <div class="row">
+      <button class="btn btn-primary" type="button">Create workspace</button>
+      <button class="btn btn-primary" type="button">Send invoice to Bob Birch</button>
+      <button class="btn btn-outline" type="button">Add a service</button>
+    </div>
+    <p class="note">Verb first, sentence case, no full stop. "Create", "Submit" and "OK" alone are out. A row action like "Edit" is fine because the row gives the context.</p>
+  </section>
+</div>
+
+<script>
+(function(){
+  var root=document.documentElement;
+  var tb=document.querySelectorAll('[data-theme-btn]');
+  tb.forEach(function(b){b.addEventListener('click',function(){
+    var t=b.getAttribute('data-theme-btn');
+    root.removeAttribute('data-theme');root.removeAttribute('data-mode');
+    if(t==='light'||t==='dark')root.setAttribute('data-theme',t);
+    if(t==='field')root.setAttribute('data-mode','field');
+    tb.forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});
+  })});
+
+  function busy(btn,on){
+    if(on){btn.style.minWidth=btn.offsetWidth+'px';btn.setAttribute('aria-busy','true');}
+    else{btn.removeAttribute('aria-busy');btn.style.minWidth='';}
+  }
+  function lbl(btn,text){btn.querySelector('.lbl').textContent=text}
+
+  var save=document.getElementById('save'),saveStatus=document.getElementById('save-status');
+  save.addEventListener('click',function(){
+    if(save.getAttribute('aria-busy')==='true')return;
+    saveStatus.textContent='Saving quote…';busy(save,true);
+    setTimeout(function(){
+      busy(save,false);lbl(save,'Saved');saveStatus.textContent='Quote saved.';
+      setTimeout(function(){lbl(save,'Save quote')},1500);
+    },1400);
+  });
+
+  var send=document.getElementById('send'),sendStatus=document.getElementById('send-status');
+  send.addEventListener('click',function(){
+    if(send.getAttribute('aria-busy')==='true')return;
+    sendStatus.textContent='Sending quote…';busy(send,true);
+    setTimeout(function(){
+      busy(send,false);lbl(send,'Retry send');
+      sendStatus.textContent="Couldn't send. No signal. The quote is saved on this phone. Try again when you're back online.";
+    },1400);
+  });
+
+  var chk=document.getElementById('has-service'),issue=document.getElementById('issue'),
+      issueStatus=document.getElementById('issue-status'),why=document.getElementById('issue-why');
+  chk.addEventListener('change',function(){
+    if(chk.checked){issue.removeAttribute('aria-disabled');why.hidden=true;issueStatus.textContent='';}
+    else{issue.setAttribute('aria-disabled','true');why.hidden=false;}
+  });
+  issue.addEventListener('click',function(){
+    if(issue.getAttribute('aria-disabled')==='true'){issueStatus.textContent='Add at least one service to issue this quote.';return;}
+    issueStatus.textContent='Quote issued.';
+  });
+})();
+</script>
+</body>
+</html>

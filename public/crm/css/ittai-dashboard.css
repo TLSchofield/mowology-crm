@@ -338,8 +338,8 @@ body:has(.it-design) main.content {
 .it-design .mw-ab-later:focus { color: var(--it-text); }
 
 .it-design .btn-primary.mw-ab-go {
-  background: var(--it-tenant);
-  border-color: var(--it-tenant);
+  background: var(--it-brand);
+  border-color: var(--it-brand);
   border-radius: var(--it-radius-md);
   color: var(--it-on-tenant);
   font-weight: 600;
@@ -512,9 +512,6 @@ body:has(.it-design) main.content {
 .it-design.it-design .card .card-header { background: transparent; border-bottom: var(--it-stroke-hairline) solid var(--it-line); }
 .it-design.it-design .card .card-title { color: var(--it-text); font-size: var(--it-heading-16-size); font-weight: var(--it-heading-16-weight); line-height: var(--it-heading-16-line); text-transform: none; letter-spacing: 0; }
 .it-design.it-design .card .text-muted { color: var(--it-meta) !important; }   /* Bootstrap's own rule is !important */
-.it-design.it-design .btn-primary { background: var(--it-tenant); border-color: var(--it-tenant); color: var(--it-on-tenant); border-radius: var(--it-radius-md); }
-.it-design.it-design .btn-outline-primary { color: var(--it-tenant); border-color: var(--it-tenant); border-radius: var(--it-radius-md); }
-.it-design.it-design .btn-outline-primary:hover { background: var(--it-tenant); color: var(--it-on-tenant); }
 .it-design.it-design .badge { background: var(--it-sunk); color: var(--it-meta); font-weight: 500; border-radius: var(--it-radius-sm); }
 
 /* Work queue: plain lanes; amber only on the lane that needs the owner (critical). */
@@ -561,15 +558,14 @@ body:has(.it-design) main.content {
 .it-design.it-design .mw-otto-item.is-p1, .it-design.it-design .mw-charlie-row.is-p1, .it-design.it-design .mw-omr.is-card, .it-design.it-design .mw-sam-q-opened, .it-design.it-design .mw-charlie-thing { border-left-color: var(--it-state-approval); }
 .it-design.it-design .mw-charlie-bad { background: var(--it-surface); border-left-color: var(--it-state-approval); }
 .it-design.it-design .mw-rc-ok, .it-design.it-design .is-main, .it-design.it-design .mw-charlie-go, .it-design.it-design .mw-charlie-btn.is-primary, .it-design.it-design .mw-mia-send, .it-design.it-design .mw-mia-ch-btn.is-primary {
-  background: var(--it-tenant); border-color: var(--it-tenant); color: var(--it-on-tenant); }
+  background: var(--it-brand); border-color: var(--it-brand); color: var(--it-on-tenant); }
 .it-design.it-design .mw-otto-qs, .it-design.it-design .mw-charlie-qs, .it-design.it-design .mw-mia-q, .it-design.it-design .mw-pq, .it-design.it-design .mw-sam-why.is-replied { background: var(--it-sunk); }
 .it-design.it-design .mw-mia-ch-pill.is-wait { background: transparent; color: var(--it-status-attention); }
 .it-design.it-design .mw-otto-face, .it-design.it-design .mw-charlie-face, .it-design.it-design .mw-mia-camp { box-shadow: 0 0 0 1px var(--it-line); }
 .it-design.it-design .mw-ada-dot { background: var(--it-state-idle); }
 .it-design.it-design .mw-otto-gaps-photo img { box-shadow: 0 0 0 2px var(--it-state-working); }
 /* Last stragglers: success buttons, Otto's main links, Penny's confidence words, margin labels. */
-.it-design.it-design .btn-success { background: var(--it-tenant); border-color: var(--it-tenant); color: var(--it-on-tenant); border-radius: var(--it-radius-md); }
-.it-design.it-design .mw-otto-btnlink.is-main { background: var(--it-tenant); border-color: var(--it-tenant); color: var(--it-on-tenant); }
+.it-design.it-design .mw-otto-btnlink.is-main { background: var(--it-brand); border-color: var(--it-brand); color: var(--it-on-tenant); }
 .it-design.it-design .mw-rc-conf { background: transparent; border: var(--it-stroke-hairline) solid var(--it-line); color: var(--it-meta); }
 .it-design.it-design .mw-rc-conf.is-high { color: var(--it-status-complete); }
 .it-design.it-design .mw-rc-conf.is-low { color: var(--it-status-attention); }

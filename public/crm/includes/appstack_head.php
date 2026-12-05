@@ -234,6 +234,7 @@ function _amin(string $webPath): string {
   <link href="<?= _av('/crm/css/ittai-tokens.css') ?>" rel="stylesheet">
   <link href="<?= _av('/crm/css/ittai-shell.css') ?>" rel="stylesheet">
   <link href="<?= _av('/crm/css/ittai-lists.css') ?>" rel="stylesheet">
+  <link href="<?= _av('/crm/css/ittai-buttons.css') ?>" rel="stylesheet">
   <script src="<?= _av('/crm/js/ittai-shell.js') ?>" defer></script>
   <?php /* Native page transitions (Tim, 2026-11-21: native only, soft navigation retired): sidebar stays still, content fades. */ ?>
   <link href="<?= _av('/crm/css/ittai-vt.css') ?>" rel="stylesheet">

@@ -1,0 +1,21 @@
+{
+  "_about": "Maps every numbered rule in docs/design/buttons/BUTTONS.md section 1 to how it is enforced. tests/Unit/Docs/ButtonRulesEnforcedTest.php fails if a rule has no entry, if a named check does not exist, or if a check exists that nothing maps. 'guardian:<id>' is a rule in scripts/guardian/rules.py (source, runs in phpunit). 'rendered:<id>' is a check in scripts/design-rules/check-buttons.mjs (real Chrome, runs in scripts/local-site.sh smoke). 'manual' rules are walk rows (behaviour a stylesheet cannot prove) and must say which.",
+  "rules": {
+    "1": { "enforced_by": ["rendered:one-filled"] },
+    "2": { "enforced_by": ["rendered:filled-not-last"] },
+    "3": { "enforced_by": ["guardian:button-generic-label", "rendered:label"] },
+    "4": { "manual": "Walk row (android-walk-order.md stage 12): tap a disabled button; it says why. Needs the button JavaScript, not built yet." },
+    "5": { "manual": "Walk row (android-walk-order.md stage 12): tap Save; the width holds and a second tap is ignored. Needs the button JavaScript, not built yet." },
+    "6": { "enforced_by": ["rendered:focus-ring"] },
+    "7": { "enforced_by": ["rendered:size"] },
+    "8": { "enforced_by": ["guardian:button-shadow", "rendered:flat"] }
+  },
+  "also": [
+    "guardian:button-opacity-state",
+    "guardian:button-tenant-fill",
+    "guardian:button-new-class",
+    "rendered:fill",
+    "rendered:disabled",
+    "rendered:edge"
+  ]
+}

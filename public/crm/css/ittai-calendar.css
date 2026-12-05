@@ -32,7 +32,7 @@ body.it-shell.mw-page-schedule .mw-datepicker-trigger,
 body.it-shell.mw-page-schedule .mw-schedule-filters > .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--it-space-2);
   min-height: var(--it-target-desktop); padding: 0 var(--it-space-4);
-  background: var(--it-surface); border: var(--it-stroke-hairline) solid var(--it-line); border-radius: var(--it-radius-md);
+  background: var(--it-surface); border: var(--it-stroke-hairline) solid var(--it-field-border); border-radius: var(--it-radius-md);
   color: var(--it-text); font-family: var(--it-font-sans); font-size: var(--it-body-14-size); font-weight: 500; line-height: 1.2;
   box-shadow: none; text-decoration: none; cursor: pointer;
 }
@@ -41,7 +41,7 @@ body.it-shell.mw-page-schedule .mw-today-btn:hover,
 body.it-shell.mw-page-schedule .mw-nav-btn:hover,
 body.it-shell.mw-page-schedule .mw-datepicker-trigger:hover,
 body.it-shell.mw-page-schedule .mw-datepicker-trigger.mw-datepicker-open,
-body.it-shell.mw-page-schedule .mw-schedule-filters > .btn:hover { background: var(--it-selected); border-color: var(--it-line); color: var(--it-text); text-decoration: none; }
+body.it-shell.mw-page-schedule .mw-schedule-filters > .btn:hover { background: var(--it-selected); border-color: var(--it-field-border); color: var(--it-text); text-decoration: none; }
 body.it-shell.mw-page-schedule .mw-datepicker-trigger { color: var(--it-text); }
 
 /* Service and crew filters (the tick-box pickers) */

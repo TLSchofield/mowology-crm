@@ -354,7 +354,6 @@
    "public/crm/jobs/schedule.php": 1,
    "public/crm/jobs/view.php": 4,
    "public/crm/jobs/visit-detail.php": 1,
-   "public/crm/js/app.min.js": 1,
    "public/crm/js/bookkeeper-card.js": 1,
    "public/crm/js/field-job.js": 1,
    "public/crm/js/otto-card.js": 1,
@@ -419,6 +418,13 @@
    "database/migrations/991_pesticide_training_flag.sql": 1,
    "database/migrations/todo-115_seed_generator_templates.sql": 7,
    "public/crm/database_appstack.php": 2
-  }
+  },
+  "button-shadow": {},
+  "button-opacity-state": {},
+  "button-tenant-fill": {},
+  "button-new-class": {
+   "public/crm/css/mowology-brand.css": 5
+  },
+  "button-generic-label": {}
  }
 }

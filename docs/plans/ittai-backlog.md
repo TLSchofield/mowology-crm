@@ -943,3 +943,12 @@ Tim: "items must go into the catalogue as well, improves OCR and product costing
 - Cover page email: send the same email to the property manager as a visible recipient option, and let the cover carry accepted quotes too (today only open quotes: draft, sent, viewed) (2026-12-03).
 
 - (2026-12-04) `UnbilledWorkFinder` line text "(crew on site HH:MM–HH:MM)" comes from the timer; when `SitePresence` shows far more time than the timer, use the GPS window (or drop the clause) so a 13-second timer never reaches the customer. Also: Ada check for a truck tablet silent more than 2 days.
+
+- (2026-12-04) Buttons, from the Laws of UX review of docs/design/buttons/BUTTONS.md and the design-rules walker baseline (`scripts/design-rules/baseline.json` lists these as existing violations; fix each, then `check-buttons.mjs --tighten`):
+  1. Dashboard action boards: 17 filled "Open" row buttons in one block, and 4 filled in another ("All receipts →" etc.). Row actions become outline or ghost; one filled next action per block (Von Restorff, Hick).
+  2. Settings page: "Save Settings" has "Cancel" to its right; swap so the filled button is last.
+  3. "Not driving" is a decision tile on Android and a plain toolbar text button on iOS (`DriverTripViews.swift`); decide one pattern and bring the other platform in line (iPhone is the design reference).
+  4. Loading and disabled-says-why need button JavaScript (BUTTONS.md rules 4 and 5), not just CSS: a shared helper that locks width, names the work ("Saving quote…") and shows the reason beside a disabled button.
+  5. Walker check to add: at least 8px between adjacent dense buttons (Fitts); the walker does not measure spacing yet.
+  6. iOS `ItButtonStyle` and Android: brand colour, pressed by fill, disabled by sunk fill plus reason (opacity .8 / .55 today fail AAA).
+  7. The walker only measures `.btn`. The Reports page renders 25 `<button>` elements with custom classes and no `.btn`, so it has no measured buttons at all; the Reports page is therefore not in the walked list. Buttons that bypass `.btn` escape the button language entirely (the dashboard's `.mw-ab-go` and `mw-*` button classes are the same family). Next: count visible `<button>` without `.btn` per page as an "off-system" metric in the ratchet, then migrate them page by page.

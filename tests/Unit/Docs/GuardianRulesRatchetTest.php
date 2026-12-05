@@ -29,7 +29,9 @@ class GuardianRulesRatchetTest extends TestCase
         $b = json_decode((string)file_get_contents(__DIR__ . '/../../../scripts/guardian/baseline.json'), true);
         $this->assertIsArray($b['counts'] ?? null);
         foreach (array_keys($b['counts']) as $rule) {
-            $this->assertContains($rule, ['inline-style', 'hardcoded-hex', 'raw-mail', 'native-date-input', 'mysql8-only']);
+            $this->assertContains($rule, ['inline-style', 'hardcoded-hex', 'raw-mail', 'native-date-input', 'mysql8-only',
+                // button design language (docs/design/buttons/BUTTONS.md); each is mapped in scripts/design-rules/rules.json
+                'button-shadow', 'button-opacity-state', 'button-tenant-fill', 'button-new-class', 'button-generic-label']);
         }
         $this->assertArrayNotHasKey('secret', $b['counts'], 'secrets are never baselined');
     }

@@ -61,6 +61,7 @@ Priority when two rows fail: data and money > a trapped user > function > design
 
 ### 12. Accessibility and layout (last, because it repeats stages 3 to 7)
 - Text size 2.0 on the tab bar, Add menu, clock, trip gate, receipts, quiz; TalkBack names; contrast; touch targets 48 dp; timezone not the phone's own assumption (phone TZ differs from Vancouver).
+- **Design rules (Tim, 2026-12-04: "the walker always checks design rules are enforced"):** `scripts/local-site.sh smoke` runs `scripts/design-rules/check-buttons.mjs` (every office page, desktop and phone width; a ratchet: counts may only go down) and `scripts/guardian/rules.py` runs in phpunit. On the phone, look at every button against `docs/design/buttons/BUTTONS.md`: the filled button is last (bottom of a stack), a decision tile says its result, a disabled button says why when tapped, a loading button keeps its width. Add a regression row here for every button bug.
 
 ## Result line format
 `Round <date> · build <version> · device · business · 0 ✓ 1 ✓ 2 – 3 ✗(finding) … · green only if every stage ✓`
